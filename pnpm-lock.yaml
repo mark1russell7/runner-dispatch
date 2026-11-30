@@ -241,7 +241,7 @@ importers:
         version: 0.0.28
       '@procedures/fs':
         specifier: ^0.68.0
-        version: 0.68.18
+        version: 0.68.19
       '@procedures/gh':
         specifier: ^0.55.1
         version: 0.55.2(@opentelemetry/api@1.10.0)(ws@8.23.1)
@@ -275,7 +275,7 @@ importers:
         version: 0.4.8(zod@4.6.7)
       '@mark1russell7/rigor-statistics':
         specifier: ^0.2.1
-        version: 0.2.36
+        version: 0.2.37
     devDependencies:
       '@mark1russell7/cue':
         specifier: ^2.0.0
@@ -309,7 +309,7 @@ importers:
         version: 0.1.19
       '@mark1russell7/rigor-statistics':
         specifier: ^0.2.1
-        version: 0.2.36
+        version: 0.2.37
       '@mark1russell7/runner-dispatch':
         specifier: workspace:*
         version: link:../runner-dispatch
@@ -728,8 +728,8 @@ packages:
     resolution: {integrity: sha512-Wh91NJIwxIRN3+a5V2bqUkMhdPcjHI+gVZBCnohf12ZegdSTNqGlpqS2WXYmrRVjasF9EBgm1lC8GQNYpBSg7Q==}
     engines: {node: '>=22'}
 
-  '@mark1russell7/rigor-statistics@0.2.36':
-    resolution: {integrity: sha512-YXASeVRo9zfRhO+kcf1h0XpTK20rGdpN1CsB4Z/vKiC7B8T5j/drorL1EarwW8q452E554ZJvcWbJkB1ZA7gFQ==}
+  '@mark1russell7/rigor-statistics@0.2.37':
+    resolution: {integrity: sha512-SMFOJQk+5H2Xn0gCnQrSWfmiGS8L+wNJYi2McAUtvDap6vWuGEIC28GmBKq0SOUOG6V9NSDQsPgJ72CmgTjWXQ==}
     engines: {node: '>=22'}
 
   '@mark1russell7/service@0.11.9':
@@ -838,8 +838,8 @@ packages:
       express:
         optional: true
 
-  '@procedures/client@0.68.18':
-    resolution: {integrity: sha512-aep59kMs9+75pNZQ9CKbRflJB5hXUQdjjPRouw0QR/Wk98PblH8c12Nnw8LKPhcYSn7uv/i6j8lT9HNbwmiMwA==}
+  '@procedures/client@0.68.19':
+    resolution: {integrity: sha512-+4/VN4jBlGsrW5JEXFcuS3RZC6UE4dqMOfT5KuhwVeiRaNCMGK2BqNcoShPjXZjMQ3LUAjsWmMfCRVcBhG1/6Q==}
     engines: {node: '>=22'}
     peerDependencies:
       express: ^4.0.0 || ^5.0.0
@@ -847,8 +847,8 @@ packages:
       express:
         optional: true
 
-  '@procedures/fs@0.68.18':
-    resolution: {integrity: sha512-VIReK6305p1GkwUG3tZR1kTfbJ8/GrQQepkVw3C0277n0maNG2L8dck7YryRRTkYZ0DPpn6ElDBTZKtjheBhZA==}
+  '@procedures/fs@0.68.19':
+    resolution: {integrity: sha512-1tpwOwuaDiVShkTzrGbMNYKyJ+c3Wv5m/C8ZWnzYnWN3lJhq0BngJ79fwJeBXpgwyZof9WL+PM1KD5nws8cYtw==}
     engines: {node: '>=22'}
 
   '@procedures/gh@0.55.2':
@@ -2152,7 +2152,7 @@ snapshots:
   '@mark1russell7/algebra@0.9.12(zod@4.6.7)':
     dependencies:
       '@mark1russell7/quantity': 0.5.2(zod@4.6.7)
-      '@mark1russell7/rigor-statistics': 0.2.36
+      '@mark1russell7/rigor-statistics': 0.2.37
     optionalDependencies:
       zod: 4.6.7
 
@@ -2193,7 +2193,7 @@ snapshots:
     dependencies:
       '@mark1russell7/algebra': 0.8.10(zod@4.6.7)
       '@mark1russell7/optional': 1.5.1
-      '@mark1russell7/rigor-statistics': 0.2.36
+      '@mark1russell7/rigor-statistics': 0.2.37
     transitivePeerDependencies:
       - zod
 
@@ -2241,7 +2241,7 @@ snapshots:
     dependencies:
       '@mark1russell7/rigor-generators': 0.1.19
 
-  '@mark1russell7/rigor-statistics@0.2.36':
+  '@mark1russell7/rigor-statistics@0.2.37':
     dependencies:
       '@mark1russell7/rigor-generators': 0.2.9
 
@@ -2274,7 +2274,7 @@ snapshots:
 
   '@mark1russell7/site-pages@0.8.10':
     dependencies:
-      '@mark1russell7/rigor-statistics': 0.2.36
+      '@mark1russell7/rigor-statistics': 0.2.37
 
   '@mark1russell7/ste-lint@0.9.0':
     dependencies:
@@ -2315,7 +2315,7 @@ snapshots:
       - pg
       - utf-8-validate
 
-  '@procedures/client@0.68.18':
+  '@procedures/client@0.68.19':
     dependencies:
       '@mark1russell7/algebra': 0.9.12(zod@4.6.7)
       '@mark1russell7/coeval': 0.38.3(zod@4.6.7)
@@ -2337,11 +2337,11 @@ snapshots:
       - pg
       - utf-8-validate
 
-  '@procedures/fs@0.68.18':
+  '@procedures/fs@0.68.19':
     dependencies:
       '@mark1russell7/collections': 0.11.6(zod@4.6.7)
       '@mark1russell7/files': 0.0.4
-      '@procedures/client': 0.68.18
+      '@procedures/client': 0.68.19
       zod: 4.6.7
     transitivePeerDependencies:
       - '@grpc/grpc-js'
