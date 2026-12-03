@@ -190,13 +190,13 @@ importers:
         version: 3.1.0
       '@mark1russell7/api-report':
         specifier: ^0.5.3
-        version: 0.5.30
+        version: 0.5.31
       '@mark1russell7/boundaries':
         specifier: ^0.4.0
         version: 0.4.0(@swc/core@1.16.22)(dependency-cruiser@18.9.0)
       '@mark1russell7/conventions':
-        specifier: ^0.61.1
-        version: 0.61.1
+        specifier: ^0.62.3
+        version: 0.62.3
       '@mark1russell7/cue':
         specifier: ^2.0.0
         version: 2.1.5
@@ -237,8 +237,8 @@ importers:
         specifier: ^0.8.6
         version: 0.8.20(@opentelemetry/api@1.10.0)(ws@8.23.1)(zod@4.6.7)
       '@mark1russell7/text':
-        specifier: ^0.0.29
-        version: 0.0.29
+        specifier: ^0.0.30
+        version: 0.0.30
       '@procedures/fs':
         specifier: ^0.68.0
         version: 0.68.19
@@ -319,7 +319,7 @@ importers:
         version: 2.1.5
       '@mark1russell7/site-pages':
         specifier: ^0.8.0
-        version: 0.8.12
+        version: 0.8.14
       '@types/node':
         specifier: ^26.6.5
         version: 26.6.11
@@ -624,8 +624,8 @@ packages:
       zod:
         optional: true
 
-  '@mark1russell7/api-report@0.5.30':
-    resolution: {integrity: sha512-Mn6D3ejvs1PUp/JHCTElssKHDCbWJpUtBG353dr42r11BK/qTu2S2OhXNjY8DuEnDxWxa0kmvIF763d4twBpSQ==}
+  '@mark1russell7/api-report@0.5.31':
+    resolution: {integrity: sha512-0PA+Hv3y+N72l+cc1o4iuw4onL7jNd6XPEgj3pZLQDzrAW6aP/9IHEdEiky4X3OojRQLizAl6T/bZpizffBzRQ==}
     engines: {node: '>=22'}
     hasBin: true
 
@@ -659,8 +659,8 @@ packages:
     resolution: {integrity: sha512-7vYnlTkNTuPia5GXimxVildlFreRrbpZBqNEq92sNzd9e4pNRQ1r+BbAAH8x/uLzBLA3nr5oNJNp64tDs5zA8A==}
     engines: {node: '>=22.12'}
 
-  '@mark1russell7/conventions@0.61.1':
-    resolution: {integrity: sha512-B8W9qFzJ3xHmTgpEwwI05AHahZirJFZ9ey78mED4Wvl3EuV49z9u6r/HiVXUdyD6pd+4HdCQZwtA0Ym3orkgwA==}
+  '@mark1russell7/conventions@0.62.3':
+    resolution: {integrity: sha512-DAC+cWqZ3PEOQnCLEEjSvWNV9bNJgg/2ZUreYPOpf5ar9kZxAIuQNVZRAHXHuqdmBUYpBDlqnfY1qBOXkgEVWg==}
     engines: {node: '>=22'}
     hasBin: true
 
@@ -795,8 +795,8 @@ packages:
       zod:
         optional: true
 
-  '@mark1russell7/site-pages@0.8.12':
-    resolution: {integrity: sha512-ZVyd/pvCUoT59z1rimeQWL7Rn/W2SuArTx+PxHo8m67lZYYzdtI8wBIJiiODObjVu90+i9NvmQXso0gR96yyaQ==}
+  '@mark1russell7/site-pages@0.8.14':
+    resolution: {integrity: sha512-anPTKTWBR/jkgwkZnXGSEPkMyy+fEzKnridy4ztaRR4M2TOdFmpC35VZc4xQSVbVuFSjztDCkpt9HE7ltoevNw==}
     engines: {node: '>=22'}
     hasBin: true
 
@@ -810,8 +810,8 @@ packages:
     engines: {node: '>=22.12'}
     hasBin: true
 
-  '@mark1russell7/text@0.0.29':
-    resolution: {integrity: sha512-LM1uVuIOSrGd2oOOJ2gOMHNX5DbLc7PRqyH5eT93Na26thdNyTb7nQ3RhB6N0WuhcdmFDvlMGF2rDWQ/3uLowg==}
+  '@mark1russell7/text@0.0.30':
+    resolution: {integrity: sha512-QGryxFTutzBexpnOS/rZFs0fDpTH3XB+Vv+DbN6p87ftvnfNU4NZ/SPY0FXKUYRnoXtvq1mxgYiaCZ7faQaJgA==}
     engines: {node: '>=22.12'}
 
   '@mark1russell7/text@0.0.6':
@@ -2156,9 +2156,9 @@ snapshots:
     optionalDependencies:
       zod: 4.6.7
 
-  '@mark1russell7/api-report@0.5.30':
+  '@mark1russell7/api-report@0.5.31':
     dependencies:
-      '@mark1russell7/conventions': 0.61.1
+      '@mark1russell7/conventions': 0.62.3
 
   '@mark1russell7/boundaries@0.4.0(@swc/core@1.16.22)(dependency-cruiser@18.9.0)':
     optionalDependencies:
@@ -2197,10 +2197,10 @@ snapshots:
     transitivePeerDependencies:
       - zod
 
-  '@mark1russell7/conventions@0.61.1':
+  '@mark1russell7/conventions@0.62.3':
     dependencies:
       '@mark1russell7/code-shape': 0.0.2
-      '@mark1russell7/text': 0.0.29
+      '@mark1russell7/text': 0.0.30
       yaml: 2.9.1
 
   '@mark1russell7/cue@2.1.5': {}
@@ -2272,7 +2272,7 @@ snapshots:
       ws: 8.23.1
       zod: 4.6.7
 
-  '@mark1russell7/site-pages@0.8.12':
+  '@mark1russell7/site-pages@0.8.14':
     dependencies:
       '@mark1russell7/rigor-statistics': 0.2.37
 
@@ -2285,7 +2285,7 @@ snapshots:
     dependencies:
       '@clack/prompts': 1.9.0
 
-  '@mark1russell7/text@0.0.29': {}
+  '@mark1russell7/text@0.0.30': {}
 
   '@mark1russell7/text@0.0.6': {}
 
