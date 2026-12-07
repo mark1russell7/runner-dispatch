@@ -237,8 +237,8 @@ importers:
         specifier: ^0.8.6
         version: 0.8.20(@opentelemetry/api@1.10.0)(ws@8.23.1)(zod@4.6.7)
       '@mark1russell7/text':
-        specifier: ^0.0.35
-        version: 0.0.35
+        specifier: ^0.0.36
+        version: 0.0.36
       '@procedures/fs':
         specifier: ^0.68.0
         version: 0.68.19
@@ -824,6 +824,10 @@ packages:
 
   '@mark1russell7/text@0.0.35':
     resolution: {integrity: sha512-x6vrJCnxFwesvCGyQGyx0V4Wqcv+fJwSPx9578vIBb+BZo6JDJo5zl5vzWWC0O92lWN166DMHG8d5MCQS8x9mw==}
+    engines: {node: '>=22.12'}
+
+  '@mark1russell7/text@0.0.36':
+    resolution: {integrity: sha512-sbIsh2yR80momNH4/fxqo2aY/RuhpanAdxKhSffEABAmtEyM55dJH/CHanL/up/kMFWiZFa+zEZg6zY+DBiI+Q==}
     engines: {node: '>=22.12'}
 
   '@mark1russell7/text@0.0.6':
@@ -2305,6 +2309,8 @@ snapshots:
       '@clack/prompts': 1.9.0
 
   '@mark1russell7/text@0.0.35': {}
+
+  '@mark1russell7/text@0.0.36': {}
 
   '@mark1russell7/text@0.0.6': {}
 
