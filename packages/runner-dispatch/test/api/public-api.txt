@@ -142,23 +142,23 @@ waitOf: build/index.d.ts#waitOf
 
 ## ./github (build/github.d.ts): names
 
-GitHubAnswer: build/github.d.ts#GitHubAnswer
-GitHubApi: build/github.d.ts#GitHubApi
-GitHubMethod: build/github.d.ts#GitHubMethod
-GitHubRequest: build/github.d.ts#GitHubRequest
-GitHubSourceOptions: build/github.d.ts#GitHubSourceOptions
-HELD_JOB_STATUSES: build/github.d.ts#HELD_JOB_STATUSES
-OPEN_RUN_STATUSES: build/github.d.ts#OPEN_RUN_STATUSES
-PAGE_SIZE: build/github.d.ts#PAGE_SIZE
-RUN_LIST_LIMIT: build/github.d.ts#RUN_LIST_LIMIT
-RunnerGroupCheck: build/github.d.ts#RunnerGroupCheck
-RunnerGroupFacts: build/github.d.ts#RunnerGroupFacts
-RunnerGroupRules: build/github.d.ts#RunnerGroupRules
-checkRunnerGroup: build/github.d.ts#checkRunnerGroup
-createGitHubSource: build/github.d.ts#createGitHubSource
-isOrganizationName: build/github.d.ts#isOrganizationName
-judgeRunnerGroup: build/github.d.ts#judgeRunnerGroup
-organizationScope: build/github.d.ts#organizationScope
+GitHubAnswer: build/github.chunk.d.ts#GitHubAnswer
+GitHubApi: build/github.chunk.d.ts#GitHubApi
+GitHubMethod: build/github.chunk.d.ts#GitHubMethod
+GitHubRequest: build/github.chunk.d.ts#GitHubRequest
+GitHubSourceOptions: build/github.chunk.d.ts#GitHubSourceOptions
+HELD_JOB_STATUSES: build/github.chunk.d.ts#HELD_JOB_STATUSES
+OPEN_RUN_STATUSES: build/github.chunk.d.ts#OPEN_RUN_STATUSES
+PAGE_SIZE: build/github.chunk.d.ts#PAGE_SIZE
+RUN_LIST_LIMIT: build/github.chunk.d.ts#RUN_LIST_LIMIT
+RunnerGroupCheck: build/github.chunk.d.ts#RunnerGroupCheck
+RunnerGroupFacts: build/github.chunk.d.ts#RunnerGroupFacts
+RunnerGroupRules: build/github.chunk.d.ts#RunnerGroupRules
+checkRunnerGroup: build/github.chunk.d.ts#checkRunnerGroup
+createGitHubSource: build/github.chunk.d.ts#createGitHubSource
+isOrganizationName: build/github.chunk.d.ts#isOrganizationName
+judgeRunnerGroup: build/github.chunk.d.ts#judgeRunnerGroup
+organizationScope: build/github.chunk.d.ts#organizationScope
 
 ## ./folder (build/folder.d.ts): names
 
@@ -274,79 +274,79 @@ declare function folderStatus(files: readonly string[]): MachineStatus;
 ### build/folder.chunk.d.ts#isFolderName
 declare function isFolderName(value: unknown): value is string;
 
-### build/github.d.ts#GitHubAnswer
-export interface GitHubAnswer {
+### build/github.chunk.d.ts#GitHubAnswer
+interface GitHubAnswer {
   readonly status: number;
   readonly body: unknown;
 }
 
-### build/github.d.ts#GitHubApi
-export interface GitHubApi<Signal extends StopSignal = StopSignal> {
+### build/github.chunk.d.ts#GitHubApi
+interface GitHubApi<Signal extends StopSignal = StopSignal> {
   request(request: GitHubRequest, signal: Signal): Promise<GitHubAnswer>;
 }
 
-### build/github.d.ts#GitHubMethod
-export type GitHubMethod = "GET" | "POST" | "DELETE";
+### build/github.chunk.d.ts#GitHubMethod
+type GitHubMethod = "GET" | "POST" | "DELETE";
 
-### build/github.d.ts#GitHubRequest
-export interface GitHubRequest {
+### build/github.chunk.d.ts#GitHubRequest
+interface GitHubRequest {
   readonly method: GitHubMethod;
   readonly path: string;
   readonly query: Readonly<Record<string, string>>;
   readonly body: unknown;
 }
 
-### build/github.d.ts#GitHubSourceOptions
-export interface GitHubSourceOptions<Signal extends StopSignal = StopSignal> {
+### build/github.chunk.d.ts#GitHubSourceOptions
+interface GitHubSourceOptions<Signal extends StopSignal = StopSignal> {
   readonly api: GitHubApi<Signal>;
   readonly runnerGroup?: number;
   readonly organization?: string;
 }
 
-### build/github.d.ts#HELD_JOB_STATUSES
-export declare const HELD_JOB_STATUSES: readonly ["waiting", "requested", "pending"];
+### build/github.chunk.d.ts#HELD_JOB_STATUSES
+declare const HELD_JOB_STATUSES: readonly ["waiting", "requested", "pending"];
 
-### build/github.d.ts#OPEN_RUN_STATUSES
-export declare const OPEN_RUN_STATUSES: readonly ["queued", "in_progress", "requested", "waiting", "pending"];
+### build/github.chunk.d.ts#OPEN_RUN_STATUSES
+declare const OPEN_RUN_STATUSES: readonly ["queued", "in_progress", "requested", "waiting", "pending"];
 
-### build/github.d.ts#PAGE_SIZE
-export declare const PAGE_SIZE = 100;
+### build/github.chunk.d.ts#PAGE_SIZE
+declare const PAGE_SIZE = 100;
 
-### build/github.d.ts#RUN_LIST_LIMIT
-export declare const RUN_LIST_LIMIT = 1e3;
+### build/github.chunk.d.ts#RUN_LIST_LIMIT
+declare const RUN_LIST_LIMIT = 1e3;
 
-### build/github.d.ts#RunnerGroupCheck
-export interface RunnerGroupCheck {
+### build/github.chunk.d.ts#RunnerGroupCheck
+interface RunnerGroupCheck {
   readonly pass: boolean;
   readonly problems: readonly string[];
 }
 
-### build/github.d.ts#RunnerGroupFacts
-export interface RunnerGroupFacts {
+### build/github.chunk.d.ts#RunnerGroupFacts
+interface RunnerGroupFacts {
   readonly group: unknown;
   readonly repositories: readonly unknown[] | null;
 }
 
-### build/github.d.ts#RunnerGroupRules
-export interface RunnerGroupRules {
+### build/github.chunk.d.ts#RunnerGroupRules
+interface RunnerGroupRules {
   readonly served: readonly string[];
   readonly publicRepositories?: boolean;
 }
 
-### build/github.d.ts#checkRunnerGroup
-export declare function checkRunnerGroup<Signal extends StopSignal = StopSignal>(api: GitHubApi<Signal>, organization: string, runnerGroup: number, rules: RunnerGroupRules, signal: Signal): Promise<RunnerGroupCheck>;
+### build/github.chunk.d.ts#checkRunnerGroup
+declare function checkRunnerGroup<Signal extends StopSignal = StopSignal>(api: GitHubApi<Signal>, organization: string, runnerGroup: number, rules: RunnerGroupRules, signal: Signal): Promise<RunnerGroupCheck>;
 
-### build/github.d.ts#createGitHubSource
-export declare function createGitHubSource<Signal extends StopSignal = StopSignal>(options: GitHubSourceOptions<Signal>): JobSource<Signal>;
+### build/github.chunk.d.ts#createGitHubSource
+declare function createGitHubSource<Signal extends StopSignal = StopSignal>(options: GitHubSourceOptions<Signal>): JobSource<Signal>;
 
-### build/github.d.ts#isOrganizationName
-export declare function isOrganizationName(value: unknown): value is string;
+### build/github.chunk.d.ts#isOrganizationName
+declare function isOrganizationName(value: unknown): value is string;
 
-### build/github.d.ts#judgeRunnerGroup
-export declare function judgeRunnerGroup(facts: RunnerGroupFacts, rules: RunnerGroupRules): RunnerGroupCheck;
+### build/github.chunk.d.ts#judgeRunnerGroup
+declare function judgeRunnerGroup(facts: RunnerGroupFacts, rules: RunnerGroupRules): RunnerGroupCheck;
 
-### build/github.d.ts#organizationScope
-export declare function organizationScope(organization: string): string;
+### build/github.chunk.d.ts#organizationScope
+declare function organizationScope(organization: string): string;
 
 ### build/index.d.ts#DISPATCH_CAPACITY_MAX
 export declare const DISPATCH_CAPACITY_MAX = 1e3;
