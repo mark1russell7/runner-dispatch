@@ -44,15 +44,16 @@ echo "${PACKAGE_SHA512}  /tmp/runner-dispatch.tgz" | sha512sum -c --status || fa
 mkdir -p /opt/runner-dispatch
 tar -xzf /tmp/runner-dispatch.tgz -C /opt/runner-dispatch
 rm -f /tmp/runner-dispatch.tgz
-test -f /opt/runner-dispatch/package/build/cli/job-started.js || fail "the package has no build/cli/job-started.js"
+for program in job-started start-runner idle-stop; do
+  test -f "/opt/runner-dispatch/package/build/cli/$program.js" || fail "the package has no build/cli/$program.js"
+done
 
 # The DNS resolver goes last: its install changes /etc/resolv.conf, and no later step uses the network.
 apt-get install -y -q --no-install-recommends systemd-resolved
 
-# The scripts and the units of the machine.
-install -m 0755 "$here/start-runner.sh" /opt/runner-dispatch/start-runner.sh
+# The job-started script of the runner program and the units of the machine. The units start the programs of the
+# package with the Node.js of the runner program.
 install -m 0755 "$here/job-started.sh" /opt/runner-dispatch/job-started.sh
-install -m 0755 "$here/idle-stop.sh" /opt/runner-dispatch/idle-stop.sh
 for unit in runner-dispatch.path runner-dispatch.service runner-dispatch-idle.service runner-dispatch-idle.timer; do
   install -m 0644 "$here/$unit" "/etc/systemd/system/$unit"
 done

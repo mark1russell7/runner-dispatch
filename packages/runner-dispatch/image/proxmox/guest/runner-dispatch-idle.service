@@ -3,4 +3,4 @@ Description=Stop the machine when no configuration came
 
 [Service]
 Type=oneshot
-ExecStart=/opt/runner-dispatch/idle-stop.sh
+ExecStart=/opt/actions-runner/externals/node24/bin/node /opt/runner-dispatch/package/build/cli/idle-stop.js

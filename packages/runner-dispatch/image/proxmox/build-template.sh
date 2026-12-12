@@ -26,8 +26,7 @@ RUNNER_SHA256=baebf204307bac6193480852732f0aba2ae97b6c5597c244f4d5558390147c40
 PACKAGE_VERSION=0.1.5
 PACKAGE_SHA512=13c7042f6686be32daf747ba2d949454766819ec9c1ca3c457d66feeb5104a16cf99baec0b0e506ac1f8c8c31d90e29c67a0a351d5fbf8883e5177bf2201a080
 
-GUEST_FILES="install.sh start-runner.sh job-started.sh idle-stop.sh runner-dispatch.path runner-dispatch.service
-runner-dispatch-idle.service runner-dispatch-idle.timer runner-dispatch.tmpfiles 10-runner.network"
+GUEST_FILES="install.sh job-started.sh runner-dispatch.path runner-dispatch.service runner-dispatch-idle.service runner-dispatch-idle.timer runner-dispatch.tmpfiles 10-runner.network"
 
 die() {
   echo "build-template: $*" >&2
@@ -156,6 +155,8 @@ smoke() {
   check "the folder of the configuration is root:runner 750" sh -c 'test "$(stat -c %U:%G:%a /run/runner-dispatch)" = root:runner:750'
   check "the Node.js of the runner program is there" test -x /opt/actions-runner/externals/node24/bin/node
   check "the check program is there" test -f /opt/runner-dispatch/package/build/cli/job-started.js
+  check "the start program is there" test -f /opt/runner-dispatch/package/build/cli/start-runner.js
+  check "the idle-stop program is there" test -f /opt/runner-dispatch/package/build/cli/idle-stop.js
   check "the clone has its own machine id" sh -c 'test -s /etc/machine-id'
   check "the clone resolves github.com" getent hosts github.com
   check "the clone reaches GitHub" curl -fsS -o /dev/null --max-time 20 https://api.github.com/zen
