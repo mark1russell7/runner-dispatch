@@ -26,11 +26,13 @@ A failure stops the build with its reason, and the VM stays for a read.
 
 - At its start, the clone gets its address from DHCP and makes its own machine id.
 - The provider writes `check.json`, then `configuration`, into `/run/runner-dispatch`. The folder is in memory.
-- The path unit `runner-dispatch.path` then starts `start-runner.sh`. The script reads the configuration and removes the file. Then it starts the runner program for one job as the user `runner`.
+- The path unit `runner-dispatch.path` then starts the program `build/cli/start-runner.js` of the package, with the Node.js of the runner program. The program reads the configuration and removes the file. Then it starts the runner program for one job as the user `runner`.
 - Before the first step of the job, `job-started.sh` starts the check on the machine.
-- After the job, the machine stops. It also stops after a failure of the script, and after 8 hours.
-- A clone that gets no configuration in 30 minutes stops.
+- After the job, the machine stops. It also stops after a failure of the program, and after 8 hours.
+- A clone that gets no configuration in 30 minutes stops: the timer starts the program `build/cli/idle-stop.js`.
+
+The programs of a machine are TypeScript in `src/machine.ts` and `src/cli`, with their tests. Only the two scripts of the build stay in the shell, because a bare Debian before the install and the node of Proxmox VE have no Node.js 22.18 or later.
 
 ## A new version
 
-The lines `IMAGE_URL`, `RUNNER_VERSION` and `PACKAGE_VERSION` of `build-template.sh` each have their hash. A new runner program must pass the probes of the check on the machine first (R2 in `docs/ROADMAP.md`). The tests in `src/image.test.ts` start the scripts of the guest with stand-ins.
+The lines `IMAGE_URL`, `RUNNER_VERSION` and `PACKAGE_VERSION` of `build-template.sh` each have their hash. A new runner program must pass the probes of the check on the machine first (R2 in `docs/ROADMAP.md`). The tests in `src/image.test.ts` examine the files of the image and the cloud-init file of the build. The tests in `src/machine.test.ts` start the programs of a machine with stand-ins.
