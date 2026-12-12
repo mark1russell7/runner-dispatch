@@ -96,7 +96,7 @@ export interface TemplateDownloads {
 }
 
 const RUNNER_VERSION = "2.338.2";
-const PACKAGE_VERSION = "0.1.5";
+const PACKAGE_VERSION = "0.1.6";
 
 /**
  * This constant has the downloads of a build. Each has a fixed version and hash. A new runner program must pass the
@@ -120,7 +120,7 @@ export const TEMPLATE_DOWNLOADS: TemplateDownloads = Object.freeze({
     url: `https://registry.npmjs.org/@mark1russell7/runner-dispatch/-/runner-dispatch-${PACKAGE_VERSION}.tgz`,
     algorithm: "sha512",
     digest:
-      "13c7042f6686be32daf747ba2d949454766819ec9c1ca3c457d66feeb5104a16cf99baec0b0e506ac1f8c8c31d90e29c67a0a351d5fbf8883e5177bf2201a080",
+      "6596b19ff013b47c71c87117695c8aa24bfd8ebd6c0e8e5150e02bdc7e435fb98335e1a27ce19d8f469be3ae6e7b697e0bb4ac4ef8df247eb4a1ff4a3f092355",
   }),
 });
 
