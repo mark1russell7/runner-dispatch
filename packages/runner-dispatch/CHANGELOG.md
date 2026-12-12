@@ -1,5 +1,11 @@
 # Changes
 
+## 0.1.6
+
+### Patch Changes
+
+- d531921: The package has two more programs of a machine: `build/cli/start-runner.js` and `build/cli/idle-stop.js`. The first starts the one job of a machine and then stops the machine. The second stops a machine that got no configuration. They replace the shell scripts of the image, with tests for each case.
+
 ## 0.1.5
 
 An automated dependency update changes the shipped files, so this PATCH ships them.
