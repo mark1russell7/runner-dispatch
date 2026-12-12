@@ -19,7 +19,7 @@ export interface MachineLayout extends MachineFiles {
   readonly user: string;
 }
 
-/** This constant is the layout of a machine of the image `image/proxmox`. The files are those of the provider. */
+/** This constant is the layout of a machine of the template (`template.ts`). The files are those of the provider. */
 export const MACHINE_LAYOUT: MachineLayout = Object.freeze({
   ...MACHINE_FILES,
   started: "/run/runner-dispatch/started",

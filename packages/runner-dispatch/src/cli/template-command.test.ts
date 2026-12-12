@@ -1,0 +1,60 @@
+import { createPrinter } from "@mark1russell7/text/print";
+import { describe, expect, it } from "vitest";
+import type { Argv, CommandResult, TemplateHost } from "../template.ts";
+import { TEMPLATE_HELP, templateCommand } from "./template-command.ts";
+
+/** This function starts the command with a printer to buffers and a node that answers each command with `answer`. */
+async function start(args: readonly string[], answer: (argv: Argv) => CommandResult = () => ({ code: 0, stdout: "", stderr: "" })) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const destinations: (string | undefined)[] = [];
+  const host = (ssh: string | undefined): TemplateHost => {
+    destinations.push(ssh);
+    if (ssh?.startsWith("-") === true) throw new RangeError("not a node");
+    return { run: async (argv) => answer(argv), now: () => 0, wait: async () => undefined, log: () => undefined };
+  };
+  const code = await templateCommand(args, { printer: createPrinter({ out: { write: (text) => out.push(text) }, err: { write: (text) => err.push(text) } }), host });
+  return { code, out: out.join(""), err: err.join(""), destinations };
+}
+
+describe("templateCommand", () => {
+  it("writes the help text", async () => {
+    const result = await start(["--help"]);
+    expect(result).toMatchObject({ code: 0, out: `${TEMPLATE_HELP}\n`, destinations: [] });
+  });
+
+  it("writes the cloud-init file with no node", async () => {
+    const result = await start(["--print-user-data"]);
+    expect(result.code).toBe(0);
+    expect(result.out.startsWith("#cloud-config\n{")).toBe(true);
+    expect(result.destinations).toEqual([]);
+  });
+
+  it("refuses wrong arguments with the code 2, before a command on the node", async () => {
+    for (const args of [["--no-such-option"], ["extra"], ["--vmid", "abc"], ["--disk-gb", "-5"], ["--bridge", "vmbr0 x"], ["--ssh", "-oProxyCommand=x"]]) {
+      const result = await start(args);
+      expect(result.code, args.join(" ")).toBe(2);
+      expect(result.err, args.join(" ")).not.toBe("");
+    }
+  });
+
+  it("gives the node the ssh destination", async () => {
+    await expect(start(["--ssh", "root@pve1", "--json"], (argv) => (argv[1] === "status" ? { code: 0, stdout: "", stderr: "" } : { code: 0, stdout: "template: 1\n", stderr: "" }))).resolves.toMatchObject({
+      code: 0,
+      out: `${JSON.stringify({ status: "exists", vmid: 9000 }, null, 2)}\n`,
+      destinations: ["root@pve1"],
+    });
+  });
+
+  it("gives the code 1 and the reason when the build fails", async () => {
+    const result = await start([], () => ({ code: 1, stdout: "", stderr: "qm: command not found" }));
+    expect(result.code).toBe(1);
+    expect(result.err).toContain("qm: command not found");
+  });
+
+  it("gives the code 1 when the template to check is not there", async () => {
+    const result = await start(["--smoke"], () => ({ code: 2, stdout: "", stderr: "no VM" }));
+    expect(result.code).toBe(1);
+    expect(result.err).toContain("The VM 9000 is not a template");
+  });
+});
