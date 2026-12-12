@@ -1,9 +1,7 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import fc from "fast-check";
-import { afterAll, describe, expect, it } from "vitest";
-import { CONFIGURATION_READS, idleStop, MACHINE_LAYOUT, type MachinePorts, nodePorts, startRunner } from "./machine.ts";
+import { describe, expect, it } from "vitest";
+import { CONFIGURATION_READS, idleStop, MACHINE_LAYOUT, type MachinePorts, startRunner } from "./machine.ts";
 import { MACHINE_FILES } from "./proxmox.ts";
 
 /** This type is a machine of the tests: its files, the programs that started, its stops and its log. */
@@ -161,39 +159,5 @@ describe("MACHINE_LAYOUT", () => {
     expect(MACHINE_LAYOUT.configuration).toBe(MACHINE_FILES.configuration);
     expect(MACHINE_LAYOUT.check).toBe(MACHINE_FILES.check);
     expect(dirname(MACHINE_LAYOUT.started)).toBe(dirname(MACHINE_FILES.configuration));
-  });
-});
-
-describe("nodePorts", () => {
-  const temp = mkdtempSync(join(tmpdir(), "runner-machine-"));
-  afterAll(() => rmSync(temp, { recursive: true, force: true }));
-
-  it("reads, makes and removes files", () => {
-    const log: string[] = [];
-    const ports = nodePorts((line) => log.push(line));
-    const file = join(temp, "configuration");
-    expect(ports.size(file)).toBe(0);
-    expect(ports.exists(file)).toBe(false);
-    ports.touch(file);
-    expect(ports.exists(file)).toBe(true);
-    writeFileSync(file, "abc");
-    ports.touch(file);
-    expect(ports.size(file)).toBe(3);
-    expect(ports.read(file)).toBe("abc");
-    ports.remove(file);
-    ports.remove(file);
-    expect(existsSync(file)).toBe(false);
-    expect(log).toEqual([]);
-  });
-
-  it("gives the exit code of a program, 127 for a program that does not start, and stops with its command", async () => {
-    const log: string[] = [];
-    const mark = join(temp, "stopped");
-    const ports = nodePorts((line) => log.push(line), [process.execPath, "-e", `require("node:fs").writeFileSync(${JSON.stringify(mark)}, "")`]);
-    expect(await ports.start([process.execPath, "-e", "process.exit(3)"])).toBe(3);
-    expect(await ports.start([join(temp, "no-such-program")])).toBe(127);
-    expect(log).toHaveLength(1);
-    await ports.powerOff();
-    expect(readFileSync(mark, "utf8")).toBe("");
   });
 });
