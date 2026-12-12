@@ -725,6 +725,44 @@ The provider does not make the template. Each template obeys these rules:
 
 The option `files` of the provider changes the two paths.
 
+### The build of the template
+
+The program `runner-dispatch-build-template` makes such a template on a node of Proxmox VE 9, and checks one clone of it. The entry `@mark1russell7/runner-dispatch/template` has the same build as functions on a port (`buildTemplate`, `smokeTemplate`).
+
+```sh
+runner-dispatch-build-template --ssh root@pve1           # builds the template 9000, or stops when it is there
+runner-dispatch-build-template --ssh root@pve1 --smoke   # starts one linked clone, checks it, and removes it
+runner-dispatch-build-template --print-user-data         # writes the cloud-init file of the build boot
+```
+
+The program starts on a computer with Node.js 22 or later. With `--ssh`, each command goes to the node through ssh, with each argument in quotes. With no `--ssh`, the program starts the commands on its own computer, thus on the node as root. The options `--vmid`, `--name`, `--storage`, `--snippets`, `--bridge`, `--disk-gb` and `--work` change the defaults. `--help` tells each option.
+
+The build has these steps:
+
+1. It downloads the Debian 13 cloud image of a fixed date to the node, and compares its SHA-512.
+2. It makes the VM with the guest agent, a disk of `--disk-gb` GB and a cloud-init file. The cloud-init file installs the guest agent, and it writes each file of the guest (`GUEST_FILES`).
+3. Each install step (`installSteps`) goes through the guest agent as a command with its arguments. No step starts a shell. The steps:
+   - The libraries of the runner program and the usual tools of a job.
+   - The runner program of a fixed version, with a comparison of its SHA-256.
+   - This package of a fixed version from npm, with a comparison of its SHA-512.
+   - The units of systemd and the network file of the clones. No cloud-init and no ssh in a clone.
+4. The build stops the VM, removes the cloud-init drive and makes the template.
+
+A failure stops the build with the name of its step, and the VM stays for a read. The check of a clone (`SMOKE_CHECKS`) examines the units, the folder in memory, the programs, the machine id, DNS, a request to GitHub and ssh. The clone goes at the end, also after a failure.
+
+The life of a clone:
+
+- At its start, the clone gets its address from DHCP and makes its own machine id.
+- The provider writes `check.json`, then `configuration`, into `/run/runner-dispatch`. The folder is in memory.
+- The path unit `runner-dispatch.path` then starts the program `build/cli/start-runner.js` of the package, with the Node.js of the runner program. The program reads the configuration, removes the file and starts the runner program for one job as the user `runner`.
+- Before the first step of the job, the job-started script starts the check on the machine.
+- After the job, the machine stops. It also stops after a failure of the program, and after 8 hours.
+- A clone that gets no configuration in 30 minutes stops: the timer starts the program `build/cli/idle-stop.js`.
+
+The programs of a machine import only modules of Node.js and of this package, because the install puts no `node_modules` folder on the machine. A test holds this rule.
+
+A new version: `TEMPLATE_DOWNLOADS` has the URL and the hash of each download. A new runner program must pass the probes of the check on the machine first (R2 in `docs/ROADMAP.md`). The tests in `src/template.test.ts` start the build and the check of a clone on a stand-in node.
+
 ### The privileges of the token
 
 Give these privileges to the token and to its user. A token with separate privileges gets only the privileges that its user also has.

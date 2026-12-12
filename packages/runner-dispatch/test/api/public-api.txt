@@ -231,8 +231,52 @@ fakeGitHubApi: build/testing.d.ts#fakeGitHubApi
 fakeProxmox: build/testing.d.ts#fakeProxmox
 fakeWorld: build/testing.d.ts#fakeWorld
 
-## bin: 1 commands
+## ./template (build/template.d.ts): names
 
+Argv: build/template.d.ts#Argv
+BuildInputs: build/template.d.ts#BuildInputs
+BuildResult: build/template.d.ts#BuildResult
+CheckExpect: build/template.d.ts#CheckExpect
+CheckResult: build/template.d.ts#CheckResult
+CommandResult: build/template.d.ts#CommandResult
+Download: build/template.d.ts#Download
+GUEST_FILES: build/template.d.ts#GUEST_FILES
+GUEST_PACKAGES: build/template.d.ts#GUEST_PACKAGES
+GUEST_STAGING: build/template.d.ts#GUEST_STAGING
+GuestFile: build/template.d.ts#GuestFile
+GuestStep: build/template.d.ts#GuestStep
+HashAlgorithm: build/template.d.ts#HashAlgorithm
+IDLE_TIMER: build/template.d.ts#IDLE_TIMER
+MACHINE_NODE: build/template.d.ts#MACHINE_NODE
+MACHINE_PROGRAMS: build/template.d.ts#MACHINE_PROGRAMS
+MACHINE_PROGRAM_NAMES: build/template.d.ts#MACHINE_PROGRAM_NAMES
+PACKAGE_FOLDER: build/template.d.ts#PACKAGE_FOLDER
+PATH_UNIT: build/template.d.ts#PATH_UNIT
+RUNNER_FOLDER: build/template.d.ts#RUNNER_FOLDER
+SMOKE_CHECKS: build/template.d.ts#SMOKE_CHECKS
+SmokeCheck: build/template.d.ts#SmokeCheck
+SmokeInputs: build/template.d.ts#SmokeInputs
+SmokeReport: build/template.d.ts#SmokeReport
+TEMPLATE_DEFAULTS: build/template.d.ts#TEMPLATE_DEFAULTS
+TEMPLATE_DOWNLOADS: build/template.d.ts#TEMPLATE_DOWNLOADS
+TEMPLATE_LIMITS: build/template.d.ts#TEMPLATE_LIMITS
+TemplateDownloads: build/template.d.ts#TemplateDownloads
+TemplateHost: build/template.d.ts#TemplateHost
+TemplateLimits: build/template.d.ts#TemplateLimits
+TemplateOptions: build/template.d.ts#TemplateOptions
+VersionedDownload: build/template.d.ts#VersionedDownload
+buildTemplate: build/template.d.ts#buildTemplate
+guestCommand: build/template.d.ts#guestCommand
+installSteps: build/template.d.ts#installSteps
+runGuestSteps: build/template.d.ts#runGuestSteps
+smokeTemplate: build/template.d.ts#smokeTemplate
+templateOptionProblems: build/template.d.ts#templateOptionProblems
+userData: build/template.d.ts#userData
+waitForAgent: build/template.d.ts#waitForAgent
+
+## bin: 2 commands
+
+runner-dispatch-build-template: ./build/cli/build-template.js
 runner-dispatch-job-started: ./build/cli/job-started.js
 
 ## Declarations
@@ -1195,6 +1239,209 @@ declare function machineDescription(machine: MachineRecord): string;
 
 ### build/proxmox.chunk.d.ts#parseMachineDescription
 declare function parseMachineDescription(description: unknown): MachineRecord | null;
+
+### build/template.d.ts#Argv
+export type Argv = readonly [string, ...string[]];
+
+### build/template.d.ts#BuildInputs
+export interface BuildInputs {
+  readonly options?: TemplateOptions;
+  readonly downloads?: TemplateDownloads;
+  readonly files?: readonly GuestFile[];
+  readonly limits?: TemplateLimits;
+}
+
+### build/template.d.ts#BuildResult
+export interface BuildResult {
+  readonly status: "built" | "exists";
+  readonly vmid: number;
+  readonly runnerVersion?: string;
+}
+
+### build/template.d.ts#CheckExpect
+export type CheckExpect = "zero" | "non-zero" | {
+  readonly stdout: string;
+};
+
+### build/template.d.ts#CheckResult
+export interface CheckResult {
+  readonly name: string;
+  readonly pass: boolean;
+  readonly detail: string;
+}
+
+### build/template.d.ts#CommandResult
+export interface CommandResult {
+  readonly code: number;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+### build/template.d.ts#Download
+export interface Download {
+  readonly url: string;
+  readonly algorithm: HashAlgorithm;
+  readonly digest: string;
+}
+
+### build/template.d.ts#GUEST_FILES
+export declare const GUEST_FILES: readonly GuestFile[];
+
+### build/template.d.ts#GUEST_PACKAGES
+export declare const GUEST_PACKAGES: readonly string[];
+
+### build/template.d.ts#GUEST_STAGING
+export declare const GUEST_STAGING = "/var/lib/runner-dispatch-image";
+
+### build/template.d.ts#GuestFile
+export interface GuestFile {
+  readonly name: string;
+  readonly target: string;
+  readonly mode: "0644" | "0755";
+  readonly content: string;
+}
+
+### build/template.d.ts#GuestStep
+export type GuestStep = {
+  readonly kind: "run";
+  readonly name: string;
+  readonly argv: Argv;
+  readonly limit: number;
+  readonly codes?: readonly number[];
+  readonly unless?: Argv;
+} | {
+  readonly kind: "hash";
+  readonly name: string;
+  readonly file: string;
+  readonly download: Download;
+} | {
+  readonly kind: "version";
+  readonly name: string;
+  readonly argv: Argv;
+  readonly limit: number;
+  readonly version: string;
+};
+
+### build/template.d.ts#HashAlgorithm
+export type HashAlgorithm = "sha256" | "sha512";
+
+### build/template.d.ts#IDLE_TIMER
+export declare const IDLE_TIMER = "runner-dispatch-idle.timer";
+
+### build/template.d.ts#MACHINE_NODE
+export declare const MACHINE_NODE: string;
+
+### build/template.d.ts#MACHINE_PROGRAMS
+export declare const MACHINE_PROGRAMS: string;
+
+### build/template.d.ts#MACHINE_PROGRAM_NAMES
+export declare const MACHINE_PROGRAM_NAMES: readonly ["job-started", "start-runner", "idle-stop"];
+
+### build/template.d.ts#PACKAGE_FOLDER
+export declare const PACKAGE_FOLDER: string;
+
+### build/template.d.ts#PATH_UNIT
+export declare const PATH_UNIT = "runner-dispatch.path";
+
+### build/template.d.ts#RUNNER_FOLDER
+export declare const RUNNER_FOLDER: string;
+
+### build/template.d.ts#SMOKE_CHECKS
+export declare const SMOKE_CHECKS: readonly SmokeCheck[];
+
+### build/template.d.ts#SmokeCheck
+export interface SmokeCheck {
+  readonly name: string;
+  readonly argv: Argv;
+  readonly expect: CheckExpect;
+}
+
+### build/template.d.ts#SmokeInputs
+export interface SmokeInputs {
+  readonly options?: TemplateOptions;
+  readonly checks?: readonly SmokeCheck[];
+  readonly limits?: TemplateLimits;
+}
+
+### build/template.d.ts#SmokeReport
+export interface SmokeReport {
+  readonly clone: number;
+  readonly results: readonly CheckResult[];
+  readonly pass: boolean;
+}
+
+### build/template.d.ts#TEMPLATE_DEFAULTS
+export declare const TEMPLATE_DEFAULTS: TemplateOptions;
+
+### build/template.d.ts#TEMPLATE_DOWNLOADS
+export declare const TEMPLATE_DOWNLOADS: TemplateDownloads;
+
+### build/template.d.ts#TEMPLATE_LIMITS
+export declare const TEMPLATE_LIMITS: TemplateLimits;
+
+### build/template.d.ts#TemplateDownloads
+export interface TemplateDownloads {
+  readonly image: Download;
+  readonly runner: VersionedDownload;
+  readonly package: VersionedDownload;
+}
+
+### build/template.d.ts#TemplateHost
+export interface TemplateHost {
+  run(argv: Argv, input?: string): Promise<CommandResult>;
+  now(): number;
+  wait(milliseconds: number): Promise<void>;
+  log(line: string): void;
+}
+
+### build/template.d.ts#TemplateLimits
+export interface TemplateLimits {
+  readonly agent: number;
+  readonly cloneAgent: number;
+  readonly ping: number;
+  readonly check: number;
+  readonly shutdown: number;
+}
+
+### build/template.d.ts#TemplateOptions
+export interface TemplateOptions {
+  readonly vmid: number;
+  readonly name: string;
+  readonly storage: string;
+  readonly snippets: string;
+  readonly bridge: string;
+  readonly diskGb: number;
+  readonly work: string;
+}
+
+### build/template.d.ts#VersionedDownload
+export interface VersionedDownload extends Download {
+  readonly version: string;
+}
+
+### build/template.d.ts#buildTemplate
+export declare function buildTemplate(host: TemplateHost, inputs?: BuildInputs): Promise<BuildResult>;
+
+### build/template.d.ts#guestCommand
+export declare function guestCommand(host: TemplateHost, vmid: number, argv: Argv, limit: number): Promise<CommandResult>;
+
+### build/template.d.ts#installSteps
+export declare function installSteps(downloads?: TemplateDownloads, files?: readonly GuestFile[]): GuestStep[];
+
+### build/template.d.ts#runGuestSteps
+export declare function runGuestSteps(host: TemplateHost, vmid: number, steps: readonly GuestStep[]): Promise<string>;
+
+### build/template.d.ts#smokeTemplate
+export declare function smokeTemplate(host: TemplateHost, inputs?: SmokeInputs): Promise<SmokeReport>;
+
+### build/template.d.ts#templateOptionProblems
+export declare function templateOptionProblems(options: TemplateOptions): string[];
+
+### build/template.d.ts#userData
+export declare function userData(files?: readonly GuestFile[]): string;
+
+### build/template.d.ts#waitForAgent
+export declare function waitForAgent(host: TemplateHost, vmid: number, limit: number, pause?: number): Promise<boolean>;
 
 ### build/testing.d.ts#FakeFolders
 interface FakeFolders {

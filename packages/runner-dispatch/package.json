@@ -32,10 +32,12 @@
     "./proxmox": "./src/proxmox.ts",
     "./proxmox-client": "./src/proxmox-client.ts",
     "./testing": "./src/testing.ts",
+    "./template": "./src/template.ts",
     "./package.json": "./package.json"
   },
   "bin": {
-    "runner-dispatch-job-started": "./src/cli/job-started.ts"
+    "runner-dispatch-job-started": "./src/cli/job-started.ts",
+    "runner-dispatch-build-template": "./src/cli/build-template.ts"
   },
   "files": [
     "build"
@@ -49,7 +51,8 @@
   "dependencies": {
     "@mark1russell7/algebra": "^0.8.4",
     "@mark1russell7/quantity": "^0.4.0",
-    "@mark1russell7/rigor-statistics": "^0.2.1"
+    "@mark1russell7/rigor-statistics": "^0.2.1",
+    "@mark1russell7/text": "^0.0.37"
   },
   "devDependencies": {
     "@mark1russell7/cue": "^2.0.0",
@@ -99,10 +102,16 @@
         "import": "./build/testing.js",
         "default": "./build/testing.js"
       },
+      "./template": {
+        "types": "./build/template.d.ts",
+        "import": "./build/template.js",
+        "default": "./build/template.js"
+      },
       "./package.json": "./package.json"
     },
     "bin": {
-      "runner-dispatch-job-started": "./build/cli/job-started.js"
+      "runner-dispatch-job-started": "./build/cli/job-started.js",
+      "runner-dispatch-build-template": "./build/cli/build-template.js"
     }
   }
 }
