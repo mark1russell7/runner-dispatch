@@ -1,0 +1,9 @@
+[Unit]
+Description=The time limit of a machine that gets no configuration
+
+[Timer]
+OnBootSec=30min
+Unit=runner-dispatch-idle.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,12 @@
+[Unit]
+Description=The one job of this machine, then a stop of the machine
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=exec
+ExecStart=/opt/runner-dispatch/start-runner.sh
+# The machine stops after its job, also when the script fails. A job that runs past the limit stops the machine.
+ExecStopPost=/usr/bin/systemctl poweroff --no-block
+RuntimeMaxSec=8h
+KillMode=mixed

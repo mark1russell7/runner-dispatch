@@ -1,0 +1,6 @@
+[Unit]
+Description=Stop the machine when no configuration came
+
+[Service]
+Type=oneshot
+ExecStart=/opt/runner-dispatch/idle-stop.sh

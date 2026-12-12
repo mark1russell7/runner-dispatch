@@ -1,0 +1,9 @@
+[Unit]
+Description=The configuration of the one job of this machine
+
+[Path]
+PathExists=/run/runner-dispatch/configuration
+Unit=runner-dispatch.service
+
+[Install]
+WantedBy=multi-user.target

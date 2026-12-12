@@ -725,6 +725,8 @@ The provider does not make the template. Each template obeys these rules:
 
 The option `files` of the provider changes the two paths.
 
+The folder `image/proxmox` has a build script that makes such a template on a node of Proxmox VE, and a check of one clone. Its README tells the steps.
+
 ### The privileges of the token
 
 Give these privileges to the token and to its user. A token with separate privileges gets only the privileges that its user also has.
