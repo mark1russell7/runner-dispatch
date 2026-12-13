@@ -94,7 +94,8 @@ const jobJson = (jobId: number, runId: number, over: Record<string, unknown> = {
 
 /**
  * This function makes a client for one repository with fixed runs, jobs and runners.
- * The runs go in the list of their status. The function `more` gives an answer first, or `null`.
+ * The runs go in the list of their status, and each run goes in the list with no status. A run with `listed: false` is not
+ * in the list of its status, as GitHub sometimes does. The function `more` gives an answer first, or `null`.
  */
 const repository = (
   runs: readonly Record<string, unknown>[],
@@ -107,7 +108,8 @@ const repository = (
     if (given !== null) return given;
     const base = `/repos/${REPO}/actions`;
     if (request.path === `${base}/runs`) {
-      const listed = runs.filter((run) => run["status"] === request.query["status"]);
+      const status = request.query["status"];
+      const listed = runs.filter((run) => status === undefined || (run["status"] === status && run["listed"] !== false));
       return ok({ total_count: listed.length, workflow_runs: listed });
     }
     const attempt = /^\/repos\/octo\/app\/actions\/runs\/(\d+)\/attempts\/(\d+)\/jobs$/.exec(request.path);
@@ -150,6 +152,7 @@ describe("createGitHubSource: the view", () => {
       ["GET", `/repos/${REPO}/actions/runs`, "requested"],
       ["GET", `/repos/${REPO}/actions/runs`, "waiting"],
       ["GET", `/repos/${REPO}/actions/runs`, "pending"],
+      ["GET", `/repos/${REPO}/actions/runs`, null],
       ["GET", `/repos/${REPO}/actions/runs/100/attempts/1/jobs`, null],
       ["GET", `/repos/${REPO}/actions/runs/101/attempts/2/jobs`, null],
       ["GET", `/repos/${REPO}/actions/runners`, null],
@@ -157,13 +160,20 @@ describe("createGitHubSource: the view", () => {
     expect(at.requests.every((request) => request.query["per_page"] === "100" && request.query["page"] === "1" && request.body === null)).toBe(true);
   });
 
-  it("sends 5 + r + 1 requests for a repository with r open runs and no named run that is not in the lists", async () => {
+  it("sends 5 + 1 + r + 1 requests for a repository with r open runs and no named run that is not in the lists", async () => {
     for (const count of [0, 1, 4]) {
       const runs = Array.from({ length: count }, (_, index) => runJson(100 + index));
       const at = repository(runs);
       await createGitHubSource({ api: at.api }).view(REPO, runs.map((run) => ({ repository: REPO, runId: run["id"] as number, runAttempt: 1 })), signal);
-      expect(at.requests.length).toBe(OPEN_RUN_STATUSES.length + count + 1);
+      expect(at.requests.length).toBe(OPEN_RUN_STATUSES.length + 1 + count + 1);
     }
+  });
+
+  it("shows an open run that GitHub leaves out of the list of its status, from the newest page with no status", async () => {
+    const at = repository([runJson(100, { listed: false }), runJson(99, { status: "completed" })], { "100-1": [jobJson(1, 100)] });
+    const view = await createGitHubSource({ api: at.api }).view(REPO, [], signal);
+    expect(view.runs.map((run) => run.run.runId)).toEqual([100]);
+    expect(view.runs[0]?.jobs.map((job) => job.jobId)).toEqual([1]);
   });
 
   it("shows a run of each open status", async () => {
@@ -429,14 +439,14 @@ describe("createGitHubSource: the runners of an organization", () => {
     expect(await source.view(REPO, [], signal)).toEqual({ runs: [], runners: [{ runnerId: 9, name: REQUEST.name, online: true, busy: false }], scope: "organization:octo" });
     expect(await source.register({ ...REQUEST, repository: "OCTO/lib" }, signal)).toEqual({ runnerId: 9, configuration: SECRET });
     await source.remove(OTHER, 9, signal);
-    expect(at.requests.slice(OPEN_RUN_STATUSES.length).map((request) => [request.method, request.path])).toEqual([
+    expect(at.requests.slice(OPEN_RUN_STATUSES.length + 1).map((request) => [request.method, request.path])).toEqual([
       ["GET", "/orgs/Octo/actions/runners"],
       ["POST", "/orgs/Octo/actions/runners/generate-jitconfig"],
       ["DELETE", "/orgs/Octo/actions/runners/9"],
     ]);
-    expect(at.requests[OPEN_RUN_STATUSES.length + 1]?.body).toEqual({ name: REQUEST.name, runner_group_id: 3, labels: REQUEST.labels });
+    expect(at.requests[OPEN_RUN_STATUSES.length + 2]?.body).toEqual({ name: REQUEST.name, runner_group_id: 3, labels: REQUEST.labels });
     // The runs stay the runs of the repository.
-    expect(at.requests.slice(0, OPEN_RUN_STATUSES.length).every((request) => request.path === `/repos/${REPO}/actions/runs`)).toBe(true);
+    expect(at.requests.slice(0, OPEN_RUN_STATUSES.length + 1).every((request) => request.path === `/repos/${REPO}/actions/runs`)).toBe(true);
   });
 
   it("gives no scope in a view of the runners of a repository", async () => {
@@ -493,7 +503,7 @@ describe("createGitHubSource: the views of one pass", () => {
     const view = { runs: [], runners: [runner], scope: "organization:octo" };
     expect(answers).toEqual([{ ok: true, view }, { ok: true, view }]);
     expect(at.requests.map((request) => request.path).sort()).toEqual(
-      [...OPEN_RUN_STATUSES.map(() => `/repos/${REPO}/actions/runs`), ...OPEN_RUN_STATUSES.map(() => `/repos/${OTHER}/actions/runs`), "/orgs/octo/actions/runners"].sort(),
+      [...[...OPEN_RUN_STATUSES, "newest"].map(() => `/repos/${REPO}/actions/runs`), ...[...OPEN_RUN_STATUSES, "newest"].map(() => `/repos/${OTHER}/actions/runs`), "/orgs/octo/actions/runners"].sort(),
     );
     expect(at.requests.at(-1)?.path).toBe("/orgs/octo/actions/runners");
   });

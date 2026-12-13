@@ -314,6 +314,13 @@ export function createGitHubSource<Signal extends StopSignal = StopSignal>(optio
       const items = await list(`${base}/actions/runs`, { status }, "workflow_runs", signal, RUN_LIST_LIMIT);
       for (const item of items) keep(readRun(item, repository));
     }
+    // GitHub can leave a new run out of the list of its status for a long time. Then no runner starts for its jobs.
+    // The newest page of the list with no status has such a run. So the source reads that page too, with one request.
+    const newest = await send({ method: "GET", path: `${base}/actions/runs`, query: { per_page: String(PAGE_SIZE), page: "1" }, body: null }, signal);
+    if (newest.status !== 200) throw new Error(`GitHub answered the list ${base}/actions/runs with the status ${showStatus(newest.status)}.`);
+    const page = field(newest.body, "workflow_runs");
+    if (!Array.isArray(page)) throw new Error(`The answer to the list ${base}/actions/runs has no field workflow_runs.`);
+    for (const item of page as unknown[]) keep(readRun(item, repository));
     for (const named of runs) {
       if (!sameName(named.repository, repository) || !isId(named.runId) || open.has(named.runId)) continue;
       const answer = await send({ method: "GET", path: `${base}/actions/runs/${named.runId}`, query: {}, body: null }, signal);
