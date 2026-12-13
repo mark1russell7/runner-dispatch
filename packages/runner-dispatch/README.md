@@ -753,12 +753,13 @@ The build has these steps:
 2. It makes the VM with the guest agent, a disk of `--disk-gb` GB and a cloud-init file. The cloud-init file installs the guest agent, and it writes each file of the guest (`GUEST_FILES`).
 3. Each install step (`installSteps`) goes through the guest agent as a command with its arguments. No step starts a shell. The steps:
    - The libraries of the runner program and the usual tools of a job.
+   - A browser: the Chromium of Debian. A link at `/opt/google/chrome/chrome` gives it to a job that asks Playwright for the channel `chrome`, as on the runner images of GitHub.
    - The runner program of a fixed version, with a comparison of its SHA-256.
    - This package of a fixed version from npm, with a comparison of its SHA-512.
    - The units of systemd and the network file of the clones. No cloud-init and no ssh in a clone.
 4. The build stops the VM, removes the cloud-init drive and makes the template.
 
-A failure stops the build with the name of its step, and the VM stays for a read. The check of a clone (`SMOKE_CHECKS`) examines the units, the folder in memory, the programs, the machine id, DNS, a request to GitHub and ssh. The clone goes at the end, also after a failure.
+A failure stops the build with the name of its step, and the VM stays for a read. The check of a clone (`SMOKE_CHECKS`) examines the units, the folder in memory, the programs and the browser. It also examines the machine id, DNS, a request to GitHub and ssh. The clone goes at the end, also after a failure.
 
 The life of a clone:
 
