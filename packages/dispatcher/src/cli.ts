@@ -193,8 +193,7 @@ export async function readSecretFiles(
       continue;
     }
     try {
-      result[name] = (await readText(path)).replace(/?
-$/, "");
+      result[name] = (await readText(path)).replace(/\r?\n$/, "");
     } catch (error) {
       const code = (error as NodeJS.ErrnoException | null)?.code;
       problems.push(`The command cannot read the file of the variable ${name}${FILE_SUFFIX} at ${path}${typeof code === "string" ? ` (${code})` : ""}.`);

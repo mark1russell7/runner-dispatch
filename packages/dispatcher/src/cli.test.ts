@@ -193,16 +193,13 @@ describe("the files of the tokens", () => {
   it("reads each token from the file of its variable, removes one line break at the end, and writes no token", async () => {
     const github = groupApi();
     const opened: { url: string; token: string }[] = [];
-    const files = { [FILE]: JSON.stringify(doc(ORGANIZATION)), [GITHUB_FILE]: `${GITHUB_TOKEN}
-`, [PROXMOX_FILE]: `${PROXMOX_TOKEN}
-` };
+    const files = { [FILE]: JSON.stringify(doc(ORGANIZATION)), [GITHUB_FILE]: `${GITHUB_TOKEN}\n`, [PROXMOX_FILE]: `${PROXMOX_TOKEN}\r\n` };
     const at = memoryIo(files, FILE_ENV);
     expect(await main([FILE, "--check"], at.io, checkPorts(github.api, opened))).toBe(0);
     expect(at.err).toEqual([]);
     expect(opened).toEqual([{ url: GITHUB_API_URL, token: GITHUB_TOKEN }]);
     expect(at.read).toEqual([FILE, GITHUB_FILE, PROXMOX_FILE]);
-    for (const secret of SECRET_TEXTS) expect(at.out.join("
-")).not.toContain(secret);
+    for (const secret of SECRET_TEXTS) expect(at.out.join("\n")).not.toContain(secret);
   });
 
   it("refuses a token in a variable and in a file, and a file that it cannot read, with no text of a token", async () => {
@@ -213,8 +210,7 @@ describe("the files of the tokens", () => {
       `The variables ${SECRET_VARIABLES.github} and ${SECRET_VARIABLES.github}${FILE_SUFFIX} are both set. Give one of the two.`,
       `The command cannot read the file of the variable ${SECRET_VARIABLES.proxmox}${FILE_SUFFIX} at ${PROXMOX_FILE} (ENOENT).`,
     ]);
-    for (const secret of SECRET_TEXTS) expect([...at.out, ...at.err].join("
-")).not.toContain(secret);
+    for (const secret of SECRET_TEXTS) expect([...at.out, ...at.err].join("\n")).not.toContain(secret);
   });
 
   it("reads no file of the token of Proxmox VE for a program with no Proxmox provider", async () => {
@@ -223,8 +219,7 @@ describe("the files of the tokens", () => {
       FILE_ENV,
       (path) => {
         read.push(path);
-        return Promise.resolve(`${GITHUB_TOKEN}
-`);
+        return Promise.resolve(`${GITHUB_TOKEN}\n`);
       },
       { proxmox: false },
     );
