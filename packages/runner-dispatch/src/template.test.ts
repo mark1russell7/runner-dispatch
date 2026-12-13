@@ -151,7 +151,11 @@ function fakeNode(settings: { guest?: Guest; agentAfter?: number; imageDigest?: 
       return ok();
     }
     if (command === "pvesm" && args[0] === "path") return ok(`/var/lib/vz/snippets/${(args[1] ?? "").split("/").pop() ?? ""}\n`);
-    if (command === "pvesh" && args[1] === "/cluster/nextid") return ok('"101"\n');
+    if (command === "pvesh" && args[1] === "/cluster/nextid") {
+      if (args[2] !== "--vmid") return ok('"101"\n');
+      const asked = Number(args[3]);
+      return node.vms.has(asked) ? fail(255, `VM ${asked} already exists`) : ok(`"${asked}"\n`);
+    }
     if (command === "pvesh" && args[1]?.startsWith("/storage/") === true) {
       return ok(JSON.stringify({ storage: args[1].slice(9), content: node.content.get(args[1].slice(9)) ?? "" }));
     }
@@ -531,6 +535,19 @@ describe("smokeTemplate", () => {
     node.vms.set(9000, { template: true, running: false, pings: 0 });
     await expect(smokeTemplate(node.host)).rejects.toThrow("The guest agent of the clone 101 did not start in 300 seconds.");
     expect(node.vms.has(101)).toBe(false);
+  });
+
+  it("makes the clone with the VMID that it gets, and refuses a VMID that is taken", async () => {
+    const node = await built();
+    const report = await smokeTemplate(node.host, { clone: 9001 });
+    expect(report).toMatchObject({ clone: 9001, pass: true });
+    expect(node.calls.find((call) => call.argv[1] === "clone")?.argv).toEqual(["qm", "clone", "9000", "9001", "--name", "runner-dispatch-smoke"]);
+    expect(node.vms.has(9001)).toBe(false);
+    node.vms.set(9002, { template: false, running: true, pings: 0 });
+    await expect(smokeTemplate(node.host, { clone: 9002 })).rejects.toThrow("Proxmox VE gave no free VMID 9002: VM 9002 already exists");
+    await expect(smokeTemplate(node.host, { clone: 9000 })).rejects.toThrow(RangeError);
+    expect(node.calls.filter((call) => call.argv[1] === "clone")).toHaveLength(1);
+    expect(node.vms.get(9002)).toMatchObject({ running: true });
   });
 
   it("refuses a VMID that is not a template", async () => {

@@ -768,6 +768,11 @@ export interface SmokeReport {
 export interface SmokeInputs {
   /** This field has the settings. Only the VMID is used. */
   readonly options?: TemplateOptions;
+  /**
+   * This field is the VMID of the clone, for example a VMID of the range of a dispatcher. The check refuses a VMID that
+   * is not free. The default is the next free VMID of Proxmox VE.
+   */
+  readonly clone?: number;
   /** This field has the checks. */
   readonly checks?: readonly SmokeCheck[];
   /** This field has the limits of time. */
@@ -797,12 +802,22 @@ export async function smokeTemplate(host: TemplateHost, inputs: SmokeInputs = {}
   const limits = inputs.limits ?? TEMPLATE_LIMITS;
   checkOptions(options);
   const id = String(options.vmid);
+  if (inputs.clone !== undefined && (!Number.isSafeInteger(inputs.clone) || inputs.clone < 100 || inputs.clone === options.vmid)) {
+    throw new RangeError(`The VMID ${String(inputs.clone)} of the clone is not a VMID, or it is the VMID of the template.`);
+  }
   const config = await host.run(["qm", "config", id]);
   if (config.code !== 0 || !TEMPLATE_LINE.test(config.stdout)) throw new Error(`The VM ${id} is not a template. Build it first.`);
-  // The answer is a JSON string, for example "101".
-  const next = (await must(host, ["pvesh", "get", "/cluster/nextid", "--output-format", "json"])).stdout.trim().replace(/^"(.*)"$/, "$1");
+  // The answer is a JSON string, for example "101". With a VMID, Proxmox VE gives it back only when it is free.
+  const asked = inputs.clone === undefined ? [] : ["--vmid", String(inputs.clone)];
+  const nextid = await host.run(["pvesh", "get", "/cluster/nextid", ...asked, "--output-format", "json"]);
+  if (nextid.code !== 0) {
+    throw new Error(`Proxmox VE gave no free VMID${inputs.clone === undefined ? "" : ` ${inputs.clone}`}: ${tail(nextid.stderr) || "no error output"}`);
+  }
+  const next = nextid.stdout.trim().replace(/^"(.*)"$/, "$1");
   const clone = /^\d+$/.test(next) ? Number(next) : Number.NaN;
-  if (!Number.isInteger(clone) || clone < 100) throw new Error(`Proxmox VE gave no free VMID: ${JSON.stringify(next)}`);
+  if (!Number.isInteger(clone) || clone < 100 || (inputs.clone !== undefined && clone !== inputs.clone)) {
+    throw new Error(`Proxmox VE gave no free VMID: ${JSON.stringify(next)}`);
+  }
   const cloneId = String(clone);
   await must(host, ["qm", "clone", id, cloneId, "--name", "runner-dispatch-smoke"]);
   try {

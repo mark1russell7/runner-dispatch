@@ -741,10 +741,11 @@ The program `runner-dispatch-build-template` makes such a template on a node of 
 ```sh
 runner-dispatch-build-template --ssh root@pve1           # builds the template 9000, or stops when it is there
 runner-dispatch-build-template --ssh root@pve1 --smoke   # starts one linked clone, checks it, and removes it
+runner-dispatch-build-template --smoke --clone 9001      # the same, with the VMID 9001 for the clone
 runner-dispatch-build-template --print-user-data         # writes the cloud-init file of the build boot
 ```
 
-The program starts on a computer with Node.js 22 or later. With `--ssh`, each command goes to the node through ssh, with each argument in quotes. With no `--ssh`, the program starts the commands on its own computer, thus on the node as root. The options `--vmid`, `--name`, `--storage`, `--snippets`, `--bridge`, `--disk-gb` and `--work` change the defaults. `--help` tells each option.
+The program starts on a computer with Node.js 22 or later. With `--ssh`, each command goes to the node through ssh, with each argument in quotes. With no `--ssh`, the program starts the commands on its own computer, thus on the node as root. The options `--vmid`, `--name`, `--storage`, `--snippets`, `--bridge`, `--disk-gb` and `--work` change the defaults. With `--smoke`, the option `--clone` gives the VMID of the clone, for example a VMID of the range of the provider. The check refuses a VMID that is not free. `--help` tells each option.
 
 The build has these steps:
 

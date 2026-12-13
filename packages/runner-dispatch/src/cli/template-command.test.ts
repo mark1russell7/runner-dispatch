@@ -31,7 +31,7 @@ describe("templateCommand", () => {
   });
 
   it("refuses wrong arguments with the code 2, before a command on the node", async () => {
-    for (const args of [["--no-such-option"], ["extra"], ["--vmid", "abc"], ["--disk-gb", "-5"], ["--bridge", "vmbr0 x"], ["--ssh", "-oProxyCommand=x"]]) {
+    for (const args of [["--no-such-option"], ["extra"], ["--vmid", "abc"], ["--clone", "9001"], ["--smoke", "--clone", "9000"], ["--smoke", "--clone", "x"], ["--disk-gb", "-5"], ["--bridge", "vmbr0 x"], ["--ssh", "-oProxyCommand=x"]]) {
       const result = await start(args);
       expect(result.code, args.join(" ")).toBe(2);
       expect(result.err, args.join(" ")).not.toBe("");

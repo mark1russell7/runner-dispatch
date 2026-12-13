@@ -1367,6 +1367,7 @@ export interface SmokeCheck {
 ### build/template.d.ts#SmokeInputs
 export interface SmokeInputs {
   readonly options?: TemplateOptions;
+  readonly clone?: number;
   readonly checks?: readonly SmokeCheck[];
   readonly limits?: TemplateLimits;
 }
