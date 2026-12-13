@@ -94,6 +94,10 @@ describe("parseProgram", () => {
     ["a loop that breaks the time pass", doc({ loop: { sleep: 9, bound: 2, retry: 1, retryMax: 2, close: 0.5 } }), "loop: The longest time between two passes is 11 s."],
     ["an unknown field of the loop", doc({ loop: { sleep: 5, bound: 2, retry: 1, retryMax: 2, close: 0.5, jitter: 1 } }), 'The field loop has the unknown field "jitter".'],
     ["another profile", doc({ profile: "kubernetes" }), 'The field profile is not "local" or "daemon".'],
+    ["a drain that is not a number", doc({ drain: "35" }), "The field drain is not a number above 0 and at most 60: a value of the type string."],
+    ["a drain of 0", doc({ drain: 0 }), "The field drain is not a number above 0 and at most 60: 0."],
+    ["a drain longer than the stop time of systemd allows", doc({ drain: 61 }), "The field drain is not a number above 0 and at most 60: 61."],
+    ["a drain that is not more than the bound of a pass", doc({ drain: 2 }), "The field drain (2 s) is not more than the time loop.bound (2 s)."],
     ["a relative path of the stop file", doc({ stop: "stop" }), "The field stop is not an absolute path."],
     ["no field github", doc({ github: undefined }), "The field github is not an object."],
     ["an http URL of GitHub", doc({ github: { url: "http://ghe.example/api/v3" } }), "The field github.url is not an https URL with no query and no user."],
@@ -125,6 +129,11 @@ describe("parseProgram", () => {
       expect(problems.some((problem) => problem.startsWith(wanted))).toBe(true);
     });
   }
+
+  it("reads the drain of the profile, and gives no drain for a document without it", () => {
+    expect(programOf({ drain: 35 }).drain).toBe(35);
+    expect("drain" in programOf()).toBe(false);
+  });
 
   it("gives each problem of a document together", () => {
     expect(problemsOf(doc({ format: "x", profile: "x", stop: "x" }))).toEqual([
@@ -250,6 +259,25 @@ describe("prepareProgram", () => {
     expect(prepared.problems).toEqual([`The declaration violates the rule ${UNIT_BOUND_RULE} at passes.`]);
     const declared = at.lines.find((line) => line.event === "declaration");
     expect(declared?.event === "declaration" && declared.findings.some((finding) => finding.verdict === "violated")).toBe(true);
+  });
+
+  // A pass that reads the list of GitHub and asks for a machine can take more than 4 s on a slow day.
+  // The field drain gives such a pass a longer bound, and lint() then finds no rule violated.
+  const LONG_PASS = {
+    profile: "daemon",
+    times: { format: "machine-times/1", make: 300, register: 300, idle: 300, job: 21600, retry: 5, retryMax: 60, pass: 60 },
+    loop: { sleep: 20, bound: 30, retry: 2, retryMax: 10, close: 0.5 },
+  };
+
+  it("refuses a bound of 30 s with the drain of the profile, and prepares it with a drain of 35 s", async () => {
+    const cut = await prepareProgram(programOf(LONG_PASS), SECRETS, portsOf(groupApi().api, noProxmox).ports);
+    expect(cut).toEqual({ ok: false, problems: [`The declaration violates the rule ${UNIT_BOUND_RULE} at passes.`] });
+    const at = portsOf(groupApi().api, noProxmox);
+    const prepared = await prepareProgram(programOf({ ...LONG_PASS, drain: 35 }), SECRETS, at.ports);
+    expect(prepared.ok).toBe(true);
+    if (!prepared.ok) return;
+    expect(prepared.value.findings.filter((finding) => finding.verdict === "violated")).toEqual([]);
+    expect(prepared.value.findings.find((finding) => finding.rule === UNIT_BOUND_RULE)?.verdict).toBe("holds");
   });
 
   it("gives a range of VMIDs that the provider refuses as a problem", async () => {

@@ -12,7 +12,7 @@ import { CLOSE_BOUND_RULE, daemon, lint, localDev, PROGRESS_RULE, UNIT_BOUND_RUL
 import type { Lifecycle, Scenario } from "@mark1russell7/service";
 import { fakeClock, fakeProcess, type FakeClock, type FakeProcess } from "@mark1russell7/service/testing";
 import { describe, expect, it } from "vitest";
-import { declare, LOOP_NAME, longestGap, loopProblems, PROFILES, PROGRESS_NAME, randomSuffix, type LoopTimes, type Options } from "./index.ts";
+import { declare, DRAIN_PHASE, LOOP_NAME, longestGap, loopProblems, PROFILES, PROGRESS_NAME, randomSuffix, withDrain, type LoopTimes, type Options } from "./index.ts";
 
 const s = (value: number) => ({ value, unit: "s" });
 
@@ -206,6 +206,19 @@ describe("the declaration of the service", () => {
     const description = declare(stage().options({ loop: { ...LOOP, bound: 4, sleep: 1 } })).describe();
     const findings = lint(description, HOST, []);
     expect(findings.filter((finding) => finding.verdict !== "holds").map((finding) => [finding.rule, finding.verdict])).toEqual([[UNIT_BOUND_RULE, "violated"]]);
+  });
+
+  it("finds no rule violated for a bound of 4 s with a drain of 5 s, and keeps the other phases and the repeat signal", () => {
+    const profile = withDrain(daemon, 5);
+    expect(profile.onRepeatSignal).toBe(daemon.onRepeatSignal);
+    expect(profile.phases?.map((phase) => [phase.name, phase.cap])).toEqual(daemon.phases?.map((phase) => [phase.name, phase.name === DRAIN_PHASE ? s(5) : phase.cap]));
+    expect(daemon.phases?.find((phase) => phase.name === DRAIN_PHASE)?.cap).toEqual(s(4));
+    const description = declare(stage().options({ profile, loop: { ...LOOP, bound: 4, sleep: 1 } })).describe();
+    expect(lint(description, HOST, []).filter((finding) => finding.verdict !== "holds")).toEqual([]);
+  });
+
+  it("refuses a profile with no drain phase", () => {
+    expect(() => withDrain({ ...daemon, phases: [] }, 5)).toThrow(new RangeError('The profile has no phase "drain".'));
   });
 
   it("refuses times of the loop that do not keep the time pass", () => {
