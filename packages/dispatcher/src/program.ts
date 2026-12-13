@@ -19,7 +19,7 @@ import {
 } from "@mark1russell7/runner-dispatch";
 import { createFolderProvider, type FolderStore } from "@mark1russell7/runner-dispatch/folder";
 import { checkRunnerGroup, createGitHubSource, type GitHubApi, type RunnerGroupCheck } from "@mark1russell7/runner-dispatch/github";
-import { createProxmoxProvider, type MachineFiles, type ProxmoxSize } from "@mark1russell7/runner-dispatch/proxmox";
+import { createProxmoxProvider, type MachineFiles, type ProxmoxSize, type VmidRange } from "@mark1russell7/runner-dispatch/proxmox";
 import { createProxmoxClient, isProxmoxToken, proxmoxUrlProblems, type ProxmoxTransport } from "@mark1russell7/runner-dispatch/proxmox-client";
 import { lint } from "@mark1russell7/service";
 import type { Clock, Finding, Lifecycle, ProcessPort, Scenario, ServiceBuilder, ServiceDescription } from "@mark1russell7/service";
@@ -74,6 +74,8 @@ export interface ProgramProxmox {
   readonly sizes: Readonly<Record<string, ProxmoxSize>>;
   /** This field has the paths of the files in the machine, or `null` for the paths `MACHINE_FILES`. The image of the machine reads them. */
   readonly files: MachineFiles | null;
+  /** This field is the range of the VMIDs of the machines, or `null` for the next free VMID of Proxmox VE. */
+  readonly vmids: VmidRange | null;
 }
 
 /** This record tells where the program writes the folder of each machine. A starter on the host starts each runner from its folder. */
@@ -123,7 +125,7 @@ export interface Secrets {
 const PROGRAM_KEYS: readonly string[] = ["format", "rules", "times", "settings", "loop", "profile", "stop", "github", "proxmox", "folder", "probes"];
 const FOLDER_KEYS: readonly string[] = ["root"];
 const GITHUB_KEYS: readonly string[] = ["url", "organization", "runnerGroup", "publicRepositories"];
-const PROXMOX_KEYS: readonly string[] = ["url", "pool", "sizes", "files"];
+const PROXMOX_KEYS: readonly string[] = ["url", "pool", "sizes", "files", "vmids"];
 const PROBES_KEYS: readonly string[] = ["host", "port"];
 const LOOP_KEYS: readonly string[] = ["sleep", "bound", "retry", "retryMax", "close"];
 const GITHUB_TOKEN = /^[!-~]{1,1024}$/;
@@ -183,11 +185,14 @@ function readProxmox(value: unknown, problems: string[]): ProgramProxmox | null 
   if (!isRecord(value["sizes"])) problems.push("The field proxmox.sizes is not an object.");
   const files = value["files"] ?? null;
   if (files !== null && !isRecord(files)) problems.push("The field proxmox.files is not an object.");
+  const vmids = value["vmids"] ?? null;
+  if (vmids !== null && !isRecord(vmids)) problems.push("The field proxmox.vmids is not an object.");
   return {
     url: String(value["url"]),
     pool: String(value["pool"]),
     sizes: (isRecord(value["sizes"]) ? value["sizes"] : {}) as Readonly<Record<string, ProxmoxSize>>,
     files: isRecord(files) ? (files as unknown as MachineFiles) : null,
+    vmids: isRecord(vmids) ? (vmids as unknown as VmidRange) : null,
   };
 }
 
@@ -398,6 +403,7 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
         pool: program.proxmox.pool,
         sizes: program.proxmox.sizes,
         ...(program.proxmox.files === null ? {} : { files: program.proxmox.files }),
+        ...(program.proxmox.vmids === null ? {} : { vmids: program.proxmox.vmids }),
         problem,
       });
     } else if (program.folder !== null) {

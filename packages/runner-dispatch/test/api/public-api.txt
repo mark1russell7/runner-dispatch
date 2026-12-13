@@ -184,6 +184,7 @@ ProxmoxProviderOptions: build/proxmox.chunk.d.ts#ProxmoxProviderOptions
 ProxmoxRequest: build/proxmox.chunk.d.ts#ProxmoxRequest
 ProxmoxSize: build/proxmox.chunk.d.ts#ProxmoxSize
 VMID_TRIES: build/proxmox.chunk.d.ts#VMID_TRIES
+VmidRange: build/proxmox.chunk.d.ts#VmidRange
 createProxmoxProvider: build/proxmox.chunk.d.ts#createProxmoxProvider
 isVmid: build/proxmox.chunk.d.ts#isVmid
 machineDescription: build/proxmox.chunk.d.ts#machineDescription
@@ -1206,6 +1207,7 @@ interface ProxmoxProviderOptions<Signal extends StopSignal = StopSignal> {
   readonly api: ProxmoxApi<Signal>;
   readonly pool: string;
   readonly sizes: Readonly<Record<string, ProxmoxSize>>;
+  readonly vmids?: VmidRange;
   readonly files?: MachineFiles;
   readonly problem?: (text: string) => void;
 }
@@ -1227,6 +1229,12 @@ interface ProxmoxSize {
 
 ### build/proxmox.chunk.d.ts#VMID_TRIES
 declare const VMID_TRIES = 8;
+
+### build/proxmox.chunk.d.ts#VmidRange
+interface VmidRange {
+  readonly low: number;
+  readonly high: number;
+}
 
 ### build/proxmox.chunk.d.ts#createProxmoxProvider
 declare function createProxmoxProvider<Signal extends StopSignal = StopSignal>(options: ProxmoxProviderOptions<Signal>): MachineProvider<Signal>;
@@ -1359,6 +1367,7 @@ export interface SmokeCheck {
 ### build/template.d.ts#SmokeInputs
 export interface SmokeInputs {
   readonly options?: TemplateOptions;
+  readonly clone?: number;
   readonly checks?: readonly SmokeCheck[];
   readonly limits?: TemplateLimits;
 }

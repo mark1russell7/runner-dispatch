@@ -101,10 +101,29 @@ The entry `src/program.ts` joins the parts into one program. A program is one do
 - With an organization, the field `runnerGroup` is necessary. The field `github.url` has the default `https://api.github.com`.
 - The document has one provider: the field `proxmox` or the field `folder`. Refer to [the folder provider and the rounds](#the-folder-provider-and-the-rounds).
 - Each size of the settings has a template in `proxmox.sizes`. The field `proxmox.files` changes the two paths in the machine.
+- The field `proxmox.vmids` is optional, for example `{ "low": 9001, "high": 9099 }`. Each machine then gets a VMID of the range, and the provider does not touch a VM outside the range.
 - The field `probes` is optional. It starts a probe server of `@mark1russell7/service/http` on its port, with the default host `127.0.0.1`.
 
 The two secrets come from the environment: `RUNNER_DISPATCH_GITHUB_TOKEN` and `RUNNER_DISPATCH_PROXMOX_TOKEN`. `readSecrets` names a variable in a problem, but not its value.
 A program with the folder provider needs only `RUNNER_DISPATCH_GITHUB_TOKEN`.
+
+The command can also read each token from a file. The variable with the suffix `_FILE` gives the path of the file, for example `RUNNER_DISPATCH_GITHUB_TOKEN_FILE`:
+
+- The command removes one line break at the end of the file.
+- The variable and its `_FILE` variable cannot be set together.
+- A problem names the variable and the path, but no text of the file.
+- The command reads the file of the token of Proxmox VE only for a program with the Proxmox provider.
+
+Thus a token stays out of the environment of the service. With systemd, give the file with `LoadCredential=`:
+
+```ini
+[Service]
+DynamicUser=yes
+LoadCredential=github.token:/etc/runner-dispatch/github.token
+LoadCredential=proxmox.token:/etc/runner-dispatch/proxmox.token
+Environment=RUNNER_DISPATCH_GITHUB_TOKEN_FILE=%d/github.token
+Environment=RUNNER_DISPATCH_PROXMOX_TOKEN_FILE=%d/proxmox.token
+```
 
 `prepareProgram` starts nothing. It does these steps:
 

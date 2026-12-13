@@ -58,6 +58,14 @@ export interface MachineFiles {
   readonly configuration: string;
 }
 
+/** This record is a range of VMIDs, with its two ends. Only the machines of one dispatcher use the range. */
+export interface VmidRange {
+  /** This field is the lowest VMID of the range. */
+  readonly low: number;
+  /** This field is the highest VMID of the range. */
+  readonly high: number;
+}
+
 /** This record has the options of a Proxmox provider. */
 export interface ProxmoxProviderOptions<Signal extends StopSignal = StopSignal> {
   /** This field is the client of the API. */
@@ -66,6 +74,11 @@ export interface ProxmoxProviderOptions<Signal extends StopSignal = StopSignal> 
   readonly pool: string;
   /** This field has the template of each size of a machine. */
   readonly sizes: Readonly<Record<string, ProxmoxSize>>;
+  /**
+   * This field is the range of the VMIDs of the machines. Each new machine gets a VMID of the range, and the provider
+   * does not see or touch a VM outside the range. When it is absent, Proxmox VE gives the next free VMID.
+   */
+  readonly vmids?: VmidRange;
   /** This field has the paths of the files in the machine. The default is `MACHINE_FILES`. */
   readonly files?: MachineFiles;
   /** This function gets each problem of one machine that does not stop the list. A text has no credential. */
@@ -190,6 +203,19 @@ function optionsProblems(options: ProxmoxProviderOptions<StopSignal>): string[] 
       problems.push(`${where} has a memory that is not a whole number of MiB from 16.`);
     }
   }
+  const range = options.vmids;
+  if (range !== undefined) {
+    if (!isObject(range) || !isVmid(range.low) || !isVmid(range.high) || range.low > range.high) {
+      problems.push("The field vmids does not have two VMIDs low and high, with low not more than high.");
+    } else {
+      for (const [name, size] of sizes) {
+        const template = isObject(size) ? size["template"] : undefined;
+        if (isVmid(template) && template >= range.low && template <= range.high) {
+          problems.push(`The template of the size ${show(name)} is in the range of the field vmids.`);
+        }
+      }
+    }
+  }
   const files = options.files ?? MACHINE_FILES;
   const path = (value: unknown): boolean => typeof value === "string" && /^\/[^\0]+$/.test(value) && !value.endsWith("/");
   if (!isObject(files) || !path(files.check) || !path(files.configuration) || files.check === files.configuration) {
@@ -216,9 +242,10 @@ const tagsOf = (value: unknown): readonly string[] => text(value).split(/[;,\s]+
 
 /**
  * This function reads the VMs of a pool from the list of the resources of the cluster. A template is not a VM of the pool.
+ * With a range, a VM outside the range is not a VM of the pool.
  * It gives `null` when a VM of the pool has no readable VMID or node.
  */
-function rowsOf(data: unknown, pool: string): Row[] | null {
+function rowsOf(data: unknown, pool: string, range: VmidRange | undefined): Row[] | null {
   if (!Array.isArray(data)) return null;
   const rows: Row[] = [];
   for (const item of data) {
@@ -226,6 +253,7 @@ function rowsOf(data: unknown, pool: string): Row[] | null {
     const vmid = item["vmid"];
     const node = item["node"];
     if (!isVmid(vmid) || typeof node !== "string" || !NODE.test(node)) return null;
+    if (range !== undefined && (vmid < range.low || vmid > range.high)) continue;
     rows.push({ vmid, node, name: text(item["name"]), status: text(item["status"]), lock: text(item["lock"]), tags: tagsOf(item["tags"]) });
   }
   return rows;
@@ -272,8 +300,9 @@ interface Ending {
  * - The configuration goes only in the body of one file write, and the provider keeps it only in the process memory.
  * - A VM with no tag `delivered` and with no configuration in the memory cannot operate. The provider shows it as stopped.
  * - The provider stops and deletes only a VM of the pool with the record of the machine.
+ * - With the option `vmids`, each machine gets a VMID of the range, and the provider does not see a VM outside the range.
  *
- * @param options - The client of the API, the pool, the sizes, the paths of the files and the receiver of the problems
+ * @param options - The client of the API, the pool, the sizes, the range of the VMIDs, the paths of the files and the receiver of the problems
  * @returns The provider
  * @throws RangeError when the options are not valid
  */
@@ -303,7 +332,7 @@ export function createProxmoxProvider<Signal extends StopSignal = StopSignal>(op
   const list = async (signal: Signal): Promise<Row[]> => {
     const answer = await call("GET", "/cluster/resources", { type: "vm" }, signal);
     if (answer.status !== 200) throw new Error(`Proxmox VE did not list the VMs: ${said(answer)}.`);
-    const rows = rowsOf(answer.data, pool);
+    const rows = rowsOf(answer.data, pool, options.vmids);
     if (rows === null) throw new Error("Proxmox VE gave a list of the VMs that is not readable.");
     return rows;
   };
@@ -480,8 +509,23 @@ export function createProxmoxProvider<Signal extends StopSignal = StopSignal>(op
   const claimed = (vmid: number): boolean =>
     picking.has(vmid) || [...making.values()].some((each) => each.vmid === vmid) || [...ending.values()].some((each) => each.vmid === vmid);
 
+  /** This function finds a VMID of the range that is free in Proxmox VE and not taken by a clone of this provider. */
+  const freeInRange = async (range: VmidRange, signal: Signal): Promise<number> => {
+    for (let candidate = range.low; candidate <= range.high; candidate += 1) {
+      if (claimed(candidate)) continue;
+      const answer = await call("GET", "/cluster/nextid", { vmid: candidate }, signal);
+      const vmid = typeof answer.data === "string" || typeof answer.data === "number" ? Number(answer.data) : Number.NaN;
+      if (answer.status === 200 && vmid === candidate && !claimed(candidate)) {
+        picking.add(candidate);
+        return candidate;
+      }
+    }
+    throw new Error(`The provider found no free VMID from ${range.low} to ${range.high}.`);
+  };
+
   /** This function finds a VMID that is free in Proxmox VE and not taken by a clone of this provider. */
   const freeVmid = async (signal: Signal): Promise<number> => {
+    if (options.vmids !== undefined) return freeInRange(options.vmids, signal);
     let candidate: number | null = null;
     for (let step = 0; step < VMID_TRIES; step += 1) {
       const answer = await call("GET", "/cluster/nextid", candidate === null ? {} : { vmid: candidate }, signal);

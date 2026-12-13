@@ -20,6 +20,7 @@ Options:
   --bridge <name>       the network bridge (default ${TEMPLATE_DEFAULTS.bridge})
   --disk-gb <size>      the size of the disk in GB (default ${TEMPLATE_DEFAULTS.diskGb})
   --work <folder>       the folder of the downloads on the node (default ${TEMPLATE_DEFAULTS.work})
+  --clone <id>          with --smoke, the VMID of the clone (default the next free VMID)
   --json                write the result as JSON
   -h, --help            write this text
 
@@ -67,6 +68,7 @@ export async function templateCommand(args: readonly string[], io: TemplateComma
         bridge: { type: "string" },
         "disk-gb": { type: "string" },
         work: { type: "string" },
+        clone: { type: "string" },
       },
     }));
   } catch (error) {
@@ -91,7 +93,11 @@ export async function templateCommand(args: readonly string[], io: TemplateComma
     diskGb: integer(values["disk-gb"], TEMPLATE_DEFAULTS.diskGb),
     work: values.work ?? TEMPLATE_DEFAULTS.work,
   };
+  const clone = values.clone === undefined ? undefined : integer(values.clone, 0);
   const problems = templateOptionProblems(options);
+  if (clone !== undefined && (values.smoke !== true || !Number.isSafeInteger(clone) || clone < 100 || clone === options.vmid)) {
+    problems.push("The option --clone needs --smoke and a VMID that is not the VMID of the template.");
+  }
   if (problems.length > 0) {
     for (const problem of problems) printer.status("fail", problem);
     return 2;
@@ -105,7 +111,7 @@ export async function templateCommand(args: readonly string[], io: TemplateComma
   }
   try {
     if (values.smoke === true) {
-      const report = await smokeTemplate(host, { options });
+      const report = await smokeTemplate(host, { options, ...(clone === undefined ? {} : { clone }) });
       if (values.json === true) printer.json(report);
       else {
         printer.table(
