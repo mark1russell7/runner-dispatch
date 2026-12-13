@@ -1,5 +1,12 @@
 # Changes
 
+## 0.1.8
+
+### Patch Changes
+
+- f47ed88: The Proxmox provider has the new option `vmids`: a range of VMIDs that only its machines use. Each new machine gets a free VMID of the range, and the provider does not see or touch a VM outside the range.
+- f47ed88: The check of a clone of the template has the new option `--clone <id>` (`clone` of `smokeTemplate`): the VMID of the clone. The check refuses a VMID that is not free. The default stays the next free VMID of Proxmox VE.
+
 ## 0.1.7
 
 ### Patch Changes
