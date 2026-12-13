@@ -6,7 +6,7 @@ import { countingSuffix, fakeFolders, fakeGitHubApi, fakeProxmox, fakeWorld, typ
 import { fakeClock, fakeProcess } from "@mark1russell7/service/testing";
 import type { RestExchange, RestReply } from "@procedures/gh";
 import { describe, expect, it } from "vitest";
-import { fileExists, main, nodePorts, parseCommand, restGitHubApi, ROUND_UNSETTLED, USAGE, USER_AGENT, type CliIo } from "./cli.ts";
+import { FILE_SUFFIX, fileExists, main, nodePorts, parseCommand, readSecretFiles, restGitHubApi, ROUND_UNSETTLED, USAGE, USER_AGENT, type CliIo } from "./cli.ts";
 import { doc, GITHUB_TOKEN, groupApi, noProxmox, ORGANIZATION, PROXMOX_TOKEN, REPO, settle, wireOf } from "./fixtures.ts";
 import { ROUND_PASSES } from "./index.ts";
 import { GITHUB_API_URL, SECRET_VARIABLES, type ProgramPorts } from "./program.ts";
@@ -182,6 +182,54 @@ describe("main", () => {
     expect(events[0]).toBe("declaration");
     expect(events).toContain("pass");
     for (const secret of [...SECRET_TEXTS, ...world.secrets()]) expect(at.out.join("\n")).not.toContain(secret);
+  });
+});
+
+describe("the files of the tokens", () => {
+  const GITHUB_FILE = "/run/credentials/runner-dispatch.service/github.token";
+  const PROXMOX_FILE = "/run/credentials/runner-dispatch.service/proxmox.token";
+  const FILE_ENV = { [`${SECRET_VARIABLES.github}${FILE_SUFFIX}`]: GITHUB_FILE, [`${SECRET_VARIABLES.proxmox}${FILE_SUFFIX}`]: PROXMOX_FILE };
+
+  it("reads each token from the file of its variable, removes one line break at the end, and writes no token", async () => {
+    const github = groupApi();
+    const opened: { url: string; token: string }[] = [];
+    const files = { [FILE]: JSON.stringify(doc(ORGANIZATION)), [GITHUB_FILE]: `${GITHUB_TOKEN}
+`, [PROXMOX_FILE]: `${PROXMOX_TOKEN}
+` };
+    const at = memoryIo(files, FILE_ENV);
+    expect(await main([FILE, "--check"], at.io, checkPorts(github.api, opened))).toBe(0);
+    expect(at.err).toEqual([]);
+    expect(opened).toEqual([{ url: GITHUB_API_URL, token: GITHUB_TOKEN }]);
+    expect(at.read).toEqual([FILE, GITHUB_FILE, PROXMOX_FILE]);
+    for (const secret of SECRET_TEXTS) expect(at.out.join("
+")).not.toContain(secret);
+  });
+
+  it("refuses a token in a variable and in a file, and a file that it cannot read, with no text of a token", async () => {
+    const env = { ...FILE_ENV, [SECRET_VARIABLES.github]: GITHUB_TOKEN };
+    const at = memoryIo({ [FILE]: JSON.stringify(doc()), [GITHUB_FILE]: GITHUB_TOKEN }, env);
+    expect(await main([FILE, "--check"], at.io, checkPorts(groupApi().api))).toBe(1);
+    expect(at.err).toEqual([
+      `The variables ${SECRET_VARIABLES.github} and ${SECRET_VARIABLES.github}${FILE_SUFFIX} are both set. Give one of the two.`,
+      `The command cannot read the file of the variable ${SECRET_VARIABLES.proxmox}${FILE_SUFFIX} at ${PROXMOX_FILE} (ENOENT).`,
+    ]);
+    for (const secret of SECRET_TEXTS) expect([...at.out, ...at.err].join("
+")).not.toContain(secret);
+  });
+
+  it("reads no file of the token of Proxmox VE for a program with no Proxmox provider", async () => {
+    const read: string[] = [];
+    const result = await readSecretFiles(
+      FILE_ENV,
+      (path) => {
+        read.push(path);
+        return Promise.resolve(`${GITHUB_TOKEN}
+`);
+      },
+      { proxmox: false },
+    );
+    expect(result).toEqual({ ok: true, env: { ...FILE_ENV, [SECRET_VARIABLES.github]: GITHUB_TOKEN } });
+    expect(read).toEqual([GITHUB_FILE]);
   });
 });
 

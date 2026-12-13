@@ -646,8 +646,17 @@ const provider = createProxmoxProvider({
   api,
   pool: "runners",
   sizes: { small: { node: "pve1", template: 9000, cores: 2, memory: 4096 } },
+  vmids: { low: 9001, high: 9099 },
 });
 ```
+
+The option `vmids` is optional. It is a range of VMIDs that only the machines of this provider use:
+
+- Each new machine gets the lowest VMID of the range that is free. The provider asks `GET /cluster/nextid` with each VMID until one is free.
+- The provider does not see a VM outside the range, also a VM of the pool with the record of a machine. Thus it does not stop or delete that VM.
+- A template of a size is not in the range. `createProxmoxProvider` refuses such options.
+- When the range is full, `make` fails, and the dispatcher tries again at a later pass.
+- Without the option, Proxmox VE gives the next free VMID of the cluster.
 
 `api` is a client of the API. Its one method `request(request, signal)` gives the status, the message and the data of the answer. The client has these tasks:
 
@@ -681,7 +690,7 @@ The transport sends the exchange with no change, and it does not follow a redire
 
 | Step | Request | The provider waits for |
 | --- | --- | --- |
-| Make | `GET /cluster/nextid`, then `POST /nodes/{node}/qemu/{template}/clone` with `newid`, `name`, `pool` and `description` | The task of the clone |
+| Make | `GET /cluster/nextid` (with each VMID of the range of the option `vmids`), then `POST /nodes/{node}/qemu/{template}/clone` with `newid`, `name`, `pool` and `description` | The task of the clone |
 | Size | `PUT /nodes/{node}/qemu/{vmid}/config` with `cores`, `memory` and `tags` | The answer |
 | Start | `POST /nodes/{node}/qemu/{vmid}/status/start` | The task of the start, then the guest agent |
 | Delivery | `POST /nodes/{node}/qemu/{vmid}/agent/file-write`, first for the settings of the check, then for the configuration | The answer |

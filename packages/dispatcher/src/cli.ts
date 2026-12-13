@@ -6,6 +6,8 @@
  * The other ports are the store of the folders of `src/folders.ts` and the stop file.
  * Each log line goes to stdout as one line of JSON. Each problem goes to stderr. Each line goes through `redactSecrets`
  * of `@mark1russell7/text/redact` with the two tokens, thus no output has a token.
+ * A token can also come from a file: the variable `<NAME>_FILE` gives the path of the file, for example a credential
+ * of systemd (`LoadCredential=`).
  */
 import { access, readFile } from "node:fs/promises";
 import type { GitHubApi } from "@mark1russell7/runner-dispatch/github";
@@ -16,6 +18,9 @@ import { nodeFolderStore } from "./folders.ts";
 import { round, ROUND_PASSES } from "./index.ts";
 import { parseProgram, prepareProgram, readSecrets, runProgram, SECRET_VARIABLES, type LogLine, type ProgramPorts } from "./program.ts";
 import { proxmoxTransport } from "./transport.ts";
+
+/** This constant is the suffix of the variable that gives the path of the file of a token. */
+export const FILE_SUFFIX = "_FILE";
 
 /** This constant is the `user-agent` header of each request to GitHub. */
 export const USER_AGENT = "runner-dispatch";
@@ -30,6 +35,7 @@ export const USAGE: string = [
   "  -h, --help      This text",
   "",
   `The tokens come from the variables ${SECRET_VARIABLES.github} and ${SECRET_VARIABLES.proxmox}.`,
+  `A variable with the suffix ${FILE_SUFFIX} gives the path of a file with the token, for example ${SECRET_VARIABLES.github}${FILE_SUFFIX}.`,
   `A program with the folder provider needs only ${SECRET_VARIABLES.github}.`,
   "Each log line goes to stdout as one line of JSON. Problems go to stderr. No output has a token.",
   "Exit codes: 0 a stop with no error, a check with no problem or a settled round, 1 a problem, 2 a bad command,",
@@ -161,6 +167,42 @@ const tokensOf = (env: Readonly<Record<string, string | undefined>>): string[] =
     return split > 0 && split < value.length - 1 ? [value, value.slice(split + 1)] : [value];
   });
 
+/**
+ * This function reads the token of each variable with the suffix `FILE_SUFFIX` from its file, and gives the environment
+ * with the tokens. It removes one line break at the end of a file. A problem names the variable and the path, and it has
+ * no text of the file. The function does not read a file for a token that the program does not need.
+ *
+ * @param env - The environment of the process
+ * @param readText - The function that reads a text file
+ * @param needs - The tokens that the program needs
+ * @returns The environment with the tokens, or each problem
+ */
+export async function readSecretFiles(
+  env: Readonly<Record<string, string | undefined>>,
+  readText: (path: string) => Promise<string>,
+  needs: { readonly proxmox: boolean },
+): Promise<{ readonly ok: true; readonly env: Readonly<Record<string, string | undefined>> } | { readonly ok: false; readonly problems: readonly string[] }> {
+  const result: Record<string, string | undefined> = { ...env };
+  const problems: string[] = [];
+  const names = needs.proxmox ? [SECRET_VARIABLES.github, SECRET_VARIABLES.proxmox] : [SECRET_VARIABLES.github];
+  for (const name of names) {
+    const path = env[`${name}${FILE_SUFFIX}`];
+    if (path === undefined || path === "") continue;
+    if (env[name] !== undefined && env[name] !== "") {
+      problems.push(`The variables ${name} and ${name}${FILE_SUFFIX} are both set. Give one of the two.`);
+      continue;
+    }
+    try {
+      result[name] = (await readText(path)).replace(/?
+$/, "");
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException | null)?.code;
+      problems.push(`The command cannot read the file of the variable ${name}${FILE_SUFFIX} at ${path}${typeof code === "string" ? ` (${code})` : ""}.`);
+    }
+  }
+  return problems.length > 0 ? { ok: false, problems } : { ok: true, env: result };
+}
+
 /** This function gives the text of an error for a problem. */
 const textOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
@@ -185,7 +227,7 @@ const namesProxmox = (value: unknown): boolean =>
  * The code 1 is a problem, 2 is a bad command, and `ROUND_UNSETTLED` is a round with no settled pass.
  */
 export async function main(args: readonly string[], io: CliIo, over: Partial<ProgramPorts> = {}): Promise<number> {
-  const tokens = tokensOf(io.env);
+  let tokens = tokensOf(io.env);
   const out = (line: string): void => io.out(redactSecrets(line, tokens));
   const err = (line: string): void => io.err(redactSecrets(line, tokens));
   const command = parseCommand(args);
@@ -213,8 +255,15 @@ export async function main(args: readonly string[], io: CliIo, over: Partial<Pro
     err(`The program file ${command.path} is not JSON.`);
     return 1;
   }
+  const needs = { proxmox: namesProxmox(value) };
+  const files = await readSecretFiles(io.env, io.readText, needs);
+  if (!files.ok) {
+    for (const problem of files.problems) err(problem);
+    return 1;
+  }
+  tokens = tokensOf(files.env);
   const program = parseProgram(value);
-  const secrets = readSecrets(io.env, { proxmox: namesProxmox(value) });
+  const secrets = readSecrets(files.env, needs);
   if (!program.ok || !secrets.ok) {
     for (const problem of [...(program.ok ? [] : program.problems), ...(secrets.ok ? [] : secrets.problems)]) err(problem);
     return 1;

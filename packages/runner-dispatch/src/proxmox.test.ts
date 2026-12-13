@@ -13,6 +13,7 @@ import {
   parseMachineDescription,
   type ProxmoxProviderOptions,
   type ProxmoxRequest,
+  type VmidRange,
 } from "./proxmox.ts";
 import type { MachineRecord } from "./records.ts";
 import { fakeProxmox, type FakeProxmox, type FakeProxmoxOptions, type FakeTaskKind, type FakeVm } from "./testing.ts";
@@ -53,12 +54,13 @@ function setup(options: SetupOptions = {}): Setup {
   return { fake, ...providerOn(fake) };
 }
 
-function providerOn(fake: FakeProxmox): { provider: MachineProvider; problems: string[] } {
+function providerOn(fake: FakeProxmox, vmids?: VmidRange): { provider: MachineProvider; problems: string[] } {
   const problems: string[] = [];
   const provider = createProxmoxProvider({
     api: fake.api,
     pool: POOL,
     sizes: { small: { node: NODE, template: TEMPLATE, cores: 2, memory: 2048 } },
+    ...(vmids === undefined ? {} : { vmids }),
     problem: (text) => problems.push(text),
   });
   return { provider, problems };
@@ -175,8 +177,13 @@ describe("createProxmoxProvider", () => {
       { ...base, files: { check: "/run/a", configuration: "/run/a" } },
       { ...base, files: { check: "run/a", configuration: "/run/b" } },
       { ...base, files: { check: "/run/a", configuration: "/run/" } },
+      { ...base, vmids: { low: 99, high: 200 } },
+      { ...base, vmids: { low: 9100, high: 9001 } },
+      { ...base, vmids: { low: 9001.5, high: 9099 } },
+      { ...base, vmids: { low: 8990, high: 9010 } },
     ];
     for (const options of bad) expect(() => createProxmoxProvider(options)).toThrow(RangeError);
+    expect(() => createProxmoxProvider({ ...base, vmids: { low: 9001, high: 9001 } })).not.toThrow();
   });
 });
 
@@ -366,6 +373,37 @@ describe("make and machines", () => {
     ]);
     expect(s.problems.filter((text) => text.includes(`The VM ${FOREIGN} `))).toHaveLength(1);
     expect(s.fake.vm(FOREIGN)).toMatchObject({ status: "stopped", lock: "", pool: POOL });
+  });
+});
+
+describe("a range of VMIDs", () => {
+  const RANGE: VmidRange = { low: 9001, high: 9003 };
+
+  it("give each machine a VMID of the range, skip a VMID that is taken, and refuse a make when the range is full", async () => {
+    const fake = fakeProxmox({ pool: POOL, templates: [{ vmid: TEMPLATE, node: NODE }] });
+    fake.occupy(9001, NODE, false);
+    const s: Setup = { fake, ...providerOn(fake, RANGE) };
+    await Promise.all([make(s, record(NAME)), make(s, record("rd-43-1-0000abcd", 43))]);
+    expect([vmNamed(fake, NAME)?.vmid, vmNamed(fake, "rd-43-1-0000abcd")?.vmid].sort()).toEqual([9002, 9003]);
+    await expect(make(s, record("rd-44-1-0000abcd", 44))).rejects.toThrow("The provider found no free VMID from 9001 to 9003.");
+    expect(fake.requests.filter((request) => request.path.endsWith("/clone")).map((request) => request.parameters["newid"]).sort()).toEqual([9002, 9003]);
+    await until(s, NAME, "operating");
+  });
+
+  it("never see or touch a VM of the pool outside the range, also with the record of a machine", async () => {
+    const fake = fakeProxmox({ pool: POOL, templates: [{ vmid: TEMPLATE, node: NODE }] });
+    const wide: Setup = { fake, ...providerOn(fake) };
+    await make(wide, record(NAME));
+    await until(wide, NAME, "operating");
+    const outside = vmNamed(fake, NAME)!.vmid;
+    expect(outside < RANGE.low || outside > RANGE.high).toBe(true);
+    const ranged: Setup = { fake, ...providerOn(fake, RANGE) };
+    const before = fake.requests.length;
+    expect(await statuses(ranged)).toEqual({});
+    await ranged.provider.destroy(NAME, SIGNAL);
+    const touched = fake.requests.slice(before).filter((request) => vmidOfPath(request.path) === outside);
+    expect(touched).toEqual([]);
+    expect(vmNamed(fake, NAME)).toMatchObject({ status: "running", pool: POOL });
   });
 });
 
