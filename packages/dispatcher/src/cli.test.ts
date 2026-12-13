@@ -202,6 +202,15 @@ describe("the files of the tokens", () => {
     for (const secret of SECRET_TEXTS) expect(at.out.join("\n")).not.toContain(secret);
   });
 
+  it("removes each form of each token of a file from an error text", async () => {
+    const api: GitHubApi<AbortSignal> = {
+      request: () => Promise.reject(new Error(`No answer for ${GITHUB_TOKEN}, ${encodeURIComponent(PROXMOX_TOKEN)} and 0123-secret-of-proxmox.`)),
+    };
+    const at = memoryIo({ [FILE]: JSON.stringify(doc(ORGANIZATION)), [GITHUB_FILE]: `${GITHUB_TOKEN}\n`, [PROXMOX_FILE]: PROXMOX_TOKEN }, FILE_ENV);
+    expect(await main([FILE, "--check"], at.io, checkPorts(api))).toBe(1);
+    expect(at.err).toEqual(["No answer for [secret], [secret] and [secret]."]);
+  });
+
   it("refuses a token in a variable and in a file, and a file that it cannot read, with no text of a token", async () => {
     const env = { ...FILE_ENV, [SECRET_VARIABLES.github]: GITHUB_TOKEN };
     const at = memoryIo({ [FILE]: JSON.stringify(doc()), [GITHUB_FILE]: GITHUB_TOKEN }, env);
