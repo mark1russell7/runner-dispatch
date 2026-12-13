@@ -237,10 +237,12 @@ fakeWorld: build/testing.d.ts#fakeWorld
 Argv: build/template.d.ts#Argv
 BuildInputs: build/template.d.ts#BuildInputs
 BuildResult: build/template.d.ts#BuildResult
+CHROME_CHANNEL_PATH: build/template.d.ts#CHROME_CHANNEL_PATH
 CheckExpect: build/template.d.ts#CheckExpect
 CheckResult: build/template.d.ts#CheckResult
 CommandResult: build/template.d.ts#CommandResult
 Download: build/template.d.ts#Download
+GUEST_BROWSER: build/template.d.ts#GUEST_BROWSER
 GUEST_FILES: build/template.d.ts#GUEST_FILES
 GUEST_PACKAGES: build/template.d.ts#GUEST_PACKAGES
 GUEST_STAGING: build/template.d.ts#GUEST_STAGING
@@ -1266,6 +1268,9 @@ export interface BuildResult {
   readonly runnerVersion?: string;
 }
 
+### build/template.d.ts#CHROME_CHANNEL_PATH
+export declare const CHROME_CHANNEL_PATH = "/opt/google/chrome/chrome";
+
 ### build/template.d.ts#CheckExpect
 export type CheckExpect = "zero" | "non-zero" | {
   readonly stdout: string;
@@ -1291,6 +1296,9 @@ export interface Download {
   readonly algorithm: HashAlgorithm;
   readonly digest: string;
 }
+
+### build/template.d.ts#GUEST_BROWSER
+export declare const GUEST_BROWSER = "/usr/bin/chromium";
 
 ### build/template.d.ts#GUEST_FILES
 export declare const GUEST_FILES: readonly GuestFile[];

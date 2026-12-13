@@ -10,6 +10,8 @@ import { MACHINE_LAYOUT } from "./machine.ts";
 import { MACHINE_FILES } from "./proxmox.ts";
 import {
   buildTemplate,
+  CHROME_CHANNEL_PATH,
+  GUEST_BROWSER,
   GUEST_FILES,
   GUEST_PACKAGES,
   GUEST_STAGING,
@@ -318,6 +320,22 @@ describe("installSteps", () => {
     const network = steps.flatMap((step, index) => (step.kind === "run" && (step.argv[0] === "curl" || step.argv.includes("apt-get")) && index !== resolver && !step.argv.includes("clean") ? [index] : []));
     expect(resolver).toBeGreaterThan(Math.max(...network));
     expect(steps.some((step) => step.kind === "run" && GUEST_PACKAGES.every((name) => step.argv.includes(name)))).toBe(true);
+  });
+
+  // The browser tests of a job written for the runner images of GitHub ask Playwright for the channel chrome, at
+  // /opt/google/chrome/chrome. The template has the Chromium of Debian, and a link at that path after its install.
+  it("installs a browser, and links it at the path of the channel chrome after the install", () => {
+    expect(GUEST_PACKAGES).toContain("chromium");
+    const install = steps.findIndex((step) => step.kind === "run" && step.argv.includes("install") && step.argv.includes("chromium"));
+    const folder = steps.findIndex((step) => step.kind === "run" && step.argv[0] === "mkdir" && step.argv.at(-1) === "/opt/google/chrome");
+    const link = steps.findIndex((step) => step.kind === "run" && step.argv[0] === "ln" && step.argv.at(-2) === GUEST_BROWSER && step.argv.at(-1) === CHROME_CHANNEL_PATH);
+    expect(install).toBeGreaterThanOrEqual(0);
+    expect(folder).toBeGreaterThan(install);
+    expect(link).toBeGreaterThan(folder);
+    expect(CHROME_CHANNEL_PATH).toBe("/opt/google/chrome/chrome");
+    const check = SMOKE_CHECKS.find((entry) => entry.argv.includes(CHROME_CHANNEL_PATH));
+    expect(check?.argv.slice(0, 4)).toEqual(["runuser", "-u", MACHINE_LAYOUT.user, "--"]);
+    expect(check?.expect).toBe("zero");
   });
 
   it("installs each file of the guest to its target, before the enable of the units", () => {

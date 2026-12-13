@@ -338,7 +338,16 @@ export type GuestStep =
       readonly version: string;
     };
 
-/** This constant has the packages of Debian in the template: the libraries of the runner program (.NET) and the tools of the usual jobs. */
+/** This constant is the browser of the template: the Chromium of Debian. The browser tests of a job start it. */
+export const GUEST_BROWSER = "/usr/bin/chromium";
+
+/**
+ * This constant is the path of the channel `chrome` of Playwright on Linux. The runner images of GitHub have Google Chrome
+ * there. A link at this path gives the browser of the template to a job that asks for that channel.
+ */
+export const CHROME_CHANNEL_PATH = "/opt/google/chrome/chrome";
+
+/** This constant has the packages of Debian in the template: the libraries of the runner program (.NET) and the tools of the usual jobs. It also has a browser. */
 export const GUEST_PACKAGES: readonly string[] = Object.freeze([
   "ca-certificates",
   "curl",
@@ -357,6 +366,8 @@ export const GUEST_PACKAGES: readonly string[] = Object.freeze([
   "libkrb5-3",
   "libgssapi-krb5-2",
   "zlib1g",
+  "chromium",
+  "fonts-liberation",
 ]);
 
 const APT: Argv = ["env", "DEBIAN_FRONTEND=noninteractive", "apt-get"];
@@ -395,6 +406,8 @@ export function installSteps(downloads: TemplateDownloads = TEMPLATE_DOWNLOADS, 
     run("the end of cloud-init", ["cloud-init", "status", "--wait"], 1800, { codes: [0, 2] }),
     run("the package lists", [...APT, "update", "-q"], 600),
     run("the packages of the runner program and of the usual jobs", [...APT, "install", "-y", "-q", "--no-install-recommends", ...GUEST_PACKAGES], 1800),
+    run("the folder of the channel chrome", ["mkdir", "-p", CHROME_CHANNEL_PATH.slice(0, CHROME_CHANNEL_PATH.lastIndexOf("/"))]),
+    run("the browser at the path of the channel chrome", ["ln", "-sfn", GUEST_BROWSER, CHROME_CHANNEL_PATH]),
     run(`the user ${user}`, ["useradd", "--create-home", "--shell", "/bin/bash", user], 60, { unless: ["id", user] }),
     ...archiveSteps("the runner program", downloads.runner, "/tmp/runner.tar.gz", RUNNER_FOLDER),
     run("the Node.js of the runner program", ["test", "-x", MACHINE_NODE]),
@@ -468,6 +481,11 @@ export const SMOKE_CHECKS: readonly SmokeCheck[] = Object.freeze(([
   ...MACHINE_PROGRAM_NAMES.map(
     (program): SmokeCheck => ({ name: `the program ${program}.js is there`, argv: ["test", "-f", `${MACHINE_PROGRAMS}/${program}.js`], expect: "zero" }),
   ),
+  {
+    name: "the browser of the channel chrome starts",
+    argv: ["runuser", "-u", MACHINE_LAYOUT.user, "--", CHROME_CHANNEL_PATH, "--headless", "--version"],
+    expect: "zero",
+  },
   { name: "the clone has its own machine id", argv: ["test", "-s", "/etc/machine-id"], expect: "zero" },
   { name: "the clone resolves github.com", argv: ["getent", "hosts", "github.com"], expect: "zero" },
   { name: "the clone reaches GitHub", argv: ["curl", "-fsS", "-o", "/dev/null", "--max-time", "20", "https://api.github.com/zen"], expect: "zero" },
