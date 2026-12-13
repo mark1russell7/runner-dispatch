@@ -24,7 +24,7 @@ import { createProxmoxClient, isProxmoxToken, proxmoxUrlProblems, type ProxmoxTr
 import { lint } from "@mark1russell7/service";
 import type { Clock, Finding, Lifecycle, ProcessPort, Scenario, ServiceBuilder, ServiceDescription } from "@mark1russell7/service";
 import { probeServer } from "@mark1russell7/service/http";
-import { declare, loopProblems, PROFILES, type LoopTimes, type RoundParts, type RoundResult } from "./index.ts";
+import { declare, loopProblems, PROFILES, withDrain, type LoopTimes, type RoundParts, type RoundResult } from "./index.ts";
 
 const s = (value: number) => ({ value, unit: "s" });
 
@@ -100,6 +100,11 @@ export interface Program {
   readonly loop: LoopTimes;
   /** This field is the name of the profile of the shutdown: `local` or `daemon`. */
   readonly profile: keyof typeof PROFILES;
+  /**
+   * This optional field is the cap of the drain phase of the profile, in seconds. Without it, the cap of the profile applies: 4 s.
+   * The bound of a pass is less than the drain, thus a longer pass needs a longer drain.
+   */
+  readonly drain?: number;
   /** This field is the path of the stop file. When the file is there, the stop switch is on. */
   readonly stop: string;
   readonly github: ProgramGitHub;
@@ -122,7 +127,13 @@ export interface Secrets {
   readonly proxmox: string | null;
 }
 
-const PROGRAM_KEYS: readonly string[] = ["format", "rules", "times", "settings", "loop", "profile", "stop", "github", "proxmox", "folder", "probes"];
+const PROGRAM_KEYS: readonly string[] = ["format", "rules", "times", "settings", "loop", "profile", "drain", "stop", "github", "proxmox", "folder", "probes"];
+
+/**
+ * This constant is the longest drain of a program, in seconds.
+ * With the other phases of the profiles (6 s), the shutdown stays in the 90 s stop time of systemd.
+ */
+export const MAX_DRAIN = 60;
 const FOLDER_KEYS: readonly string[] = ["root"];
 const GITHUB_KEYS: readonly string[] = ["url", "organization", "runnerGroup", "publicRepositories"];
 const PROXMOX_KEYS: readonly string[] = ["url", "pool", "sizes", "files", "vmids"];
@@ -257,6 +268,12 @@ export function parseProgram(value: unknown): Result<Program> {
   if (loop !== null && times.ok) problems.push(...within("loop", loopProblems(loop, times.times.pass)));
   const profile = value["profile"];
   if (profile !== "local" && profile !== "daemon") problems.push('The field profile is not "local" or "daemon".');
+  const drain = value["drain"];
+  if (drain !== undefined && (typeof drain !== "number" || !Number.isFinite(drain) || drain <= 0 || drain > MAX_DRAIN)) {
+    problems.push(`The field drain is not a number above 0 and at most ${MAX_DRAIN}: ${typeof drain === "number" ? String(drain) : `a value of the type ${typeof drain}`}.`);
+  } else if (typeof drain === "number" && loop !== null && !(loop.bound < drain)) {
+    problems.push(`The field drain (${drain} s) is not more than the time loop.bound (${loop.bound} s). The drain can cut a pass.`);
+  }
   const stop = value["stop"];
   if (!isAbsolutePath(stop)) problems.push("The field stop is not an absolute path.");
   const github = readGitHub(value["github"], problems);
@@ -275,7 +292,19 @@ export function parseProgram(value: unknown): Result<Program> {
   if (problems.length > 0 || !rules.ok || !times.ok || !settings.ok || loop === null || github === null) return { ok: false, problems };
   return {
     ok: true,
-    value: { rules: rules.rules, times: times.times, settings: settings.settings, loop, profile: profile as Program["profile"], stop: String(stop), github, proxmox, folder, probes },
+    value: {
+      rules: rules.rules,
+      times: times.times,
+      settings: settings.settings,
+      loop,
+      profile: profile as Program["profile"],
+      ...(typeof drain === "number" ? { drain } : {}),
+      stop: String(stop),
+      github,
+      proxmox,
+      folder,
+      probes,
+    },
   };
 }
 
@@ -440,7 +469,7 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
     builder = declare({
       ...parts,
       loop: program.loop,
-      profile: PROFILES[program.profile],
+      profile: program.drain === undefined ? PROFILES[program.profile] : withDrain(PROFILES[program.profile], program.drain),
       onError: (error, failures) => ports.log({ event: "pass-failed", failures, text: textOf(error) }),
       random: ports.random,
     });

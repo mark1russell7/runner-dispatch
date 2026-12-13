@@ -27,6 +27,24 @@ export const PROGRESS_NAME = "passes-progress";
  */
 export const PROFILES: { readonly local: Profile; readonly daemon: Profile } = { local: localDev, daemon };
 
+/** This name is the name of the phase of the shutdown that waits for the pass in work. */
+export const DRAIN_PHASE = "drain";
+
+/**
+ * This function gives a copy of a profile with a new cap of its drain phase.
+ * The other phases and the effect of a second signal do not change.
+ * A longer drain lets a longer pass end at a shutdown: the bound of a pass is less than the drain.
+ *
+ * @param profile - The profile of the shutdown
+ * @param drain - The new cap of the drain phase, in seconds
+ * @returns The new profile
+ */
+export const withDrain = (profile: Profile, drain: number): Profile => {
+  const phases = profile.phases ?? [];
+  if (!phases.some((each) => each.name === DRAIN_PHASE)) throw new RangeError(`The profile has no phase "${DRAIN_PHASE}".`);
+  return { ...profile, phases: phases.map((each) => (each.name === DRAIN_PHASE ? { ...each, cap: s(drain) } : each)) };
+};
+
 /** This record has the times of the loop of the dispatcher, each in seconds. */
 export interface LoopTimes {
   /** This field is the time from the end of a pass to the start of the next pass. */

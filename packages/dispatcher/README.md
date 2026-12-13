@@ -97,6 +97,9 @@ The entry `src/program.ts` joins the parts into one program. A program is one do
 - The fields `rules`, `times` and `settings` are the three documents of the package `@mark1russell7/runner-dispatch`.
 - The loop keeps the time `pass` of the machines. `parseProgram` gives a problem for a loop that breaks it.
 - The drain of each profile has a cap of 4 s. Thus the bound of a pass is less than 4 s, or `lint` finds it `violated`.
+- The field `drain` is optional. It changes the cap of the drain, in seconds, from more than `loop.bound` to 60 s. Thus a longer pass ends at a shutdown.
+- With 60 s of drain and the other phases (6 s), the shutdown stays in the stop time of systemd: 90 s.
+- A pass reads the jobs of GitHub and registers each new machine. With many queued jobs, that work can take more than 4 s. Then give a longer bound and a longer drain, for example `"bound": 30` and `"drain": 35`.
 - The field `stop` is the path of the stop file. When the file is there, the stop switch is on.
 - With an organization, the field `runnerGroup` is necessary. The field `github.url` has the default `https://api.github.com`.
 - The document has one provider: the field `proxmox` or the field `folder`. Refer to [the folder provider and the rounds](#the-folder-provider-and-the-rounds).
