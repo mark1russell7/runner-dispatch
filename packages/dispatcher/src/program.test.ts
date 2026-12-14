@@ -45,6 +45,7 @@ describe("parseProgram", () => {
     expect(read.value.probes).toBeNull();
     expect(read.value.proxmox?.files).toBeNull();
     expect(read.value.proxmox?.vmids).toBeNull();
+    expect(read.value.proxmox?.macPrefix).toBeNull();
     expect(read.value.settings.sizes).toEqual(["small"]);
     expect(read.value.times.pass).toBe(10);
     expect(read.value.profile).toBe("local");
@@ -57,7 +58,7 @@ describe("parseProgram", () => {
       doc({
         github: { url: "https://ghe.example/api/v3/", organization: "octo", runnerGroup: 3, publicRepositories: true },
         probes: { port: 9464 },
-        proxmox: { ...(doc()["proxmox"] as object), files, vmids },
+        proxmox: { ...(doc()["proxmox"] as object), files, vmids, macPrefix: "02:72:64" },
         stop: "C:\\runner-dispatch\\stop",
         profile: "daemon",
       }),
@@ -68,6 +69,7 @@ describe("parseProgram", () => {
     expect(read.value.probes).toEqual({ host: "127.0.0.1", port: 9464 });
     expect(read.value.proxmox?.files).toEqual(files);
     expect(read.value.proxmox?.vmids).toEqual(vmids);
+    expect(read.value.proxmox?.macPrefix).toBe("02:72:64");
     expect(read.value.profile).toBe("daemon");
   });
 
@@ -113,6 +115,7 @@ describe("parseProgram", () => {
     ["sizes that are not an object", doc({ proxmox: { url: PVE, pool: "runners", sizes: [] } }), "The field proxmox.sizes is not an object."],
     ["files that are not an object", doc({ proxmox: { url: PVE, pool: "runners", sizes: {}, files: "/run" } }), "The field proxmox.files is not an object."],
     ["VMIDs that are not an object", doc({ proxmox: { url: PVE, pool: "runners", sizes: {}, vmids: "9001-9099" } }), "The field proxmox.vmids is not an object."],
+    ["a MAC prefix that is not a text", doc({ proxmox: { url: PVE, pool: "runners", sizes: {}, macPrefix: 2 } }), "The field proxmox.macPrefix is not a text."],
     ["a size of the settings with no template", doc({ proxmox: { url: PVE, pool: "runners", sizes: {} } }), "The size small of the settings has no template in the field proxmox.sizes."],
     ["no provider", doc({ proxmox: undefined }), "The document has no provider. Give the field proxmox or the field folder."],
     ["two providers", doc({ folder: { root: "/run/rd" } }), "The document has two providers. Give the field proxmox or the field folder, not the two."],
@@ -284,6 +287,12 @@ describe("prepareProgram", () => {
     const program = programOf({ proxmox: { url: PVE, pool: "runners", sizes: { small: { node: "pve1", template: 9000 } }, vmids: { low: 9000, high: 9099 } } });
     const prepared = await prepareProgram(program, SECRETS, portsOf(groupApi().api, noProxmox).ports);
     expect(prepared.ok ? [] : prepared.problems).toEqual([expect.stringMatching(/range of the field vmids/)]);
+  });
+
+  it("gives a MAC prefix that the provider refuses as a problem", async () => {
+    const program = programOf({ proxmox: { url: PVE, pool: "runners", sizes: { small: { node: "pve1", template: 9000 } }, macPrefix: "03:72:64" } });
+    const prepared = await prepareProgram(program, SECRETS, portsOf(groupApi().api, noProxmox).ports);
+    expect(prepared.ok ? [] : prepared.problems).toEqual([expect.stringMatching(/macPrefix/)]);
   });
 
   it("gives a template that the provider refuses as a problem", async () => {

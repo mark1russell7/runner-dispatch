@@ -10,10 +10,13 @@ import {
   MACHINE_DESCRIPTION_FORMAT,
   MACHINE_FILES,
   machineDescription,
+  machineMac,
+  macPrefixProblem,
   parseMachineDescription,
   type ProxmoxProviderOptions,
   type ProxmoxRequest,
   type VmidRange,
+  withMac,
 } from "./proxmox.ts";
 import type { MachineRecord } from "./records.ts";
 import { fakeProxmox, type FakeProxmox, type FakeProxmoxOptions, type FakeTaskKind, type FakeVm } from "./testing.ts";
@@ -54,13 +57,14 @@ function setup(options: SetupOptions = {}): Setup {
   return { fake, ...providerOn(fake) };
 }
 
-function providerOn(fake: FakeProxmox, vmids?: VmidRange): { provider: MachineProvider; problems: string[] } {
+function providerOn(fake: FakeProxmox, vmids?: VmidRange, macPrefix?: string): { provider: MachineProvider; problems: string[] } {
   const problems: string[] = [];
   const provider = createProxmoxProvider({
     api: fake.api,
     pool: POOL,
     sizes: { small: { node: NODE, template: TEMPLATE, cores: 2, memory: 2048 } },
     ...(vmids === undefined ? {} : { vmids }),
+    ...(macPrefix === undefined ? {} : { macPrefix }),
     problem: (text) => problems.push(text),
   });
   return { provider, problems };
@@ -181,9 +185,109 @@ describe("createProxmoxProvider", () => {
       { ...base, vmids: { low: 9100, high: 9001 } },
       { ...base, vmids: { low: 9001.5, high: 9099 } },
       { ...base, vmids: { low: 8990, high: 9010 } },
+      { ...base, macPrefix: "03:72:64" },
+      { ...base, macPrefix: "02:72" },
     ];
     for (const options of bad) expect(() => createProxmoxProvider(options)).toThrow(RangeError);
     expect(() => createProxmoxProvider({ ...base, vmids: { low: 9001, high: 9001 } })).not.toThrow();
+    expect(() => createProxmoxProvider({ ...base, macPrefix: "02:72:64" })).not.toThrow();
+  });
+});
+
+describe("machineMac, macPrefixProblem and withMac", () => {
+  const PREFIX = "02:72:64";
+
+  it("give the prefix and the low 24 bits of the VMID, in upper case", () => {
+    expect(machineMac(PREFIX, 9001)).toBe("02:72:64:00:23:29");
+    expect(machineMac("0a:bc:de", 999_999_999)).toBe("0A:BC:DE:9A:C9:FF");
+  });
+
+  it("refuse a prefix that is not a locally administered unicast address, and a value that is not a VMID", () => {
+    for (const prefix of ["", "02:72", "02:72:64:00", "zz:00:00", "00:72:64", "01:00:5e", "03:72:64"]) {
+      expect(macPrefixProblem(prefix)).toBeDefined();
+      expect(() => machineMac(prefix, 9001)).toThrow(RangeError);
+    }
+    for (const prefix of [PREFIX, "06:00:00", "FE:FF:FF"]) expect(macPrefixProblem(prefix)).toBeUndefined();
+    expect(() => machineMac(PREFIX, 99)).toThrow(RangeError);
+    expect(() => machineMac(PREFIX, 9001.5)).toThrow(RangeError);
+  });
+
+  it("give two VMIDs that differ by less than 2^24 two different unicast addresses of the prefix", () => {
+    const span = 0x1000000;
+    fc.assert(
+      fc.property(fc.integer({ min: 100, max: 999_999_999 - span }), fc.integer({ min: 1, max: span - 1 }), (vmid, step) => {
+        const one = machineMac(PREFIX, vmid);
+        const two = machineMac(PREFIX, vmid + step);
+        expect(one).not.toBe(two);
+        for (const mac of [one, two]) {
+          expect(mac).toMatch(/^02:72:64(?::[0-9A-F]{2}){3}$/);
+          expect(Number.parseInt(mac.slice(0, 2), 16) & 0b11).toBe(0b10);
+        }
+      }),
+    );
+  });
+
+  it("change only the MAC address of a network device, in each form of Proxmox VE", () => {
+    const mac = "02:72:64:00:23:29";
+    expect(withMac("virtio=BC:24:11:AA:BB:CC,bridge=vmbr0,firewall=1", mac)).toBe(`virtio=${mac},bridge=vmbr0,firewall=1`);
+    expect(withMac("e1000-82540em=BC:24:11:AA:BB:CC,bridge=vmbr1,tag=5", mac)).toBe(`e1000-82540em=${mac},bridge=vmbr1,tag=5`);
+    expect(withMac("model=virtio,bridge=vmbr0,macaddr=BC:24:11:AA:BB:CC", mac)).toBe(`model=virtio,macaddr=${mac},bridge=vmbr0`);
+    expect(withMac("virtio,bridge=vmbr0", mac)).toBe(`virtio=${mac},bridge=vmbr0`);
+    expect(withMac("", mac)).toBeNull();
+    expect(withMac("bridge=vmbr0,virtio=BC:24:11:AA:BB:CC", mac)).toBeNull();
+    expect(withMac("virtio=BC:24:11:AA:BB:CC", "02:72:64")).toBeNull();
+  });
+});
+
+describe("a prefix of the MAC addresses", () => {
+  const PREFIX = "02:72:64";
+  const RANGE: VmidRange = { low: 9001, high: 9003 };
+  const OTHER = "rd-43-1-0000abcd";
+
+  it("give the next machine of a VMID the MAC address of the old machine, set before its start", async () => {
+    const fake = fakeProxmox({ pool: POOL, templates: [{ vmid: TEMPLATE, node: NODE }] });
+    const s: Setup = { fake, ...providerOn(fake, RANGE, PREFIX) };
+    await make(s, record(NAME));
+    await until(s, NAME, "operating");
+    const first = vmNamed(fake, NAME)!;
+    const device = first.net0;
+    expect(first.vmid).toBe(9001);
+    expect(device).toBe(`virtio=${machineMac(PREFIX, 9001)},bridge=vmbr0,firewall=1`);
+    const set = fake.requests.findIndex((request) => request.method === "PUT" && request.parameters["net0"] !== undefined);
+    const start = fake.requests.findIndex((request) => request.path.endsWith("/status/start"));
+    expect(set).toBeGreaterThanOrEqual(0);
+    expect(set).toBeLessThan(start);
+
+    await s.provider.destroy(NAME, SIGNAL);
+    await until(s, NAME, "absent");
+    await make(s, record(OTHER, 43));
+    await until(s, OTHER, "operating");
+    expect(vmNamed(fake, OTHER)).toMatchObject({ vmid: 9001, net0: device });
+  });
+
+  it("keep the MAC address that Proxmox VE gives, with no prefix", async () => {
+    const fake = fakeProxmox({ pool: POOL, templates: [{ vmid: TEMPLATE, node: NODE }] });
+    const s: Setup = { fake, ...providerOn(fake, RANGE) };
+    await make(s, record(NAME));
+    await until(s, NAME, "operating");
+    const device = vmNamed(fake, NAME)!.net0;
+    await s.provider.destroy(NAME, SIGNAL);
+    await until(s, NAME, "absent");
+    await make(s, record(OTHER, 43));
+    await until(s, OTHER, "operating");
+    expect(vmNamed(fake, OTHER)?.vmid).toBe(9001);
+    expect(vmNamed(fake, OTHER)?.net0).not.toBe(device);
+    expect(fake.requests.some((request) => request.parameters["net0"] !== undefined)).toBe(false);
+  });
+
+  it("stop a machine whose clone has no network device that the provider can change", async () => {
+    const fake = fakeProxmox({ pool: POOL, templates: [{ vmid: TEMPLATE, node: NODE }] });
+    const s: Setup = { fake, ...providerOn(fake, RANGE, PREFIX) };
+    await make(s, record(NAME));
+    vmNamed(fake, NAME)!.net0 = "";
+    await until(s, NAME, "stopped");
+    expect(s.problems.some((text) => text.includes("net0"))).toBe(true);
+    expect(fake.requests.some((request) => request.path.endsWith("/status/start"))).toBe(false);
   });
 });
 
