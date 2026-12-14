@@ -95,6 +95,7 @@ export interface JobSource<Signal extends StopSignal = StopSignal> {
   /**
    * This method gives the runs of a repository that are not completed, and its runner registrations.
    * The answer is exact for each run that the dispatcher names. A named run that is not in the answer is completed, or it is not there.
+   * A run that the dispatcher does not name can be missing from one answer. Its jobs then wait for the next pass.
    */
   view(repository: string, runs: readonly RunKey[], signal: Signal): Promise<RepositoryView>;
   /**

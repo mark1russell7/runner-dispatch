@@ -50,6 +50,25 @@ export interface GitHubApi<Signal extends StopSignal = StopSignal> {
   request(request: GitHubRequest, signal: Signal): Promise<GitHubAnswer>;
 }
 
+/**
+ * This record is one partial read of a list of runs with a status. The view has the runs that the source read.
+ * GitHub does not keep the count of such a list exact. Thus the list can end before its count, and the count can change between two pages.
+ */
+export interface PartialRunList {
+  /** This field is the repository of the list, as `owner/name`. */
+  readonly repository: string;
+  /** This field is the status of the list. */
+  readonly status: (typeof OPEN_RUN_STATUSES)[number];
+  /** This field is the count of the different runs that the source read. */
+  readonly read: number;
+  /** This field is the count of the list, as its last page tells it. */
+  readonly count: number;
+  /** This field is `true` when two pages of the list had different counts. */
+  readonly changed: boolean;
+  /** This field is the count of the partial reads of the source from its start, with this read. It is a counter: it only increases. */
+  readonly total: number;
+}
+
 /** This record has the options of a GitHub source. */
 export interface GitHubSourceOptions<Signal extends StopSignal = StopSignal> {
   /** This field is the client of the REST API. */
@@ -61,6 +80,8 @@ export interface GitHubSourceOptions<Signal extends StopSignal = StopSignal> {
    * When it is absent, the source registers each runner on the repository of its run.
    */
   readonly organization?: string;
+  /** This function gets each partial read of a list of runs with a status. Such a read does not make the view fail. A record has no credential. */
+  readonly partial?: (read: PartialRunList) => void;
 }
 
 /** This list has each status of a run that is not completed. The source lists the runs of each status. */
@@ -130,20 +151,34 @@ function sendTo<Signal extends StopSignal>(api: GitHubApi<Signal>, request: GitH
   return api.request(request, signal);
 }
 
+/** This record is the read of each page of a list. */
+interface PagesRead {
+  readonly items: readonly unknown[];
+  /** This field is the count of the list, as its last page tells it. */
+  readonly count: number;
+  /** This field is `true` when two pages had different counts. An exact read throws for such a list. */
+  readonly changed: boolean;
+}
+
 /**
- * This function reads each page of a list. It throws when the list changes between its pages, or when the items and the count differ.
- * The text of an error does not have the body of an answer.
+ * This function reads each page of a list. The text of an error does not have the body of an answer.
+ *
+ * - An `exact` read throws when the list changes between its pages, or when the items and the count differ.
+ * - A `partial` read accepts a list that ends before its count, and a count that changes between the pages.
+ * - Each read throws for a list with more items than a count that did not change.
  */
-async function listAll<Signal extends StopSignal>(
+async function readPages<Signal extends StopSignal>(
   api: GitHubApi<Signal>,
   path: string,
   query: Readonly<Record<string, string>>,
   key: string,
   signal: Signal,
   limit: number,
-): Promise<unknown[]> {
+  mode: "exact" | "partial",
+): Promise<PagesRead> {
   const items: unknown[] = [];
   let total: number | null = null;
+  let changed = false;
   for (let page = 1; ; page += 1) {
     const answer = await sendTo(api, { method: "GET", path, query: { ...query, per_page: String(PAGE_SIZE), page: String(page) }, body: null }, signal);
     if (answer.status !== 200) throw new Error(`GitHub answered the list ${path} with the status ${showStatus(answer.status)}.`);
@@ -152,15 +187,26 @@ async function listAll<Signal extends StopSignal>(
     if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0 || !Array.isArray(part)) {
       throw new Error(`The answer to the list ${path} has no count or no field ${key}.`);
     }
-    if (total === null) total = count;
-    if (count !== total) throw new Error(`The list ${path} changed between its pages.`);
+    if (total !== null && count !== total) {
+      if (mode === "exact") throw new Error(`The list ${path} changed between its pages.`);
+      changed = true;
+    }
+    total = count;
     if (total > limit) throw new Error(`The list ${path} has ${total} items, and GitHub gives ${limit} at most.`);
     items.push(...(part as unknown[]));
     if (items.length >= total) break;
-    if (part.length === 0) throw new Error(`The list ${path} ended before its count of ${total} items.`);
+    if (part.length === 0) {
+      if (mode === "exact") throw new Error(`The list ${path} ended before its count of ${total} items.`);
+      break;
+    }
   }
-  if (items.length !== total) throw new Error(`The list ${path} has ${items.length} items, and its count is ${total}.`);
-  return items;
+  if (items.length > total && !changed) throw new Error(`The list ${path} has ${items.length} items, and its count is ${total}.`);
+  return { items, count: total, changed };
+}
+
+/** This function reads each item of a list with an exact count. It throws for each other list. */
+async function listAll<Signal extends StopSignal>(api: GitHubApi<Signal>, path: string, key: string, signal: Signal): Promise<readonly unknown[]> {
+  return (await readPages(api, path, {}, key, signal, Number.MAX_SAFE_INTEGER, "exact")).items;
 }
 
 /** This record is the read of the runs of one repository, with the path of its registrations. Or it is the error of the read. */
@@ -298,8 +344,8 @@ export function createGitHubSource<Signal extends StopSignal = StopSignal>(optio
   };
 
   const send = (request: GitHubRequest, signal: Signal): Promise<GitHubAnswer> => sendTo(api, request, signal);
-  const list = (path: string, query: Readonly<Record<string, string>>, key: string, signal: Signal, limit: number): Promise<unknown[]> =>
-    listAll(api, path, query, key, signal, limit);
+  const list = (path: string, key: string, signal: Signal): Promise<readonly unknown[]> => listAll(api, path, key, signal);
+  let partialReads = 0;
 
   /** This function reads the runs of a repository that are not completed, and the jobs of each run. */
   const readRuns = async (repository: string, runs: readonly RunKey[], signal: Signal): Promise<SourceRun[]> => {
@@ -311,8 +357,16 @@ export function createGitHubSource<Signal extends StopSignal = StopSignal>(optio
       if (known === undefined || known.runAttempt < listed.record.runAttempt) open.set(listed.record.runId, listed.record);
     };
     for (const status of OPEN_RUN_STATUSES) {
-      const items = await list(`${base}/actions/runs`, { status }, "workflow_runs", signal, RUN_LIST_LIMIT);
-      for (const item of items) keep(readRun(item, repository));
+      // The count of a list with a status is not exact on GitHub, so a partial read is not a failure.
+      // No machine loses its run: the source reads each named run that is not in a list, below. Each other missing run waits for the next pass.
+      const { items, count, changed } = await readPages(api, `${base}/actions/runs`, { status }, "workflow_runs", signal, RUN_LIST_LIMIT, "partial");
+      const listed = items.map((item) => readRun(item, repository));
+      for (const each of listed) keep(each);
+      const read = new Set(listed.map((each) => each.record.runId)).size;
+      if (changed || read !== count) {
+        partialReads += 1;
+        options.partial?.({ repository, status, read, count, changed, total: partialReads });
+      }
     }
     // GitHub can leave a new run out of the list of its status for a long time. Then no runner starts for its jobs.
     // The newest page of the list with no status has such a run. So the source reads that page too, with one request.
@@ -335,7 +389,7 @@ export function createGitHubSource<Signal extends StopSignal = StopSignal>(optio
     const sourceRuns: SourceRun[] = [];
     for (const run of open.values()) {
       const path = `${base}/actions/runs/${run.runId}/attempts/${run.runAttempt}/jobs`;
-      const items = await list(path, {}, "jobs", signal, Number.MAX_SAFE_INTEGER);
+      const items = await list(path, "jobs", signal);
       const jobs = items.map((item) => readJob(item, run)).filter((job): job is SourceJob => job !== null);
       sourceRuns.push({ run, jobs });
     }
@@ -363,7 +417,7 @@ export function createGitHubSource<Signal extends StopSignal = StopSignal>(optio
       await Promise.all(
         paths.map(async (at): Promise<[string, RunnersRead]> => {
           try {
-            return [at, { ok: true, runners: (await list(at, {}, "runners", signal, Number.MAX_SAFE_INTEGER)).map(readRunner) }];
+            return [at, { ok: true, runners: (await list(at, "runners", signal)).map(readRunner) }];
           } catch (error) {
             return [at, { ok: false, error }];
           }
@@ -523,6 +577,6 @@ export async function checkRunnerGroup<Signal extends StopSignal = StopSignal>(
   if (answer.status !== 200) throw new Error(`GitHub answered the request for the runner group ${runnerGroup} with the status ${showStatus(answer.status)}.`);
   if (field(answer.body, "id") !== runnerGroup) throw new Error(`GitHub answered the request for the runner group ${runnerGroup} with a different group.`);
   const repositories =
-    field(answer.body, "visibility") === "selected" ? await listAll(api, `${path}/repositories`, {}, "repositories", signal, Number.MAX_SAFE_INTEGER) : null;
+    field(answer.body, "visibility") === "selected" ? await listAll(api, `${path}/repositories`, "repositories", signal) : null;
   return judgeRunnerGroup({ group: answer.body, repositories }, rules);
 }

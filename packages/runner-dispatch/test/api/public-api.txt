@@ -150,6 +150,7 @@ GitHubSourceOptions: build/github.chunk.d.ts#GitHubSourceOptions
 HELD_JOB_STATUSES: build/github.chunk.d.ts#HELD_JOB_STATUSES
 OPEN_RUN_STATUSES: build/github.chunk.d.ts#OPEN_RUN_STATUSES
 PAGE_SIZE: build/github.chunk.d.ts#PAGE_SIZE
+PartialRunList: build/github.chunk.d.ts#PartialRunList
 RUN_LIST_LIMIT: build/github.chunk.d.ts#RUN_LIST_LIMIT
 RunnerGroupCheck: build/github.chunk.d.ts#RunnerGroupCheck
 RunnerGroupFacts: build/github.chunk.d.ts#RunnerGroupFacts
@@ -351,6 +352,7 @@ interface GitHubSourceOptions<Signal extends StopSignal = StopSignal> {
   readonly api: GitHubApi<Signal>;
   readonly runnerGroup?: number;
   readonly organization?: string;
+  readonly partial?: (read: PartialRunList) => void;
 }
 
 ### build/github.chunk.d.ts#HELD_JOB_STATUSES
@@ -361,6 +363,16 @@ declare const OPEN_RUN_STATUSES: readonly ["queued", "in_progress", "requested",
 
 ### build/github.chunk.d.ts#PAGE_SIZE
 declare const PAGE_SIZE = 100;
+
+### build/github.chunk.d.ts#PartialRunList
+interface PartialRunList {
+  readonly repository: string;
+  readonly status: (typeof OPEN_RUN_STATUSES)[number];
+  readonly read: number;
+  readonly count: number;
+  readonly changed: boolean;
+  readonly total: number;
+}
 
 ### build/github.chunk.d.ts#RUN_LIST_LIMIT
 declare const RUN_LIST_LIMIT = 1e3;
