@@ -667,6 +667,7 @@ The option `macPrefix` is optional. It is the first three bytes of the MAC addre
 - The template of this package asks DHCP with the MAC address as its client id. Thus the same VMID gets the same lease again.
 - Without the option, each clone gets a new MAC address. Then each machine takes a new lease, and with many short machines the pool of the DHCP server becomes empty.
 - Give each dispatcher on one network its own prefix.
+- The token needs the privilege `VM.Config.Network` on the pool for it. Without it, Proxmox VE refuses the change of `net0` with the status 403, and each machine stops with a problem.
 
 `api` is a client of the API. Its one method `request(request, signal)` gives the status, the message and the data of the answer. The client has these tasks:
 
@@ -791,6 +792,7 @@ Give these privileges to the token and to its user. A token with separate privil
 | Path | Privileges | Why |
 | --- | --- | --- |
 | `/pool/{pool}` | `VM.Allocate`, `VM.Audit`, `VM.Config.CPU`, `VM.Config.Memory`, `VM.Config.Options`, `VM.PowerMgmt`, `VM.GuestAgent.FileWrite`, `VM.GuestAgent.Audit`, `Pool.Audit` | The clones and their steps |
+| `/pool/{pool}` | `VM.Config.Network`, only with the option `macPrefix` | The MAC address of each clone |
 | `/vms/{template}` | `VM.Clone`, `VM.Audit` | The source of each clone |
 | `/storage/{storage}` | `Datastore.AllocateSpace` | The disks of the clones |
 | `/sdn/zones/{zone}/{bridge}` | `SDN.Use` | The network bridge of the clones |
