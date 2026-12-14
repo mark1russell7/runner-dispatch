@@ -18,7 +18,7 @@ import {
   type TrustRules,
 } from "@mark1russell7/runner-dispatch";
 import { createFolderProvider, type FolderStore } from "@mark1russell7/runner-dispatch/folder";
-import { checkRunnerGroup, createGitHubSource, type GitHubApi, type RunnerGroupCheck } from "@mark1russell7/runner-dispatch/github";
+import { checkRunnerGroup, createGitHubSource, type GitHubApi, type PartialRunList, type RunnerGroupCheck } from "@mark1russell7/runner-dispatch/github";
 import { createProxmoxProvider, type MachineFiles, type ProxmoxSize, type VmidRange } from "@mark1russell7/runner-dispatch/proxmox";
 import { createProxmoxClient, isProxmoxToken, proxmoxUrlProblems, type ProxmoxTransport } from "@mark1russell7/runner-dispatch/proxmox-client";
 import { lint } from "@mark1russell7/service";
@@ -345,6 +345,7 @@ export type LogLine =
   | { readonly event: "job-measure"; readonly record: JobMeasure; readonly spans: JobSpans }
   | { readonly event: "pass-failed"; readonly failures: number; readonly text: string }
   | { readonly event: "problem"; readonly text: string }
+  | { readonly event: "partial-run-list"; readonly list: PartialRunList }
   | { readonly event: "runner-group"; readonly check: RunnerGroupCheck }
   | { readonly event: "round"; readonly result: RoundResult }
   | { readonly event: "declaration"; readonly findings: readonly Pick<Finding, "rule" | "scope" | "verdict">[] };
@@ -448,6 +449,7 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
     }
     const source = createGitHubSource({
       api,
+      partial: (list) => ports.log({ event: "partial-run-list", list }),
       ...(program.github.organization === null ? {} : { organization: program.github.organization }),
       ...(program.github.runnerGroup === null ? {} : { runnerGroup: program.github.runnerGroup }),
     });

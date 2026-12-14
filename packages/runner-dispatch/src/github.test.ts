@@ -11,6 +11,7 @@ import {
   type GitHubAnswer,
   type GitHubApi,
   type GitHubRequest,
+  type PartialRunList,
   type RunnerGroupFacts,
 } from "./github.ts";
 import type { MachineTimes } from "./lifecycle.ts";
@@ -275,17 +276,113 @@ describe("createGitHubSource: the pages of a list", () => {
     expect(view.runs.length).toBe(1000);
   });
 
-  it("refuses a list that changed between its pages, that ended before its count, or that has more items than its count", async () => {
+  /** Each row has a name, the pages of the list of queued runs, the runs of the view and the record of the partial read. */
+  const partial: readonly (readonly [string, (number: number) => GitHubAnswer, readonly number[], Pick<PartialRunList, "read" | "count" | "changed">])[] = [
+    [
+      "a list that ends before its count",
+      (number) => ok({ total_count: 3, workflow_runs: number === 1 ? [runJson(100), runJson(101)] : [] }),
+      [100, 101],
+      { read: 2, count: 3, changed: false },
+    ],
+    ["a list with a count and no run", () => ok({ total_count: 1, workflow_runs: [] }), [], { read: 0, count: 1, changed: false }],
+    [
+      "a count that becomes smaller between the pages",
+      (number) => ok({ total_count: number === 1 ? 3 : 2, workflow_runs: [runJson(100 + number)] }),
+      [101, 102],
+      { read: 2, count: 2, changed: true },
+    ],
+    [
+      "a count that becomes less than the runs that the source read",
+      (number) => ok({ total_count: number === 1 ? 4 : 2, workflow_runs: number === 1 ? [runJson(100), runJson(101)] : [runJson(102)] }),
+      [100, 101, 102],
+      { read: 3, count: 2, changed: true },
+    ],
+    [
+      "a count that becomes larger, with a run of the first page again on the second page",
+      (number) => ok({ total_count: number === 1 ? 3 : 4, workflow_runs: number === 1 ? [runJson(102), runJson(101)] : [runJson(101), runJson(100)] }),
+      [102, 101, 100],
+      { read: 3, count: 4, changed: true },
+    ],
+    [
+      "a count that stays, with a run of the first page again on the second page",
+      (number) => ok({ total_count: 3, workflow_runs: number === 1 ? [runJson(102), runJson(101)] : [runJson(101)] }),
+      [102, 101],
+      { read: 2, count: 3, changed: false },
+    ],
+  ];
+  it.each(partial)("accepts %s: it gives each run that it read one time, and it records the partial read", async (_name, page, runs, record) => {
+    const reads: PartialRunList[] = [];
+    const source = createGitHubSource({ api: paged(page).api, partial: (read) => reads.push(read) });
+    const view = await source.view(REPO, [], signal);
+    expect(view.runs.map((run) => run.run.runId)).toEqual(runs);
+    expect(reads).toEqual([{ repository: REPO, status: "queued", ...record, total: 1 }]);
+    // The count of the partial reads of the source increases with each partial read.
+    await source.view(REPO, [], signal);
+    expect(reads.map((read) => read.total)).toEqual([1, 2]);
+  });
+
+  it("accepts a short list of each open status, also with no function for the partial reads", async () => {
+    const at = repository([], {}, [], (request) =>
+      request.query["status"] === undefined ? null : ok({ total_count: 9, workflow_runs: [] }),
+    );
+    expect((await createGitHubSource({ api: at.api }).view(REPO, [], signal)).runs).toEqual([]);
+    const reads: PartialRunList[] = [];
+    await createGitHubSource({ api: at.api, partial: (read) => reads.push(read) }).view(REPO, [], signal);
+    expect(reads.map((read) => [read.status, read.total])).toEqual(OPEN_RUN_STATUSES.map((status, index) => [status, index + 1]));
+  });
+
+  it("records no partial read for a list that agrees with its count", async () => {
+    const reads: PartialRunList[] = [];
+    const at = paged((number) => ok({ total_count: 2, workflow_runs: [runJson(100 + number)] }));
+    await createGitHubSource({ api: at.api, partial: (read) => reads.push(read) }).view(REPO, [], signal);
+    expect(reads).toEqual([]);
+  });
+
+  it("reads a run alone when a machine names it and a short list does not have it", async () => {
+    const at = repository([], { "101-1": [jobJson(1, 101, { status: "in_progress", runner_name: "rd-101-1-00000000" })] }, [], (request) => {
+      if (request.query["status"] === "in_progress") {
+        return ok({ total_count: 2, workflow_runs: request.query["page"] === "1" ? [runJson(100, { status: "in_progress" })] : [] });
+      }
+      return request.path === `/repos/${REPO}/actions/runs/101` ? ok(runJson(101, { status: "in_progress" })) : null;
+    });
+    const view = await createGitHubSource({ api: at.api }).view(REPO, [{ repository: REPO, runId: 101, runAttempt: 1 }], signal);
+    expect(view.runs.map((run) => [run.run.runId, run.jobs.map((job) => job.status)])).toEqual([
+      [100, []],
+      [101, ["in_progress"]],
+    ]);
+  });
+
+  it("refuses a list of runs that has more items than its count, more than 1,000 runs or a bad shape", async () => {
     const cases: [(number: number) => GitHubAnswer, string][] = [
-      [(number) => ok({ total_count: number === 1 ? 3 : 2, workflow_runs: [runJson(100 + number)] }), `The list /repos/${REPO}/actions/runs changed between its pages.`],
-      [(number) => ok({ total_count: 3, workflow_runs: number === 1 ? [runJson(100)] : [] }), `The list /repos/${REPO}/actions/runs ended before its count of 3 items.`],
       [() => ok({ total_count: 1, workflow_runs: [runJson(100), runJson(101)] }), `The list /repos/${REPO}/actions/runs has 2 items, and its count is 1.`],
       [() => ok({ total_count: 1001, workflow_runs: [runJson(100)] }), `The list /repos/${REPO}/actions/runs has 1001 items, and GitHub gives 1000 at most.`],
+      [(number) => ok({ total_count: number === 1 ? 2 : 1001, workflow_runs: [runJson(100)] }), `The list /repos/${REPO}/actions/runs has 1001 items, and GitHub gives 1000 at most.`],
       [() => ok({ total_count: -1, workflow_runs: [] }), `The answer to the list /repos/${REPO}/actions/runs has no count or no field workflow_runs.`],
       [() => ok({ total_count: 1, runs: [runJson(100)] }), `The answer to the list /repos/${REPO}/actions/runs has no count or no field workflow_runs.`],
       [() => ok(null), `The answer to the list /repos/${REPO}/actions/runs has no count or no field workflow_runs.`],
     ];
     for (const [page, text] of cases) await expect(createGitHubSource({ api: paged(page).api }).view(REPO, [], signal)).rejects.toThrow(new Error(text));
+  });
+
+  it("refuses a list of runners or of jobs that changed between its pages, that ended before its count, or that has more items than its count", async () => {
+    const runnerJson = (id: number): unknown => ({ id, name: `rd-${id}`, status: "online", busy: false });
+    const lists: [string, string, (id: number) => unknown][] = [
+      [`/repos/${REPO}/actions/runners`, "runners", runnerJson],
+      [`/repos/${REPO}/actions/runs/100/attempts/1/jobs`, "jobs", (id) => jobJson(id, 100)],
+    ];
+    for (const [path, key, item] of lists) {
+      const cases: [(number: number) => GitHubAnswer, string][] = [
+        [(number) => ok({ total_count: number === 1 ? 3 : 2, [key]: [item(number)] }), `The list ${path} changed between its pages.`],
+        [(number) => ok({ total_count: 3, [key]: number === 1 ? [item(1)] : [] }), `The list ${path} ended before its count of 3 items.`],
+        [() => ok({ total_count: 1, [key]: [item(1), item(2)] }), `The list ${path} has 2 items, and its count is 1.`],
+      ];
+      for (const [page, text] of cases) {
+        const reads: PartialRunList[] = [];
+        const at = repository([runJson(100)], {}, [], (request) => (request.path === path ? page(Number(request.query["page"])) : null));
+        await expect(createGitHubSource({ api: at.api, partial: (read) => reads.push(read) }).view(REPO, [], signal)).rejects.toThrow(new Error(text));
+        expect(reads).toEqual([]);
+      }
+    }
   });
 
   it("refuses a status that is not 200, and the error has no part of the body", async () => {

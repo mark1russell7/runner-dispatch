@@ -405,6 +405,7 @@ A host gives the dispatcher two ports. `JobSource` is the source of the jobs, fo
 | `provider.destroy(name, signal)` | It asks the provider to destroy a machine. It succeeds when the machine is not there. |
 
 - A method throws when it cannot give a complete answer. The dispatcher then has no fact, and it does not decide from a part of a list.
+- A view can miss a run that the dispatcher does not name, for one pass. It shows each named run that is not completed.
 - A view has each registration of the dispatcher. A machine with no job whose runner is not in the view goes to `done`.
 - A view can name its `scope`, for example an organization. Two views with the same scope show the same registrations. A view with no scope has the registrations of its repository.
 - The provider keeps the record of each machine. A dispatcher that starts again reads the run of a machine from it.
@@ -571,7 +572,11 @@ Each list has pages of 100 items. A longer list needs one request for each page.
 - A named run that is completed or not there (404) is not in the view. A named run with a newer try is in the view with the newer try.
 - A job with the status `waiting`, `requested` or `pending` does not wait for a runner yet. The view does not show it.
 - A field of the policy that the answer does not give is the empty text. The policy refuses such a run.
-- The view throws for a list that changed between its pages, and for a list of more than 1,000 runs. GitHub gives 1,000 runs at most for a list with a status.
+- The count of a list of runs with a status is not exact on GitHub. Thus the view accepts a list that ends before its count, and a count that changes between two pages.
+- Such a read is a partial read. The view has each run that the source read, one time. When no list has a run that a machine names, the source reads that run with its own request.
+- The option `partial` gets the record of each partial read: the repository, the status, the count of the runs and the count of the list. Its field `total` is a counter of these reads.
+- The view throws for a list of runners or of jobs that changed between its pages, or that does not agree with its count. A missing runner can cause the removal of its machine.
+- The view throws for a list of more than 1,000 runs. GitHub gives 1,000 runs at most for a list with a status.
 - The view throws for a job status that it does not know and for a run of a different repository. It also throws for a job of a different run and for a runner with no busy field.
 - The source examines each repository name before it puts the name in a path. `.` and `..` are not names.
 
@@ -901,7 +906,8 @@ Tests hold the GitHub source:
 
 - On the fake world, the GitHub source gives the view of the fake source at each pass. The pages of the fake API have 1 to 4 items.
 - A dispatcher on the GitHub source does each served job one time, and no step of a job of a fork starts.
-- Tests with written answers hold each refusal: a bad shape, a list that changed, a count that does not agree and an unexpected status.
+- Tests with written answers hold each refusal: a bad shape, a list of runners that changed and a count that does not agree. They also hold an unexpected status.
+- A table of tests holds the partial reads: a short list of runs, or a changed count, gives the runs that the source read.
 - No error text has a part of the body of an answer.
 - The source sends no request for a repository name that is not valid, and no request after the signal stops.
 
