@@ -162,6 +162,7 @@ node src/bin.ts /etc/runner-dispatch/program.json --round
 - The exit code 3 is a round with no settled pass.
 - Each log line goes to stdout as one line of JSON. Each problem goes to stderr, with each problem of the document and of the tokens together.
 - The line `machine-measure` has the record of a machine at the end of its life, with its spans. The line `job-measure` has the record of a job at its end.
+- The line `partial-run-list` has one partial read of a list of runs. Its field `list.total` counts these reads from the start of the program.
 
 The command makes the ports of Node.js in `src/cli.ts`:
 
