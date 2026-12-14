@@ -28,6 +28,11 @@ export interface FakeVm {
   memory: number;
   /** This field is the count of the ticks until the guest agent answers. */
   boot: number;
+  /**
+   * This field is the first network device, as Proxmox VE writes it, for example `virtio=BC:24:11:00:23:29,bridge=vmbr0`.
+   * Each new VM gets a new MAC address, as on Proxmox VE. A clone with the VMID of an old VM also gets a new one.
+   */
+  net0: string;
   /** This map has each file that the guest agent wrote, by its path. */
   readonly files: Map<string, string>;
 }
@@ -43,6 +48,12 @@ export interface FakeProxmoxOptions {
   readonly templates: readonly { readonly vmid: number; readonly node: string; readonly agent?: boolean; readonly tags?: readonly string[] }[];
   /** This field has the count of the ticks of each kind of task, and of the boot of a guest. The default of each is 1. */
   readonly ticks?: Partial<Readonly<Record<FakeTaskKind | "boot", number>>>;
+}
+
+/** This function gives the MAC address of the VM with a count. Proxmox VE gives each new VM a random one with its prefix BC:24:11. */
+function fakeMac(count: number): string {
+  const bytes = [0xbc, 0x24, 0x11, (count >> 16) & 0xff, (count >> 8) & 0xff, count & 0xff];
+  return bytes.map((byte) => byte.toString(16).padStart(2, "0").toUpperCase()).join(":");
 }
 
 /** This record is a fake Proxmox VE: a client of its API, and the controls of a test. */
@@ -100,6 +111,7 @@ export function fakeProxmox(options: FakeProxmoxOptions): FakeProxmox {
   const requests: ProxmoxRequest[] = [];
   let count = 0;
 
+  let macs = 0;
   const vmOf = (vmid: number, node: string, template: boolean, agent: boolean, tags: readonly string[]): FakeVm => ({
     vmid,
     node,
@@ -114,6 +126,7 @@ export function fakeProxmox(options: FakeProxmoxOptions): FakeProxmox {
     cores: 1,
     memory: 1024,
     boot: 0,
+    net0: `virtio=${fakeMac((macs += 1))},bridge=vmbr0,firewall=1`,
     files: new Map(),
   });
   for (const template of options.templates) {
@@ -225,12 +238,14 @@ export function fakeProxmox(options: FakeProxmoxOptions): FakeProxmox {
           ...(vm.lock === "" ? {} : { lock: vm.lock }),
           cores: vm.cores,
           memory: String(vm.memory),
+          net0: vm.net0,
           ...(vm.agent ? { agent: "1" } : {}),
         });
       case "PUT config": {
         if (vm.lock !== "") return locked(vm);
         if (parameters["cores"] !== undefined) vm.cores = Number(parameters["cores"]);
         if (parameters["memory"] !== undefined) vm.memory = Number(parameters["memory"]);
+        if (parameters["net0"] !== undefined) vm.net0 = String(parameters["net0"]);
         if (parameters["tags"] !== undefined) vm.tags = String(parameters["tags"]).split(/[;,\s]+/).filter((tag) => tag.length > 0);
         if (parameters["delete"] !== undefined) {
           for (const key of String(parameters["delete"]).split(/[,;\s]+/)) if (key === "tags") vm.tags = [];

@@ -315,6 +315,12 @@ describe("installSteps", () => {
 
   // The install of systemd-resolved changes /etc/resolv.conf. A later download can fail, thus the resolver comes after
   // each step that uses the network.
+  it("asks DHCP with the MAC address as the client id, so that a clone with an old MAC address gets the old lease", () => {
+    const network = GUEST_FILES.find((file) => file.name === "10-runner.network");
+    expect(network?.content.split("\n")).toEqual(expect.arrayContaining(["DHCP=yes", "[DHCPv4]", "ClientIdentifier=mac"]));
+    expect(network!.content.indexOf("[DHCPv4]")).toBeGreaterThan(network!.content.indexOf("[Network]"));
+  });
+
   it("installs the DNS resolver after each step that uses the network", () => {
     const resolver = steps.findIndex((step) => step.kind === "run" && step.argv.includes("systemd-resolved") && step.argv.includes("install"));
     const network = steps.flatMap((step, index) => (step.kind === "run" && (step.argv[0] === "curl" || step.argv.includes("apt-get")) && index !== resolver && !step.argv.includes("clean") ? [index] : []));

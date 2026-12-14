@@ -647,6 +647,7 @@ const provider = createProxmoxProvider({
   pool: "runners",
   sizes: { small: { node: "pve1", template: 9000, cores: 2, memory: 4096 } },
   vmids: { low: 9001, high: 9099 },
+  macPrefix: "02:72:64",
 });
 ```
 
@@ -657,6 +658,15 @@ The option `vmids` is optional. It is a range of VMIDs that only the machines of
 - A template of a size is not in the range. `createProxmoxProvider` refuses such options.
 - When the range is full, `make` fails, and the dispatcher tries again at a later pass.
 - Without the option, Proxmox VE gives the next free VMID of the cluster.
+
+The option `macPrefix` is optional. It is the first three bytes of the MAC address of each machine:
+
+- The last three bytes are the low 24 bits of the VMID. `machineMac(prefix, vmid)` gives the address.
+- Before the start, the provider reads `net0` of the clone and sets the new address in it. `withMac` keeps the model and the other options.
+- The first byte is a locally administered unicast address. `createProxmoxProvider` refuses another prefix.
+- The template of this package asks DHCP with the MAC address as its client id. Thus the same VMID gets the same lease again.
+- Without the option, each clone gets a new MAC address. Then each machine takes a new lease, and with many short machines the pool of the DHCP server becomes empty.
+- Give each dispatcher on one network its own prefix.
 
 `api` is a client of the API. Its one method `request(request, signal)` gives the status, the message and the data of the answer. The client has these tasks:
 
@@ -691,7 +701,7 @@ The transport sends the exchange with no change, and it does not follow a redire
 | Step | Request | The provider waits for |
 | --- | --- | --- |
 | Make | `GET /cluster/nextid` (with each VMID of the range of the option `vmids`), then `POST /nodes/{node}/qemu/{template}/clone` with `newid`, `name`, `pool` and `description` | The task of the clone |
-| Size | `PUT /nodes/{node}/qemu/{vmid}/config` with `cores`, `memory` and `tags` | The answer |
+| Size | With the option `macPrefix`, first `GET /nodes/{node}/qemu/{vmid}/config`. Then `PUT /nodes/{node}/qemu/{vmid}/config` with `cores`, `memory`, `net0` and `tags` | The answer |
 | Start | `POST /nodes/{node}/qemu/{vmid}/status/start` | The task of the start, then the guest agent |
 | Delivery | `POST /nodes/{node}/qemu/{vmid}/agent/file-write`, first for the settings of the check, then for the configuration | The answer |
 | Tag | `PUT /nodes/{node}/qemu/{vmid}/config` with the tag `delivered` | The answer |

@@ -273,11 +273,12 @@ export const GUEST_FILES: readonly GuestFile[] = Object.freeze(([
     content: `d ${CONFIGURATION_FOLDER} 0750 root ${MACHINE_LAYOUT.user} -\n`,
   },
   {
-    // Each clone gets its address from DHCP on its own MAC address.
+    // Each clone gets its address from DHCP. The client id is the MAC address, not a DUID from the machine id.
+    // A clone with the MAC address of an old clone thus gets the lease of the old clone, and the pool of the DHCP server stays free.
     name: "10-runner.network",
     target: "/etc/systemd/network/10-runner.network",
     mode: "0644",
-    content: ["[Match]", "Name=en* eth*", "", "[Network]", "DHCP=yes", ""].join("\n"),
+    content: ["[Match]", "Name=en* eth*", "", "[Network]", "DHCP=yes", "", "[DHCPv4]", "ClientIdentifier=mac", ""].join("\n"),
   },
 ] satisfies GuestFile[]).map((file) => Object.freeze(file)));
 

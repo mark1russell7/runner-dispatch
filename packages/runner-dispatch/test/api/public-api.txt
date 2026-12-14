@@ -187,8 +187,11 @@ VMID_TRIES: build/proxmox.chunk.d.ts#VMID_TRIES
 VmidRange: build/proxmox.chunk.d.ts#VmidRange
 createProxmoxProvider: build/proxmox.chunk.d.ts#createProxmoxProvider
 isVmid: build/proxmox.chunk.d.ts#isVmid
+macPrefixProblem: build/proxmox.chunk.d.ts#macPrefixProblem
 machineDescription: build/proxmox.chunk.d.ts#machineDescription
+machineMac: build/proxmox.chunk.d.ts#machineMac
 parseMachineDescription: build/proxmox.chunk.d.ts#parseMachineDescription
+withMac: build/proxmox.chunk.d.ts#withMac
 
 ## ./proxmox-client (build/proxmox-client.d.ts): names
 
@@ -1211,6 +1214,7 @@ interface ProxmoxProviderOptions<Signal extends StopSignal = StopSignal> {
   readonly sizes: Readonly<Record<string, ProxmoxSize>>;
   readonly vmids?: VmidRange;
   readonly files?: MachineFiles;
+  readonly macPrefix?: string;
   readonly problem?: (text: string) => void;
 }
 
@@ -1244,11 +1248,20 @@ declare function createProxmoxProvider<Signal extends StopSignal = StopSignal>(o
 ### build/proxmox.chunk.d.ts#isVmid
 declare function isVmid(value: unknown): value is number;
 
+### build/proxmox.chunk.d.ts#macPrefixProblem
+declare function macPrefixProblem(prefix: unknown): string | undefined;
+
 ### build/proxmox.chunk.d.ts#machineDescription
 declare function machineDescription(machine: MachineRecord): string;
 
+### build/proxmox.chunk.d.ts#machineMac
+declare function machineMac(prefix: string, vmid: number): string;
+
 ### build/proxmox.chunk.d.ts#parseMachineDescription
 declare function parseMachineDescription(description: unknown): MachineRecord | null;
+
+### build/proxmox.chunk.d.ts#withMac
+declare function withMac(device: string, mac: string): string | null;
 
 ### build/template.d.ts#Argv
 export type Argv = readonly [string, ...string[]];
@@ -1527,6 +1540,7 @@ interface FakeVm {
   cores: number;
   memory: number;
   boot: number;
+  net0: string;
   readonly files: Map<string, string>;
 }
 

@@ -81,6 +81,19 @@ export interface ProxmoxProviderOptions<Signal extends StopSignal = StopSignal> 
   readonly vmids?: VmidRange;
   /** This field has the paths of the files in the machine. The default is `MACHINE_FILES`. */
   readonly files?: MachineFiles;
+  /**
+   * This field is the first three bytes of the MAC address of each machine, for example `02:72:64`. The last three bytes
+   * come from the VMID (`machineMac`). Thus a new machine with the VMID of an old machine has the MAC address of the old
+   * machine. A DHCP server then gives it the same lease. Without the prefix, each clone gets a new MAC address. Then each
+   * machine takes a new lease until the pool of the DHCP server is empty.
+   *
+   * - The first byte is a locally administered unicast address: its second bit is 1 and its first bit is 0.
+   * - Give each dispatcher on one network its own prefix.
+   * - The template must ask DHCP with the MAC address as its client id. The template of this package does.
+   *
+   * When it is absent, each clone keeps the MAC address that Proxmox VE gives it.
+   */
+  readonly macPrefix?: string;
   /** This function gets each problem of one machine that does not stop the list. A text has no credential. */
   readonly problem?: (text: string) => void;
 }
@@ -116,6 +129,56 @@ const RECORD_KEYS: readonly string[] = ["format", "name", "size", "repository", 
 /** This function tells if a value is a VMID of Proxmox VE: a whole number from 100 to 999999999. */
 export function isVmid(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 100 && value <= 999_999_999;
+}
+
+const MAC_PREFIX = /^[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){2}$/;
+const MAC = /^[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}$/;
+const DEVICE_OPTIONS: ReadonlySet<string> = new Set(["bridge", "firewall", "link_down", "macaddr", "mtu", "queues", "rate", "tag", "trunks"]);
+
+/** This function gives the problem of a prefix of the MAC addresses, or `undefined` when the prefix is valid. */
+export function macPrefixProblem(prefix: unknown): string | undefined {
+  if (typeof prefix !== "string" || !MAC_PREFIX.test(prefix)) return "The field macPrefix is not three bytes in hexadecimal with colons, for example 02:72:64.";
+  const first = Number.parseInt(prefix.slice(0, 2), 16);
+  if ((first & 0b11) !== 0b10) return "The first byte of the field macPrefix is not a locally administered unicast address (its two low bits must be 1 and 0).";
+  return undefined;
+}
+
+/**
+ * This function gives the MAC address of the machine with a VMID: the prefix, then the low 24 bits of the VMID, in upper case.
+ * Two VMIDs that differ by less than 2^24 give two different addresses.
+ *
+ * @param prefix - The first three bytes, as `macPrefixProblem` accepts them
+ * @param vmid - The VMID of the machine
+ * @returns The MAC address, for example `02:72:64:00:23:29` for the VMID 9001
+ * @throws RangeError when the prefix or the VMID is not valid
+ */
+export function machineMac(prefix: string, vmid: number): string {
+  const problem = macPrefixProblem(prefix);
+  if (problem !== undefined) throw new RangeError(problem);
+  if (!isVmid(vmid)) throw new RangeError(`The VMID ${show(vmid)} is not a VMID.`);
+  const low = vmid % 0x1000000;
+  const tail = [low >> 16, (low >> 8) & 0xff, low & 0xff].map((byte) => byte.toString(16).padStart(2, "0"));
+  return [prefix, ...tail].join(":").toUpperCase();
+}
+
+/**
+ * This function gives a network device of Proxmox VE with another MAC address. It keeps the model and each other option.
+ * Proxmox VE writes the device as `virtio=<mac>,bridge=vmbr0`, and it also reads `model=virtio,macaddr=<mac>`.
+ *
+ * @param device - The value of the option `net0`
+ * @param mac - The new MAC address
+ * @returns The new value, or `null` when the device has no model
+ */
+export function withMac(device: string, mac: string): string | null {
+  if (!MAC.test(mac)) return null;
+  const parts = device.split(",").filter((part) => part.length > 0);
+  const [first, ...rest] = parts;
+  if (first === undefined) return null;
+  const others = rest.filter((part) => !part.startsWith("macaddr="));
+  if (first.startsWith("model=")) return [first, `macaddr=${mac}`, ...others].join(",");
+  const model = first.split("=")[0] ?? "";
+  if (!/^[a-z][a-z0-9_-]*$/.test(model) || DEVICE_OPTIONS.has(model)) return null;
+  return [`${model}=${mac}`, ...others].join(",");
 }
 
 /** This function tells if a value is the id of a task (a UPID) with no character that changes a path. */
@@ -216,6 +279,10 @@ function optionsProblems(options: ProxmoxProviderOptions<StopSignal>): string[] 
       }
     }
   }
+  if (options.macPrefix !== undefined) {
+    const problem = macPrefixProblem(options.macPrefix);
+    if (problem !== undefined) problems.push(problem);
+  }
   const files = options.files ?? MACHINE_FILES;
   const path = (value: unknown): boolean => typeof value === "string" && /^\/[^\0]+$/.test(value) && !value.endsWith("/");
   if (!isObject(files) || !path(files.check) || !path(files.configuration) || files.check === files.configuration) {
@@ -301,6 +368,7 @@ interface Ending {
  * - A VM with no tag `delivered` and with no configuration in the memory cannot operate. The provider shows it as stopped.
  * - The provider stops and deletes only a VM of the pool with the record of the machine.
  * - With the option `vmids`, each machine gets a VMID of the range, and the provider does not see a VM outside the range.
+ * - With the option `macPrefix`, each machine gets the MAC address of its VMID before its start.
  *
  * @param options - The client of the API, the pool, the sizes, the range of the VMIDs, the paths of the files and the receiver of the problems
  * @returns The provider
@@ -397,6 +465,14 @@ export function createProxmoxProvider<Signal extends StopSignal = StopSignal>(op
         const change: Record<string, string | number> = {};
         if (entry.size.cores !== undefined) change["cores"] = entry.size.cores;
         if (entry.size.memory !== undefined) change["memory"] = entry.size.memory;
+        if (options.macPrefix !== undefined) {
+          // The same VMID gives the same MAC address, so the DHCP server gives the lease of the old machine again.
+          const config = await call("GET", `${vmPath(row.node, row.vmid)}/config`, {}, signal);
+          const device = config.status === 200 && isObject(config.data) ? config.data["net0"] : undefined;
+          const net0 = typeof device === "string" ? withMac(device, machineMac(options.macPrefix, row.vmid)) : null;
+          if (net0 === null) return fail(entry, `Proxmox VE gave no network device net0 of the machine ${name} that the provider can change: ${said(config)}.`);
+          change["net0"] = net0;
+        }
         // A clone gets the tags of its template. A tag `delivered` of the template does not tell that this machine has its configuration.
         if (row.tags.includes(DELIVERED_TAG)) {
           const kept = row.tags.filter((tag) => tag !== DELIVERED_TAG);
@@ -405,7 +481,7 @@ export function createProxmoxProvider<Signal extends StopSignal = StopSignal>(op
         }
         if (Object.keys(change).length > 0) {
           const answer = await call("PUT", `${vmPath(row.node, row.vmid)}/config`, change, signal);
-          if (answer.status !== 200) return fail(entry, `Proxmox VE did not set the size of the machine ${name}: ${said(answer)}.`);
+          if (answer.status !== 200) return fail(entry, `Proxmox VE did not set the size or the network device of the machine ${name}: ${said(answer)}.`);
         }
         const start = await call("POST", `${vmPath(row.node, row.vmid)}/status/start`, {}, signal);
         if (start.status !== 200 || !isTask(start.data)) return fail(entry, `Proxmox VE did not start the machine ${name}: ${said(start)}.`);

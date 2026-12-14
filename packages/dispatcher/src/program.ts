@@ -76,6 +76,8 @@ export interface ProgramProxmox {
   readonly files: MachineFiles | null;
   /** This field is the range of the VMIDs of the machines, or `null` for the next free VMID of Proxmox VE. */
   readonly vmids: VmidRange | null;
+  /** This field is the first three bytes of the MAC address of each machine, or `null` for the MAC address that Proxmox VE gives. */
+  readonly macPrefix: string | null;
 }
 
 /** This record tells where the program writes the folder of each machine. A starter on the host starts each runner from its folder. */
@@ -136,7 +138,7 @@ const PROGRAM_KEYS: readonly string[] = ["format", "rules", "times", "settings",
 export const MAX_DRAIN = 60;
 const FOLDER_KEYS: readonly string[] = ["root"];
 const GITHUB_KEYS: readonly string[] = ["url", "organization", "runnerGroup", "publicRepositories"];
-const PROXMOX_KEYS: readonly string[] = ["url", "pool", "sizes", "files", "vmids"];
+const PROXMOX_KEYS: readonly string[] = ["url", "pool", "sizes", "files", "vmids", "macPrefix"];
 const PROBES_KEYS: readonly string[] = ["host", "port"];
 const LOOP_KEYS: readonly string[] = ["sleep", "bound", "retry", "retryMax", "close"];
 const GITHUB_TOKEN = /^[!-~]{1,1024}$/;
@@ -198,12 +200,15 @@ function readProxmox(value: unknown, problems: string[]): ProgramProxmox | null 
   if (files !== null && !isRecord(files)) problems.push("The field proxmox.files is not an object.");
   const vmids = value["vmids"] ?? null;
   if (vmids !== null && !isRecord(vmids)) problems.push("The field proxmox.vmids is not an object.");
+  const macPrefix = value["macPrefix"] ?? null;
+  if (macPrefix !== null && typeof macPrefix !== "string") problems.push("The field proxmox.macPrefix is not a text.");
   return {
     url: String(value["url"]),
     pool: String(value["pool"]),
     sizes: (isRecord(value["sizes"]) ? value["sizes"] : {}) as Readonly<Record<string, ProxmoxSize>>,
     files: isRecord(files) ? (files as unknown as MachineFiles) : null,
     vmids: isRecord(vmids) ? (vmids as unknown as VmidRange) : null,
+    macPrefix: typeof macPrefix === "string" ? macPrefix : null,
   };
 }
 
@@ -433,6 +438,7 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
         sizes: program.proxmox.sizes,
         ...(program.proxmox.files === null ? {} : { files: program.proxmox.files }),
         ...(program.proxmox.vmids === null ? {} : { vmids: program.proxmox.vmids }),
+        ...(program.proxmox.macPrefix === null ? {} : { macPrefix: program.proxmox.macPrefix }),
         problem,
       });
     } else if (program.folder !== null) {
