@@ -1,5 +1,13 @@
 # Changes
 
+## 0.1.11
+
+### Patch Changes
+
+- 7480475: A busy runner ends its work only when each of its jobs is completed. GitHub can give the name of the runner to a job before the job starts. The plan gave the event `job.completed` for that job, and the dispatcher destroyed the machine while the job ran.
+- d2c3598: The Proxmox provider has the new option `macPrefix`. With it, each machine gets a fixed MAC address from its VMID before its start. The template asks DHCP with the MAC address as its client id. Thus a new machine with the VMID of an old machine gets the lease of the old machine. Before this change, each clone got a new MAC address and a new client id. Each machine then took a new lease, and the pool of the DHCP server became empty.
+- ee6a8fd: The README names the privilege `VM.Config.Network` on the pool, which the option `macPrefix` needs. Without it, Proxmox VE refuses the change of `net0` with the status 403.
+
 ## 0.1.10
 
 ### Patch Changes
