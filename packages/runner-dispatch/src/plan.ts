@@ -280,6 +280,8 @@ export function plan(state: DispatchState, seen: Observation, config: DispatchCo
     const jobs = (run?.jobs ?? []).filter((job) => job.runner === name);
     const named = jobs.length > 0;
     const working = jobs.some((job) => job.status === "in_progress");
+    // GitHub can give the name of the runner to a job before the job starts. Only a completed job ends the work of a runner.
+    const finished = named && jobs.every((job) => job.status === "completed");
     const online = runner?.online === true;
     const busy = runner?.busy === true;
     const machine: MachineStatus | "absent" | "unknown" = seen.machines === null ? "unknown" : (status.get(name) ?? "absent");
@@ -289,7 +291,7 @@ export function plan(state: DispatchState, seen: Observation, config: DispatchCo
       if (state === "asked") return machine === "operating" || online || busy || named ? "provider.made" : null;
       if (state === "made") return online || busy || named ? "runner.registered" : null;
       if (state === "registered") return busy || named ? "job.started" : null;
-      if (state === "busy") return view !== null && !working && (named || !busy) ? "job.completed" : null;
+      if (state === "busy") return view !== null && !working && (finished || (!named && !busy)) ? "job.completed" : null;
       return null;
     };
     let event = shown(entry.life.state);

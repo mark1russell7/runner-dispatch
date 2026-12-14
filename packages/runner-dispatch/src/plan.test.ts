@@ -269,6 +269,10 @@ describe("plan: the events of a life", () => {
     ["a job in progress", "busy", { machines: [listed(A)], runners: [runner(A, { online: true, busy: true })], runs: [run([job("in_progress", { runner: A })])] }, []],
     ["a job in progress whose runner the source does not show", "busy", { machines: [listed(A)], runs: [run([job("in_progress", { runner: A })])] }, []],
     ["a runner with a job that the list of the jobs does not show", "busy", { machines: [listed(A)], runners: [runner(A, { online: true, busy: true })], runs: [run([job("queued")])] }, []],
+    // GitHub can give the name of the runner to a job before the job starts. That job is not completed.
+    ["a job that has the runner and did not start", "busy", { machines: [listed(A)], runners: [runner(A, { online: true, busy: true })], runs: [run([job("queued", { runner: A })])] }, []],
+    ["a job that has the runner and did not start, on a runner that is not busy", "busy", { machines: [listed(A)], runners: [runner(A, { online: true })], runs: [run([job("queued", { runner: A })])] }, []],
+    ["a new machine with a job that has the runner and did not start", "asked", { machines: [listed(A)], runners: [runner(A, { online: true, busy: true })], runs: [run([job("queued", { runner: A })])] }, ["provider.made", "runner.registered", "job.started"]],
     ["a completed job", "busy", { machines: [listed(A)], runners: [runner(A, { online: true, busy: true })], runs: [run([job("completed", { runner: A }), job("queued", { jobId: 2 })])] }, ["job.completed"]],
     ["a runner with no job", "busy", { machines: [listed(A)], runners: [runner(A, { online: true })], runs: [run([job("queued")])] }, ["job.completed"]],
     ["a run that ended", "busy", { machines: [listed(A)] }, ["job.completed"]],
