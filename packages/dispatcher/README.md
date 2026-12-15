@@ -104,7 +104,7 @@ The entry `src/program.ts` joins the parts into one program. A program is one do
 - The field `settings.firstFile` is optional, for example `/var/lib/runner-dispatch/first`. It is the absolute path of [the first list](../runner-dispatch/README.md#the-first-list): the runs that get a machine before the other runs.
 - Give the user of the service the right to read the first list. The program reads it at each pass, and it does not write it.
 - With `DynamicUser=yes`, the service cannot read a folder that only root can read, for example `/etc/runner-dispatch` with mode 700. A read of the stop file there fails each pass. Put the stop file and the list in the folder of `StateDirectory=`, and give the list mode 644.
-- Write a new list to a temporary file in the same folder, then move it onto the old file. Thus a pass never reads half a list.
+- Write a new list to a temporary file in the same folder, then move it onto the old file. Thus a pass does not read half a list at any time.
 - With an organization, the field `runnerGroup` is necessary. The field `github.url` has the default `https://api.github.com`.
 - The document has one provider: the field `proxmox` or the field `folder`. Refer to [the folder provider and the rounds](#the-folder-provider-and-the-rounds).
 - Each size of the settings has a template in `proxmox.sizes`. The field `proxmox.files` changes the two paths in the machine.
