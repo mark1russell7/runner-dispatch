@@ -37,7 +37,7 @@ export {
   type JobCheck,
   type JobEnvironment,
 } from "./check.ts";
-export { firstLineOf, parseFirstList, type FirstEntry, type FirstList } from "./first-list.ts";
+export { parseFirstList, type FirstEntry, type FirstList } from "./first-list.ts";
 export { jobStarted, type JobStartedResult } from "./job-started.ts";
 export {
   advance,

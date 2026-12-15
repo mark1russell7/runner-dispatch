@@ -113,7 +113,6 @@ checkSettingsDocument: build/ports.chunk.d.ts#checkSettingsDocument
 createDispatcher: build/index.d.ts#createDispatcher
 decide: build/ports.chunk.d.ts#decide
 due: build/index.d.ts#due
-firstLineOf: build/index.d.ts#firstLineOf
 foldName: build/ports.chunk.d.ts#foldName
 isId: build/ports.chunk.d.ts#isId
 isJobMeasure: build/index.d.ts#isJobMeasure
@@ -870,9 +869,6 @@ export declare function createDispatcher<Signal extends StopSignal = StopSignal>
 
 ### build/index.d.ts#due
 export declare function due(life: MachineLife, now: number, times: MachineTimes): MachineEvent | null;
-
-### build/index.d.ts#firstLineOf
-export declare function firstLineOf(entries: readonly FirstEntry[], run: Pick<RunRecord, "repository" | "runId" | "headBranch">): number | null;
 
 ### build/index.d.ts#isJobMeasure
 export declare function isJobMeasure(value: unknown): value is JobMeasure;
