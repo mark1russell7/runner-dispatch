@@ -75,6 +75,7 @@ export {
 export type {
   JobSource,
   JobStatus,
+  MachineMemory,
   MachineProvider,
   MachineRequest,
   MachineStatus,
@@ -111,6 +112,7 @@ export {
   type DispatcherOptions,
   type JobSight,
   type MachineAsk,
+  type MemoryRead,
   type PassFailure,
   type PassReport,
   type PassRequest,
