@@ -269,6 +269,7 @@ export function parseProgram(value: unknown): Result<Program> {
   if (!times.ok) problems.push(...within("times", times.problems));
   const settings = parseDispatchSettings(value["settings"]);
   if (!settings.ok) problems.push(...within("settings", settings.problems));
+  else if (settings.settings.firstFile !== undefined && !isAbsolutePath(settings.settings.firstFile)) problems.push("settings: The field firstFile is not an absolute path.");
   const loop = readLoop(value["loop"], problems);
   if (loop !== null && times.ok) problems.push(...within("loop", loopProblems(loop, times.times.pass)));
   const profile = value["profile"];
@@ -360,6 +361,8 @@ export interface ProgramPorts {
   readonly folders: (root: string) => FolderStore<AbortSignal>;
   /** This function tells if the stop file is there. */
   readonly exists: (path: string) => Promise<boolean>;
+  /** This function reads the text of the first list. It gives `null` when the file is not there. The program uses it only for settings with the field `firstFile`. */
+  readonly firstList: (path: string, signal: AbortSignal) => Promise<string | null>;
   /** This function writes one line of the log. */
   readonly log: (line: LogLine) => void;
   /** This clock is for a test. The default is the clock of the platform. */
@@ -385,11 +388,17 @@ export interface Prepared {
   readonly group: RunnerGroupCheck | null;
 }
 
-/** This function tells if a pass did something: a log keeps only these passes, and each change of the count of waits. */
+/**
+ * This function tells if a pass did something. A log keeps only these passes, each change of the count of waits
+ * and each new fault of the first list.
+ */
 const busy = (report: PassReport): boolean =>
   report.stopped !== false ||
   report.cut ||
   report.steps.length + report.adopted.length + report.destroys.length + report.removals.length + report.made.length + report.failures.length > 0;
+
+/** This function gives the fault of the first list of a pass as one text: the count of its bad lines and its error. */
+const firstFault = ({ first }: PassReport): string => (first === undefined ? "" : `${String(first.bad)} ${first.error ?? ""}`);
 
 /** This function gives the text of an error, for a problem. */
 const textOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -426,6 +435,7 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
   let builder: ServiceBuilder;
   let parts: RoundParts;
   let waits = -1;
+  let fault = "";
   let measures: MeasureState = EMPTY_MEASURES;
   const problem = (text: string): void => ports.log({ event: "problem", text });
   try {
@@ -460,14 +470,17 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
       source,
       provider,
       stopped: () => ports.exists(program.stop),
+      firstList: ports.firstList,
       onReport: (report) => {
         // Each pass goes into the measures. A record goes to the log when its machine or its job is complete.
         const note = noteReport(measures, report);
         measures = note.state;
         for (const record of note.machines) ports.log({ event: "machine-measure", record, spans: machineSpans(record) });
         for (const record of note.jobs) ports.log({ event: "job-measure", record, spans: jobSpans(record) });
-        if (!busy(report) && report.waits.length === waits) return;
+        const nextFault = firstFault(report);
+        if (!busy(report) && report.waits.length === waits && nextFault === fault) return;
         waits = report.waits.length;
+        fault = nextFault;
         const { lives, jobs, ...rest } = report;
         ports.log({ event: "pass", report: rest, machines: lives.length, jobs: jobs.length });
       },

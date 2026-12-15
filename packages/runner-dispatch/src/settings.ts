@@ -11,6 +11,11 @@ export interface DispatchSettings {
   readonly sizes: readonly string[];
   /** This field is the size class of a job that names no size. It is in the list `sizes`. */
   readonly standard: string;
+  /**
+   * This optional field is the path of the file of the first list. The dispatcher reads the file at each pass.
+   * The runs that the file names get their machines before the other runs. Refer to `parseFirstList`.
+   */
+  readonly firstFile?: string;
 }
 
 /** This text is the format of a document of the settings of a dispatcher. */
@@ -27,12 +32,12 @@ export type DispatchSettingsResult =
 const PREFIX = /^[a-z][a-z0-9]{0,15}$/;
 const SIZE = /^[a-z][a-z0-9-]{0,31}$/;
 const SUFFIX = /^[0-9a-f]{8}$/;
-const KEYS: readonly string[] = Object.freeze(["format", "prefix", "capacity", "sizes", "standard"]);
+const KEYS: readonly string[] = Object.freeze(["format", "prefix", "capacity", "sizes", "standard", "firstFile"]);
 
 const isSize = (value: unknown): value is string => typeof value === "string" && SIZE.test(value) && parseRunLabel(value) === null;
 
 /**
- * This function gives the problems of a record of settings. It reads the fields `prefix`, `capacity`, `sizes` and `standard`.
+ * This function gives the problems of a record of settings. It reads each field of `DispatchSettings`.
  *
  * @param value - The record
  * @returns The problems. The list is empty for valid settings.
@@ -40,7 +45,7 @@ const isSize = (value: unknown): value is string => typeof value === "string" &&
 export function settingsProblems(value: unknown): string[] {
   if (!isObject(value)) return ["The settings are not an object."];
   const problems: string[] = [];
-  const { prefix, capacity, sizes, standard } = value;
+  const { prefix, capacity, sizes, standard, firstFile } = value;
   if (typeof prefix !== "string" || !PREFIX.test(prefix)) {
     problems.push(`The field prefix is not a small letter, then 15 small letters or digits at most: ${show(prefix)}.`);
   }
@@ -64,12 +69,15 @@ export function settingsProblems(value: unknown): string[] {
   if (typeof standard !== "string" || !seen.has(standard)) {
     problems.push(`The field standard is not a size of the list sizes: ${show(standard)}.`);
   }
+  if (firstFile !== undefined && (typeof firstFile !== "string" || firstFile.trim() === "")) {
+    problems.push(`The field firstFile is not the path of a file: ${show(firstFile)}.`);
+  }
   return problems;
 }
 
 /**
  * This function reads a document of the settings of a dispatcher, for example from a JSON file.
- * The document has no default: the operator gives each field.
+ * The document has no default: the operator gives each field. Only the field `firstFile` is optional.
  *
  * @param value - The value of the document
  * @returns The settings, or the list of the problems
@@ -92,6 +100,7 @@ export function parseDispatchSettings(value: unknown): DispatchSettingsResult {
       capacity: value["capacity"] as number,
       sizes: Object.freeze([...(value["sizes"] as string[])]),
       standard: value["standard"] as string,
+      ...(value["firstFile"] === undefined ? {} : { firstFile: value["firstFile"] as string }),
     }),
   };
 }

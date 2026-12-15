@@ -242,6 +242,7 @@ function readRun(value: unknown, repository: string): ListedRun {
     throw new Error(`The run ${runId} is a run of the repository ${show(name)}, not of the repository ${show(repository)}.`);
   }
   const head = field(field(value, "head_repository"), "full_name");
+  const branch = field(value, "head_branch");
   return {
     record: {
       repository: name,
@@ -249,6 +250,7 @@ function readRun(value: unknown, repository: string): ListedRun {
       runAttempt,
       event: text(field(value, "event")),
       headRepository: typeof head === "string" ? head : null,
+      ...(typeof branch === "string" && branch !== "" ? { headBranch: branch } : {}),
       actor: text(field(field(value, "actor"), "login")),
       triggeringActor: text(field(field(value, "triggering_actor"), "login")),
     },

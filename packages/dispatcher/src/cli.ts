@@ -122,6 +122,12 @@ export function restGitHubApi(options: RestClientOptions): GitHubApi<AbortSignal
   };
 }
 
+/** This function tells if an error of a file tells that the file is not there. */
+const isMissing = (error: unknown): boolean => {
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  return code === "ENOENT" || code === "ENOTDIR";
+};
+
 /**
  * This function tells if a file is there. A file that is not there gives `false`. Each other error goes to the caller.
  * Thus a stop file that the process cannot examine makes the pass fail, and the stop switch does not change.
@@ -134,8 +140,24 @@ export async function fileExists(path: string): Promise<boolean> {
     await access(path);
     return true;
   } catch (error) {
-    const code = (error as NodeJS.ErrnoException | null)?.code;
-    if (code === "ENOENT" || code === "ENOTDIR") return false;
+    if (isMissing(error)) return false;
+    throw error;
+  }
+}
+
+/**
+ * This function reads the text of the first list. A file that is not there gives `null`. Each other error goes to the caller,
+ * and the report of the pass then tells it.
+ *
+ * @param path - The path of the file
+ * @param signal - The signal of the pass
+ * @returns The text, or `null`
+ */
+export async function readFirstList(path: string, signal: AbortSignal): Promise<string | null> {
+  try {
+    return await readFile(path, { encoding: "utf8", signal });
+  } catch (error) {
+    if (isMissing(error)) return null;
     throw error;
   }
 }
@@ -153,6 +175,7 @@ export function nodePorts(write: (line: string) => void, over: Partial<ProgramPo
     proxmox: proxmoxTransport,
     folders: (root) => nodeFolderStore(root),
     exists: fileExists,
+    firstList: readFirstList,
     log: (line: LogLine) => write(JSON.stringify(line)),
     ...over,
   };

@@ -24,6 +24,9 @@ type Dispatcher: build/index.d.ts#Dispatcher
 type DispatcherOptions: build/index.d.ts#DispatcherOptions
 EMPTY_MEASURES: build/index.d.ts#EMPTY_MEASURES
 EMPTY_STATE: build/index.d.ts#EMPTY_STATE
+type FirstEntry: build/index.d.ts#FirstEntry
+type FirstList: build/index.d.ts#FirstList
+type FirstReport: build/index.d.ts#FirstReport
 JOB_MEASURE_FORMAT: build/index.d.ts#JOB_MEASURE_FORMAT
 type JobCheck: build/ports.chunk.d.ts#JobCheck
 type JobEnvironment: build/ports.chunk.d.ts#JobEnvironment
@@ -103,6 +106,7 @@ type ViewAnswer: build/ports.chunk.d.ts#ViewAnswer
 type ViewRead: build/index.d.ts#ViewRead
 type ViewRequest: build/ports.chunk.d.ts#ViewRequest
 type WaitReason: build/index.d.ts#WaitReason
+type WantedRun: build/index.d.ts#WantedRun
 advance: build/index.d.ts#advance
 checkJob: build/ports.chunk.d.ts#checkJob
 checkSettingsDocument: build/ports.chunk.d.ts#checkSettingsDocument
@@ -123,6 +127,7 @@ machineSpans: build/index.d.ts#machineSpans
 noteReport: build/index.d.ts#noteReport
 parseCheckSettings: build/ports.chunk.d.ts#parseCheckSettings
 parseDispatchSettings: build/index.d.ts#parseDispatchSettings
+parseFirstList: build/index.d.ts#parseFirstList
 parseMachineName: build/index.d.ts#parseMachineName
 parseMachineTimes: build/index.d.ts#parseMachineTimes
 parseRunLabel: build/ports.chunk.d.ts#parseRunLabel
@@ -435,6 +440,7 @@ interface DispatchSettings {
   readonly capacity: number;
   readonly sizes: readonly string[];
   readonly standard: string;
+  readonly firstFile?: string;
 }
 
 ### build/index.d.ts#DispatchSettingsResult
@@ -468,6 +474,7 @@ interface DispatcherOptions<Signal extends StopSignal = StopSignal> {
   readonly now: () => number;
   readonly suffix: () => string;
   readonly stopped: (signal: Signal) => boolean | Promise<boolean>;
+  readonly firstList?: ((path: string, signal: Signal) => string | null | Promise<string | null>) | undefined;
 }
 
 ### build/index.d.ts#EMPTY_MEASURES
@@ -475,6 +482,29 @@ export declare const EMPTY_MEASURES: MeasureState;
 
 ### build/index.d.ts#EMPTY_STATE
 export declare const EMPTY_STATE: DispatchState;
+
+### build/index.d.ts#FirstEntry
+interface FirstEntry {
+  readonly line: number;
+  readonly repository: string;
+  readonly branch: string | null;
+  readonly runId: number | null;
+}
+
+### build/index.d.ts#FirstList
+interface FirstList {
+  readonly entries: readonly FirstEntry[];
+  readonly bad: number;
+}
+
+### build/index.d.ts#FirstReport
+interface FirstReport {
+  readonly runs: number;
+  readonly made: number;
+  readonly total: number;
+  readonly bad: number;
+  readonly error: string | null;
+}
 
 ### build/index.d.ts#JOB_MEASURE_FORMAT
 export declare const JOB_MEASURE_FORMAT = "job-measure/1";
@@ -699,6 +729,7 @@ interface Observation {
   readonly stopped: boolean | null;
   readonly views: readonly RepositoryObservation[];
   readonly machines: readonly ProviderMachine[] | null;
+  readonly first?: readonly FirstEntry[];
 }
 
 ### build/index.d.ts#PassFailure
@@ -723,6 +754,8 @@ interface PassReport {
   readonly removals: readonly PlannedRemoval[];
   readonly made: readonly MachineRecord[];
   readonly waits: readonly PlannedWait[];
+  readonly wanted?: readonly WantedRun[];
+  readonly first?: FirstReport;
   readonly failures: readonly PassFailure[];
   readonly lives: readonly DispatchLife[];
   readonly cut: boolean;
@@ -746,6 +779,7 @@ interface Plan {
   readonly removals: readonly PlannedRemoval[];
   readonly makes: readonly PlannedMake[];
   readonly waits: readonly PlannedWait[];
+  readonly wanted: readonly WantedRun[];
 }
 
 ### build/index.d.ts#PlannedMake
@@ -819,6 +853,14 @@ interface ViewRead {
 ### build/index.d.ts#WaitReason
 type WaitReason = "trust" | "label" | "stop" | "provider" | "backoff" | "capacity";
 
+### build/index.d.ts#WantedRun
+interface WantedRun {
+  readonly run: RunKey;
+  readonly rank: number;
+  readonly jobs: number;
+  readonly line: number | null;
+}
+
 ### build/index.d.ts#advance
 export declare function advance(life: MachineLife, event: MachineEvent, at: number): MachineStep | null;
 
@@ -857,6 +899,9 @@ export declare function noteReport(state: MeasureState, report: PassReport): Mea
 
 ### build/index.d.ts#parseDispatchSettings
 export declare function parseDispatchSettings(value: unknown): DispatchSettingsResult;
+
+### build/index.d.ts#parseFirstList
+export declare function parseFirstList(text: string): FirstList;
 
 ### build/index.d.ts#parseMachineName
 export declare function parseMachineName(prefix: string, name: string): RunLabelParts | null;
@@ -1031,6 +1076,7 @@ interface RunRecord {
   readonly runAttempt: number;
   readonly event: string;
   readonly headRepository: string | null;
+  readonly headBranch?: string;
   readonly actor: string;
   readonly triggeringActor: string;
 }

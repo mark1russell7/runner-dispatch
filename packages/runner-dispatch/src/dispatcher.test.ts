@@ -185,6 +185,7 @@ describe("a dispatcher on a fake world: one job", () => {
       removals: [],
       made: [{ name: M0, size: "small", repository: REPO, runId: 100, runAttempt: 1 }],
       waits: [],
+      wanted: [{ run: { repository: REPO, runId: 100, runAttempt: 1 }, rank: 1, jobs: 1, line: null }],
       failures: [],
       lives: [{ machine: { name: M0, size: "small", repository: REPO, runId: 100, runAttempt: 1 }, life: { state: "asked", at: 0, fired: 0 } }],
       cut: false,
@@ -278,6 +279,94 @@ describe("a dispatcher on a fake world: one job", () => {
     expect(at.world.runners()).toEqual([]);
     expect(at.world.peak()).toBe(3);
     expectReplay(at);
+  });
+});
+
+describe("a dispatcher with a first list", () => {
+  const PATH = "/etc/runner-dispatch/first";
+  /** This function makes a dispatcher with room for one machine, or for the count of the test, and a first list that a test changes. */
+  const withList = (text: () => unknown, capacity = 1) => {
+    const world = fakeWorld({ clock: fakeClock(0), times: WORLD });
+    const paths: string[] = [];
+    const dispatcher = createDispatcher({
+      rules: RULES,
+      times: TIMES,
+      settings: { ...SETTINGS, capacity, firstFile: PATH },
+      source: world.source,
+      provider: world.provider,
+      now: () => 0,
+      suffix: countingSuffix(),
+      stopped: () => false,
+      firstList: async (path) => {
+        paths.push(path);
+        return text() as string | null;
+      },
+    });
+    for (const runId of [100, 101, 102]) world.addRun(runRecord(runId, { headBranch: `b${runId}` }), [own(1000, runId)]);
+    return { world, paths, pass: () => dispatcher.pass(new AbortController().signal) };
+  };
+
+  it("gives the only machine to the run of the list before an older run, and reports the ranks and the counts", async () => {
+    const at = withList(() => `${REPO} branch:b102\na bad line\n`);
+    const report = await at.pass();
+    expect(report.made.map((each) => each.runId)).toEqual([102]);
+    expect(report.wanted?.map((each) => [each.run.runId, each.rank, each.line])).toEqual([
+      [102, 1, 1],
+      [100, 2, null],
+      [101, 3, null],
+    ]);
+    expect(report.first).toEqual({ runs: 1, made: 1, total: 1, bad: 1, error: null });
+    expect(report.failures).toEqual([]);
+  });
+
+  it("reads the file at each pass, and counts the machines of the first runs from its start", async () => {
+    let text: string | null = `${REPO} run:101`;
+    const at = withList(() => text, 4);
+    const before = await at.pass();
+    expect(before.made.map((each) => each.runId)).toEqual([101, 100, 102]);
+    expect(before.first).toEqual({ runs: 1, made: 1, total: 1, bad: 0, error: null });
+    for (const runId of [103, 104]) at.world.addRun(runRecord(runId), [own(1000, runId)]);
+    text = `${REPO} run:104`;
+    const after = await at.pass();
+    expect(after.made.map((each) => each.runId)).toEqual([104]);
+    expect(after.first).toEqual({ runs: 1, made: 1, total: 2, bad: 0, error: null });
+    text = null;
+    expect((await at.pass()).first).toEqual({ runs: 0, made: 0, total: 2, bad: 0, error: null });
+    expect(at.paths).toEqual([PATH, PATH, PATH]);
+  });
+
+  const none: readonly (readonly [string, () => unknown, string | null])[] = [
+    ["a missing file", () => null, null],
+    ["an empty file", () => "", null],
+    [
+      "a file that it cannot read",
+      () => {
+        throw new Error("EACCES: permission denied");
+      },
+      '"EACCES: permission denied"',
+    ],
+    ["a reader that gives no text", () => 7, '"The first list is not a text."'],
+  ];
+  for (const [name, text, error] of none) {
+    it(`keeps the old order for ${name}, and the pass does not fail`, async () => {
+      const report = await withList(text).pass();
+      expect(report.made.map((each) => each.runId)).toEqual([100]);
+      expect(report.first).toEqual({ runs: 0, made: 0, total: 0, bad: 0, error });
+      expect(report.failures).toEqual([]);
+    });
+  }
+
+  it("does not call the reader without the setting, and refuses the setting without a reader", async () => {
+    const world = fakeWorld({ clock: fakeClock(0), times: WORLD });
+    const base = { rules: RULES, times: TIMES, source: world.source, provider: world.provider, now: () => 0, suffix: countingSuffix(), stopped: () => false };
+    const firstList = (): string => {
+      throw new Error("The test reads no file.");
+    };
+    const report = await createDispatcher({ ...base, settings: SETTINGS, firstList }).pass(new AbortController().signal);
+    expect(report).not.toHaveProperty("first");
+    expect(() => createDispatcher({ ...base, settings: { ...SETTINGS, firstFile: PATH } })).toThrow(
+      new RangeError("The settings of the dispatcher have the field firstFile, but the options have no function firstList."),
+    );
   });
 });
 

@@ -9,6 +9,7 @@ import {
   type MachineState,
   type MachineTimes,
 } from "./lifecycle.ts";
+import { firstLineOf, type FirstEntry } from "./first-list.ts";
 import { decide, type TrustRules } from "./policy.ts";
 import type { MachineStatus, ProviderMachine, RepositoryView } from "./ports.ts";
 import { foldName, isId, runLabel, sameName, sameRun, type MachineRecord, type RunKey } from "./records.ts";
@@ -61,6 +62,8 @@ export interface Observation {
   readonly views: readonly RepositoryObservation[];
   /** This list has each machine of the provider. It is `null` when the provider gave no answer. */
   readonly machines: readonly ProviderMachine[] | null;
+  /** This optional list has the good lines of the first list. Without it, no run goes first. */
+  readonly first?: readonly FirstEntry[];
 }
 
 /** This record has the documents that a dispatcher follows. */
@@ -133,6 +136,18 @@ export interface PlannedWait {
   readonly text: string;
 }
 
+/** This record is one run that wants machines in a pass, with its rank in the order of the service. */
+export interface WantedRun {
+  /** This field is the run. */
+  readonly run: RunKey;
+  /** This field is the place of the run in the order. The run with the rank 1 is the first. */
+  readonly rank: number;
+  /** This field is the count of the machines that the run wants at the start of the order. */
+  readonly jobs: number;
+  /** This field is the number of the line of the first list that names the run. It is `null` when no line names it. */
+  readonly line: number | null;
+}
+
 /** This record is the plan of one pass: the memory after the events, and the requests of the pass. */
 export interface Plan {
   /** This field is the memory after the events of the pass. */
@@ -149,6 +164,8 @@ export interface Plan {
   readonly makes: readonly PlannedMake[];
   /** This list has the queued jobs that get no machine in this pass, with the reason. */
   readonly waits: readonly PlannedWait[];
+  /** This list has each trusted run that wants a machine, in the order of the service. A run that must wait is also in it. */
+  readonly wanted: readonly WantedRun[];
 }
 
 const WAIT_TEXT: Readonly<Record<Exclude<WaitReason, "trust">, string>> = Object.freeze({
@@ -196,6 +213,8 @@ interface Entry {
 interface Wanted {
   readonly run: RunKey;
   readonly size: string;
+  /** This field is the number of the line of the first list that names the run, or `null`. */
+  readonly line: number | null;
   need: number;
 }
 
@@ -216,6 +235,7 @@ function scopeKey(observation: RepositoryObservation): string | null {
  * - It gives each life the events that the facts show, in the sequence of the document `MACHINE_LIFECYCLE`. A fact that is `null` gives no event.
  * - A machine goes to `done` when it stopped, the stop switch is on, the policy does not trust its run, or its timer fires.
  * - A machine that waits for a job goes to `done` when its run ended, or its runner has no registration.
+ * - It serves the runs that the first list names before the other runs, in the order of the lines. A later line waits until the runs of the line before it have their machines.
  * - It asks for one machine for each queued job of a trusted run that names the run label. The machines of the run that wait for a job decrease the count.
  * - It removes each runner registration of the dispatcher that has no job and no machine that works. It removes a registration of a scope one time.
  *
@@ -343,6 +363,7 @@ export function plan(state: DispatchState, seen: Observation, config: DispatchCo
         }
         continue;
       }
+      const line = firstLineOf(seen.first ?? [], record);
       const queued = new Map<string, number>();
       let refused = 0;
       for (const job of jobs) {
@@ -354,7 +375,7 @@ export function plan(state: DispatchState, seen: Observation, config: DispatchCo
       for (const size of new Set([...settings.sizes, ...group.map((entry) => entry.machine.size)])) {
         const waiting = group.filter((entry) => entry.machine.size === size);
         const need = (queued.get(size) ?? 0) - waiting.length;
-        if (need > 0) wanted.push({ run: key, size, need });
+        if (need > 0) wanted.push({ run: key, size, line, need });
         if (need >= 0) continue;
         // More machines than jobs: the machines with no connected runner end first, the newest first.
         // A connected runner can have a job that the source does not show yet. Thus it waits for its timer.
@@ -371,7 +392,8 @@ export function plan(state: DispatchState, seen: Observation, config: DispatchCo
     }
   }
 
-  // The requests for machines: one for each run in turn, to the capacity.
+  // The requests for machines, to the capacity. Each line of the first list is one group, and the other runs are the last group.
+  // A group gets its machines before the next group. The runs of one group get one machine each in turn.
   const block = (run: RunKey): Exclude<WaitReason, "trust" | "label" | "capacity"> | null => {
     if (seen.stopped !== false) return "stop";
     if (seen.machines === null) return "provider";
@@ -380,13 +402,22 @@ export function plan(state: DispatchState, seen: Observation, config: DispatchCo
     return failed !== undefined && wait !== null && now - failed.at < wait.low ? "backoff" : null;
   };
   const order = (size: string): number => settings.sizes.indexOf(size);
+  const groupOf = (each: Wanted): number => each.line ?? Number.MAX_SAFE_INTEGER;
   wanted.sort(
     (a, b) =>
+      groupOf(a) - groupOf(b) ||
       a.run.runId - b.run.runId ||
       a.run.runAttempt - b.run.runAttempt ||
       order(a.size) - order(b.size) ||
       (foldName(a.run.repository) < foldName(b.run.repository) ? -1 : 1),
   );
+  const ranks: WantedRun[] = [];
+  for (const { run, line, need } of wanted) {
+    const at = ranks.findIndex((each) => sameRun(each.run, run));
+    const known = ranks[at];
+    if (known === undefined) ranks.push({ run, rank: ranks.length + 1, jobs: need, line });
+    else ranks[at] = { ...known, jobs: known.jobs + need };
+  }
   const open: Wanted[] = [];
   for (const each of wanted) {
     const reason = block(each.run);
@@ -395,14 +426,17 @@ export function plan(state: DispatchState, seen: Observation, config: DispatchCo
   }
   const makes: PlannedMake[] = [];
   let room = settings.capacity - [...entries.values()].filter((entry) => entry.life.state !== "destroyed").length;
-  for (let turn = true; turn && room > 0; ) {
-    turn = false;
-    for (const each of open) {
-      if (each.need === 0 || room <= 0) continue;
-      makes.push({ run: each.run, size: each.size });
-      each.need -= 1;
-      room -= 1;
-      turn = true;
+  for (const group of new Set(open.map(groupOf))) {
+    const members = open.filter((each) => groupOf(each) === group);
+    for (let turn = true; turn && room > 0; ) {
+      turn = false;
+      for (const each of members) {
+        if (each.need === 0 || room <= 0) continue;
+        makes.push({ run: each.run, size: each.size });
+        each.need -= 1;
+        room -= 1;
+        turn = true;
+      }
     }
   }
   for (const each of open) {
@@ -447,5 +481,5 @@ export function plan(state: DispatchState, seen: Observation, config: DispatchCo
   for (const entry of entries.values()) {
     if (entry.life.state !== "destroyed") lives.push({ machine: entry.machine, life: entry.life });
   }
-  return { state: { lives, failures }, steps, adopted, destroys, removals, makes, waits };
+  return { state: { lives, failures }, steps, adopted, destroys, removals, makes, waits, wanted: ranks };
 }

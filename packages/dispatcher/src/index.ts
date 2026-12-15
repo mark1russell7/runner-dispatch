@@ -107,6 +107,8 @@ export interface Options {
   readonly provider: MachineProvider<AbortSignal>;
   /** This function reads the stop switch. It gives `true` when the switch is on. */
   readonly stopped: (signal: AbortSignal) => boolean | Promise<boolean>;
+  /** This function reads the text of the first list at a path, or it gives `null` when the file is not there. Settings with the field `firstFile` need it. */
+  readonly firstList?: ((path: string, signal: AbortSignal) => Promise<string | null>) | undefined;
   /** This field has the times of the loop. */
   readonly loop: LoopTimes;
   /** This profile gives the phases of the shutdown and the effect of a second signal. */
@@ -163,6 +165,7 @@ export const declare = (options: Options): ServiceBuilder => {
     now: () => clock.now(),
     suffix: options.suffix ?? randomSuffix,
     stopped: options.stopped,
+    firstList: options.firstList,
   });
   const problems = loopProblems(options.loop, options.times.pass);
   if (problems.length > 0) throw new RangeError(`The times of the loop are not valid. ${problems.join(" ")}`);
@@ -226,7 +229,7 @@ export const declare = (options: Options): ServiceBuilder => {
 export const ROUND_PASSES = 30;
 
 /** This type has the parts of a dispatcher for a round: the options of the service, with no loop and no profile. */
-export type RoundParts = Pick<Options, "rules" | "times" | "settings" | "source" | "provider" | "stopped" | "onReport" | "clock" | "suffix">;
+export type RoundParts = Pick<Options, "rules" | "times" | "settings" | "source" | "provider" | "stopped" | "firstList" | "onReport" | "clock" | "suffix">;
 
 /** These are the options of a round. */
 export interface RoundOptions extends RoundParts {
@@ -303,6 +306,7 @@ export const round = async (options: RoundOptions, signal: AbortSignal): Promise
     now: () => clock.now(),
     suffix: options.suffix ?? randomSuffix,
     stopped: options.stopped,
+    firstList: options.firstList,
   });
   let failures = 0;
   for (let pass = 1; ; pass += 1) {

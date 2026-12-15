@@ -101,6 +101,8 @@ The entry `src/program.ts` joins the parts into one program. A program is one do
 - With 60 s of drain and the other phases (6 s), the shutdown stays in the stop time of systemd: 90 s.
 - A pass reads the jobs of GitHub and registers each new machine. With many queued jobs, that work can take more than 4 s. Then give a longer bound and a longer drain, for example `"bound": 30` and `"drain": 35`.
 - The field `stop` is the path of the stop file. When the file is there, the stop switch is on.
+- The field `settings.firstFile` is optional, for example `/etc/runner-dispatch/first`. It is the absolute path of [the first list](../runner-dispatch/README.md#the-first-list): the runs that get a machine before the other runs.
+- Give the user of the service the right to read the first list. The program reads it at each pass, and it does not write it.
 - With an organization, the field `runnerGroup` is necessary. The field `github.url` has the default `https://api.github.com`.
 - The document has one provider: the field `proxmox` or the field `folder`. Refer to [the folder provider and the rounds](#the-folder-provider-and-the-rounds).
 - Each size of the settings has a template in `proxmox.sizes`. The field `proxmox.files` changes the two paths in the machine.
@@ -162,6 +164,8 @@ node src/bin.ts /etc/runner-dispatch/program.json --round
 - The exit code 3 is a round with no settled pass.
 - Each log line goes to stdout as one line of JSON. Each problem goes to stderr, with each problem of the document and of the tokens together.
 - The line `machine-measure` has the record of a machine at the end of its life, with its spans. The line `job-measure` has the record of a job at its end.
+- The line `pass` has the report of a pass that changed something. With a first list, the record `first` of the report has the counts of the list.
+- A new count of bad lines, or a new error of the read of the first list, also gives one line `pass`.
 - The line `partial-run-list` has one partial read of a list of runs. Its field `list.total` counts these reads from the start of the program.
 
 The command makes the ports of Node.js in `src/cli.ts`:
@@ -170,6 +174,7 @@ The command makes the ports of Node.js in `src/cli.ts`:
 - The transport of `src/transport.ts` sends each exchange to Proxmox VE.
 - `nodeFolderStore` of `src/folders.ts` is the store of the folder provider.
 - `fileExists` examines the stop file. An error that is not `ENOENT` makes the pass fail, and the stop switch does not change.
+- `readFirstList` reads the first list. It gives `null` for a file that is not there, and it gives each other error to the caller.
 - Each line of each output goes through `redactSecrets` of `@mark1russell7/text/redact` with the two tokens. Thus an error text from a library also has no token.
 
 ## The folder provider and the rounds
@@ -355,6 +360,7 @@ Tests hold the program:
 - A runner group that admits too much stops the program before the declaration.
 - A loop that the drain of the profile can cut gives a finding `violated`, and it stops the program.
 - A program on a fake world, a fake GitHub and a fake Proxmox VE makes a machine for a job. The machine gets the one-job configuration, and no log line has it.
+- The only machine goes to a run of the first list before an older run. A new bad line gives one log line, and only one.
 - The probe server answers the liveness on its port, and the shutdown closes the port.
 - The transport refuses another origin and a redirect, and it gives the reason phrase of an error.
 - 17 changes of the checks of the program and the transport make the tests fail.
@@ -368,6 +374,7 @@ Tests hold the command line:
 - A program on fakes makes a machine for a job, and a `SIGTERM` gives the exit code 0. No output has a token or a one-job configuration.
 - `restGitHubApi` sends the token, the user agent and the query, and it gives the stored answer for a 304.
 - `fileExists` gives `false` for a file that is not there, and it gives each other error to the caller.
+- `readFirstList` gives the text of the file, and it gives `null` only for a file that is not there.
 - A round with `--round` gives the exit code 0 when it is settled or at a `SIGTERM`, and 3 with no settled pass.
 - A round with the folder provider needs no token of Proxmox VE. No output has the one-job configuration.
 

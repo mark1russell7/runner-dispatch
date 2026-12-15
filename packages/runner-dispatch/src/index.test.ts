@@ -41,6 +41,7 @@ describe("the entry", () => {
       "noteReport",
       "parseCheckSettings",
       "parseDispatchSettings",
+      "parseFirstList",
       "parseMachineName",
       "parseMachineTimes",
       "parseRunLabel",

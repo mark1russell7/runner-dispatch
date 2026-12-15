@@ -382,6 +382,7 @@ The settings are a JSON document with the format `dispatch-settings/1`. `parseDi
 | `capacity` | The largest count of machines at one time, from 1 to 1000. |
 | `sizes` | The size classes of the provider. A name starts with a small letter, and it is not a run label. |
 | `standard` | The size of a job that names no size. It is one of the sizes. |
+| `firstFile` | Optional. The path of a text file with the runs that go first. Refer to [the first list](#the-first-list). |
 
 - `machineName(prefix, run, suffix)` gives the name `<prefix>-<id of the run>-<try>-<suffix>`. The suffix is 8 digits of base 16.
 - The runner of a machine has the name of the machine. `parseMachineName` reads only a name that `machineName` gives for the prefix.
@@ -428,7 +429,8 @@ A host gives the dispatcher two ports. `JobSource` is the source of the jobs, fo
 - The plan removes each registration of the dispatcher that has no job and no machine that works.
 - The plan removes a registration of a scope one time, also when each view of the scope shows it.
 - In a named scope, the plan keeps the registration of a machine whose repository has no view in the pass. The life of the machine decides at a later pass.
-- The runs get machines in turn, the oldest run first, to the capacity.
+- The runs get machines in turn, the oldest run first, to the capacity. The runs of [the first list](#the-first-list) go before them.
+- The list `wanted` has each trusted run that wants a machine, in the order of the plan. It gives the rank, the count of machines and the line of the first list.
 
 A queued job that gets no machine in a pass is in the list `waits`, with one of these reasons:
 
@@ -440,6 +442,51 @@ A queued job that gets no machine in a pass is in the list `waits`, with one of 
 | `provider` | The provider gave no list of its machines. |
 | `backoff` | A machine of the run failed before a job, and the wait before the next request did not end. |
 | `capacity` | The dispatcher has its largest count of machines. |
+
+### The first list
+
+By default, the oldest run gets the first free machine. With the setting `firstFile`, a text file names the runs that go before the other runs:
+
+```text
+# The fix of the build goes first.
+octo/app branch:fix/build
+octo/site run:123456789
+```
+
+| Line | Runs |
+| --- | --- |
+| `owner/repo branch:<name>` | Each run of the repository whose head branch has this name. |
+| `owner/repo run:<id>` | The run with this id. |
+| An empty line, or a line that starts with `#` | None. The dispatcher skips the line. |
+
+- The dispatcher reads the file at each pass. Thus a change of the file applies at the next pass, with no new start.
+- The runs of the first line get all their machines before the runs of the second line. The runs that no line names are the last.
+- The runs of one line get machines in turn, the oldest run first. The runs that no line names keep their old order.
+- A run that two lines name has the place of the first of the two lines.
+- A missing file or an empty file gives the old order.
+- The dispatcher skips a bad line and counts it. A bad line does not stop a pass. A comment after the name of a branch makes the line bad.
+- A file that the dispatcher cannot read gives the old order too. The report of the pass has the text of the error.
+- The case of a repository name has no effect. The case of a branch name has an effect.
+
+The list changes only the order. These rules do not change:
+
+- The list gives no trust. A run from a fork with the name of a branch of the list gets no machine.
+- The dispatcher destroys no machine of a different run for a run of the list. The run waits for the next free place.
+- A run of the list that waits after a failed machine does not hold its place. The next run gets the machine.
+
+The order is strict. While the runs of the list want each free machine, the other runs wait. Thus keep the list short, and remove a line when its work is done.
+
+The package does not read the file. Give `createDispatcher` the function `firstList(path, signal)`. It gives the text of the file, or `null` when the file is not there. `parseFirstList` reads a text with no effect, and it gives the good lines and the count of the bad lines.
+
+The report of a pass has the list `wanted` of the plan. With the setting `firstFile`, it also has the record `first`:
+
+| Field | Value |
+| --- | --- |
+| `runs` | The count of the runs of the list that want a machine in this pass. |
+| `made` | The count of the machines that this pass made for the runs of the list. |
+| `total` | The count of these machines from the start of the dispatcher. |
+| `bad` | The count of the bad lines of the file. |
+| `error` | The text of the error of the read, or `null`. |
 
 ### A pass
 
@@ -901,6 +948,14 @@ Tests hold the dispatcher:
 - After the requests stop to fail, each served job ends, and no machine and no registration stays.
 - After the pass that reads the stop switch on, no machine starts, and no machine stays.
 - No report and no failure text has a one-job configuration.
+
+Tests hold the first list:
+
+- A table of tests holds the order for a branch, an id, two lines, a bad line and a run of two lines.
+- A property test holds the order for random runs and random lists. The runs that the list does not name keep the order of their id.
+- The list does not change the count of the machines of a pass.
+- A list that names no run of the view gives the same plan as no list.
+- A missing file, an empty file and a file with an error give the old order, and the pass has no failure.
 
 Tests hold the GitHub source:
 

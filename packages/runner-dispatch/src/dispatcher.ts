@@ -1,3 +1,4 @@
+import { parseFirstList, type FirstList } from "./first-list.ts";
 import { advance, startLife, waitOf, type MachineTimes } from "./lifecycle.ts";
 import {
   noteStep,
@@ -11,6 +12,7 @@ import {
   type PlannedRemoval,
   type PlannedWait,
   type RepositoryObservation,
+  type WantedRun,
 } from "./plan.ts";
 import { parseTrustRules, show, TRUST_RULES_FORMAT, type TrustRules } from "./policy.ts";
 import type { JobSource, JobStatus, MachineProvider, ProviderMachine, StopSignal, ViewAnswer, ViewRequest } from "./ports.ts";
@@ -35,6 +37,11 @@ export interface DispatcherOptions<Signal extends StopSignal = StopSignal> {
   readonly suffix: () => string;
   /** This function reads the stop switch. It gives `true` when the switch is on. It gets the signal of the pass, as each port does. */
   readonly stopped: (signal: Signal) => boolean | Promise<boolean>;
+  /**
+   * This optional function reads the text of the first list at the path `firstFile` of the settings. It gives `null` when the file is not there.
+   * The dispatcher uses it at each pass, and only when the settings have the field `firstFile`.
+   */
+  readonly firstList?: ((path: string, signal: Signal) => string | null | Promise<string | null>) | undefined;
 }
 
 /** This type names a request of a pass. */
@@ -74,6 +81,20 @@ export interface MachineAsk {
   readonly at: number;
 }
 
+/** This record tells what one pass did with the first list. */
+export interface FirstReport {
+  /** This field is the count of the runs that a line names and that wanted a machine in the pass. */
+  readonly runs: number;
+  /** This field is the count of the machines that the pass made for these runs. */
+  readonly made: number;
+  /** This field is a counter: the count of the machines that the dispatcher made for such runs from its start. */
+  readonly total: number;
+  /** This field is the count of the bad lines. The pass skipped them. */
+  readonly bad: number;
+  /** This field tells why the pass could not read the list, or it is `null`. The pass then has no first list, and it does not fail. */
+  readonly error: string | null;
+}
+
 /** This record tells what one pass of the dispatcher saw and did. It has no one-job configuration. */
 export interface PassReport {
   /** This field is the time of the pass, in milliseconds. The reads of the pass start at this time, and the plan uses it. */
@@ -102,6 +123,10 @@ export interface PassReport {
   readonly made: readonly MachineRecord[];
   /** This list has the queued jobs that got no machine in the pass, with the reason. */
   readonly waits: readonly PlannedWait[];
+  /** This optional list has the rank of each run that wanted a machine. Each report of `createDispatcher` has it. */
+  readonly wanted?: readonly WantedRun[];
+  /** This optional field tells what the pass did with the first list. It is there only when the settings have the field `firstFile`. */
+  readonly first?: FirstReport;
   /** This list has each request that failed. */
   readonly failures: readonly PassFailure[];
   /** This list has each machine of the memory after the pass. */
@@ -168,9 +193,9 @@ async function viewsOf<Signal extends StopSignal>(source: JobSource<Signal>, req
  * This function makes a dispatcher. The dispatcher keeps its memory only in the process.
  * A dispatcher that starts again finds each machine in the list of the provider.
  *
- * @param options - The documents, the two ports, the clock and the stop switch
+ * @param options - The documents, the two ports, the clock, the stop switch and the reader of the first list
  * @returns The dispatcher
- * @throws RangeError when the trust rules, the times or the settings are not valid
+ * @throws RangeError when the trust rules, the times or the settings are not valid, or when `firstFile` has no reader `firstList`
  */
 export function createDispatcher<Signal extends StopSignal = StopSignal>(options: DispatcherOptions<Signal>): Dispatcher<Signal> {
   const { rules, times, settings, source, provider } = options;
@@ -183,10 +208,29 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
   if (!parsed.ok) throw new RangeError(`The trust rules of the dispatcher are not valid. ${parsed.problems.join(" ")}`);
   const problems = settingsProblems(settings);
   if (problems.length > 0) throw new RangeError(`The settings of the dispatcher are not valid. ${problems.join(" ")}`);
+  const { firstFile } = settings;
+  const readFirst = options.firstList;
+  if (firstFile !== undefined && readFirst === undefined) {
+    throw new RangeError("The settings of the dispatcher have the field firstFile, but the options have no function firstList.");
+  }
   waitOf("asked", times);
 
   let state: DispatchState = EMPTY_STATE;
   let running = false;
+  let firstTotal = 0;
+
+  /** This function reads the first list. A list that it cannot read is an empty list with its error: the order is a wish, and it must not stop a pass. */
+  const firstOf = async (signal: Signal): Promise<FirstList & { readonly error: string | null }> => {
+    if (firstFile === undefined || readFirst === undefined) return { entries: [], bad: 0, error: null };
+    try {
+      const text: unknown = await readFirst(firstFile, signal);
+      if (text === null) return { entries: [], bad: 0, error: null };
+      if (typeof text !== "string") throw new TypeError("The first list is not a text.");
+      return { ...parseFirstList(text), error: null };
+    } catch (error) {
+      return { entries: [], bad: 0, error: reasonOf(error) };
+    }
+  };
 
   const once = async (signal: Signal): Promise<PassReport> => {
     const at = options.now();
@@ -228,6 +272,8 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
       return { repository, view: null };
     });
 
+    const first = await firstOf(signal);
+
     const read = options.now();
     const viewed = views.flatMap((each) => (each.view === null ? [] : [each.repository]));
     const jobs: JobSight[] = views.flatMap((each) =>
@@ -236,7 +282,7 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
       ),
     );
 
-    const planned = plan(state, { now: at, stopped, views, machines }, { rules, times, settings });
+    const planned = plan(state, { now: at, stopped, views, machines, first: first.entries }, { rules, times, settings });
     state = planned.state;
     const steps: LifeStep[] = [...planned.steps];
     const destroys: string[] = [];
@@ -318,6 +364,10 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
     await Promise.all([...planned.removals.map(remove), ...planned.destroys.map(destroy)]);
     await Promise.all(planned.makes.map(make));
 
+    const firstRuns = planned.wanted.filter((each) => each.line !== null);
+    const firstMade = made.filter((machine) => firstRuns.some((each) => sameRun(each.run, machine))).length;
+    firstTotal += firstMade;
+
     return {
       at,
       read,
@@ -332,6 +382,8 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
       removals,
       made,
       waits: planned.waits,
+      wanted: planned.wanted,
+      ...(firstFile === undefined ? {} : { first: { runs: firstRuns.length, made: firstMade, total: firstTotal, bad: first.bad, error: first.error } }),
       failures,
       lives: state.lives,
       cut,
