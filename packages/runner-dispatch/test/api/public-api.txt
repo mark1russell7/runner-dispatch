@@ -50,6 +50,7 @@ type MachineAsk: build/index.d.ts#MachineAsk
 type MachineEvent: build/index.d.ts#MachineEvent
 type MachineLife: build/index.d.ts#MachineLife
 type MachineMeasure: build/index.d.ts#MachineMeasure
+type MachineMemory: build/ports.chunk.d.ts#MachineMemory
 type MachineProvider: build/ports.chunk.d.ts#MachineProvider
 type MachineRecord: build/ports.chunk.d.ts#MachineRecord
 type MachineRequest: build/ports.chunk.d.ts#MachineRequest
@@ -65,6 +66,7 @@ type MeasureNote: build/index.d.ts#MeasureNote
 type MeasureRecords: build/index.d.ts#MeasureRecords
 type MeasureState: build/index.d.ts#MeasureState
 type MeasureSummary: build/index.d.ts#MeasureSummary
+type MemoryRead: build/index.d.ts#MemoryRead
 type Moment: build/index.d.ts#Moment
 OUTSIDE_INPUT_EVENTS: build/ports.chunk.d.ts#OUTSIDE_INPUT_EVENTS
 type Observation: build/index.d.ts#Observation
@@ -177,6 +179,7 @@ DELIVERED_TAG: build/proxmox.chunk.d.ts#DELIVERED_TAG
 FILE_WRITE_LIMIT: build/proxmox.chunk.d.ts#FILE_WRITE_LIMIT
 MACHINE_DESCRIPTION_FORMAT: build/proxmox.chunk.d.ts#MACHINE_DESCRIPTION_FORMAT
 MACHINE_FILES: build/proxmox.chunk.d.ts#MACHINE_FILES
+MEMINFO_FILE: build/proxmox.chunk.d.ts#MEMINFO_FILE
 MachineFiles: build/proxmox.chunk.d.ts#MachineFiles
 ProxmoxAnswer: build/proxmox.chunk.d.ts#ProxmoxAnswer
 ProxmoxApi: build/proxmox.chunk.d.ts#ProxmoxApi
@@ -187,6 +190,7 @@ ProxmoxSize: build/proxmox.chunk.d.ts#ProxmoxSize
 VMID_TRIES: build/proxmox.chunk.d.ts#VMID_TRIES
 VmidRange: build/proxmox.chunk.d.ts#VmidRange
 createProxmoxProvider: build/proxmox.chunk.d.ts#createProxmoxProvider
+guestMemoryMb: build/proxmox.chunk.d.ts#guestMemoryMb
 isVmid: build/proxmox.chunk.d.ts#isVmid
 macPrefixProblem: build/proxmox.chunk.d.ts#macPrefixProblem
 machineDescription: build/proxmox.chunk.d.ts#machineDescription
@@ -501,6 +505,7 @@ interface JobSight {
   readonly jobId: number;
   readonly status: JobStatus;
   readonly runner: string | null;
+  readonly name?: string;
 }
 
 ### build/index.d.ts#JobSpans
@@ -594,6 +599,8 @@ interface MachineMeasure {
   readonly ended: Moment | null;
   readonly end: MachineEvent | null;
   readonly destroyed: Moment | null;
+  readonly job?: string;
+  readonly guestPeakMb?: number;
 }
 
 ### build/index.d.ts#MachineSpans
@@ -687,6 +694,12 @@ interface MeasureSummary {
   readonly job: JobSummary;
 }
 
+### build/index.d.ts#MemoryRead
+interface MemoryRead {
+  readonly machine: string;
+  readonly guestMb: number;
+}
+
 ### build/index.d.ts#Moment
 interface Moment {
   readonly after: number | null;
@@ -715,6 +728,7 @@ interface PassReport {
   readonly listed: boolean;
   readonly viewed: readonly string[];
   readonly jobs: readonly JobSight[];
+  readonly memory?: readonly MemoryRead[];
   readonly asked: readonly MachineAsk[];
   readonly stopped: boolean | null;
   readonly steps: readonly LifeStep[];
@@ -960,6 +974,11 @@ interface JobSource<Signal extends StopSignal = StopSignal> {
 ### build/ports.chunk.d.ts#JobStatus
 type JobStatus = "queued" | "in_progress" | "completed";
 
+### build/ports.chunk.d.ts#MachineMemory
+interface MachineMemory {
+  readonly guestMb: number;
+}
+
 ### build/ports.chunk.d.ts#MachineProvider
 interface MachineProvider<Signal extends StopSignal = StopSignal> {
   make(request: MachineRequest, signal: Signal): Promise<void>;
@@ -993,6 +1012,7 @@ declare const OUTSIDE_INPUT_EVENTS: readonly string[];
 interface ProviderMachine {
   readonly machine: MachineRecord;
   readonly status: MachineStatus;
+  readonly memory?: MachineMemory;
 }
 
 ### build/ports.chunk.d.ts#Refusal
@@ -1052,6 +1072,7 @@ interface RunnerRequest {
 interface SourceJob extends JobRecord {
   readonly status: JobStatus;
   readonly runner: string | null;
+  readonly name?: string;
 }
 
 ### build/ports.chunk.d.ts#SourceRun
@@ -1198,6 +1219,9 @@ declare const MACHINE_DESCRIPTION_FORMAT = "runner-machine/1";
 ### build/proxmox.chunk.d.ts#MACHINE_FILES
 declare const MACHINE_FILES: MachineFiles;
 
+### build/proxmox.chunk.d.ts#MEMINFO_FILE
+declare const MEMINFO_FILE = "/proc/meminfo";
+
 ### build/proxmox.chunk.d.ts#MachineFiles
 interface MachineFiles {
   readonly check: string;
@@ -1227,6 +1251,7 @@ interface ProxmoxProviderOptions<Signal extends StopSignal = StopSignal> {
   readonly vmids?: VmidRange;
   readonly files?: MachineFiles;
   readonly macPrefix?: string;
+  readonly memory?: boolean;
   readonly problem?: (text: string) => void;
 }
 
@@ -1256,6 +1281,9 @@ interface VmidRange {
 
 ### build/proxmox.chunk.d.ts#createProxmoxProvider
 declare function createProxmoxProvider<Signal extends StopSignal = StopSignal>(options: ProxmoxProviderOptions<Signal>): MachineProvider<Signal>;
+
+### build/proxmox.chunk.d.ts#guestMemoryMb
+declare function guestMemoryMb(meminfo: unknown): number | null;
 
 ### build/proxmox.chunk.d.ts#isVmid
 declare function isVmid(value: unknown): value is number;
@@ -1554,6 +1582,7 @@ interface FakeVm {
   boot: number;
   net0: string;
   readonly files: Map<string, string>;
+  used: number | null;
 }
 
 ### build/testing.d.ts#FakeWorld

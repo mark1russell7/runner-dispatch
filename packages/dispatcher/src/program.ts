@@ -340,7 +340,7 @@ export function readSecrets(env: Readonly<Record<string, string | undefined>>, n
 
 /** This record is one line of the log of a program. No line has a secret or a one-job configuration. */
 export type LogLine =
-  | { readonly event: "pass"; readonly report: Omit<PassReport, "lives" | "jobs">; readonly machines: number; readonly jobs: number }
+  | { readonly event: "pass"; readonly report: Omit<PassReport, "lives" | "jobs" | "memory">; readonly machines: number; readonly jobs: number }
   | { readonly event: "machine-measure"; readonly record: MachineMeasure; readonly spans: MachineSpans }
   | { readonly event: "job-measure"; readonly record: JobMeasure; readonly spans: JobSpans }
   | { readonly event: "pass-failed"; readonly failures: number; readonly text: string }
@@ -468,7 +468,8 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
         for (const record of note.jobs) ports.log({ event: "job-measure", record, spans: jobSpans(record) });
         if (!busy(report) && report.waits.length === waits) return;
         waits = report.waits.length;
-        const { lives, jobs, ...rest } = report;
+        // A read of the memory goes to the record of its machine, not to the line of the pass.
+        const { lives, jobs, memory: _memory, ...rest } = report;
         ports.log({ event: "pass", report: rest, machines: lives.length, jobs: jobs.length });
       },
       clock: ports.clock,

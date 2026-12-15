@@ -90,6 +90,9 @@ export const OPEN_RUN_STATUSES = ["queued", "in_progress", "requested", "waiting
 /** This list has each status of a job that does not wait for a runner yet. The view does not show such a job. */
 export const HELD_JOB_STATUSES = ["waiting", "requested", "pending"] as const;
 
+/** This constant is the longest name of a job that a record keeps, in characters. */
+const JOB_NAME_LIMIT = 256;
+
 /** This constant is the count of the items on one page of a list. GitHub gives 100 items at most. */
 export const PAGE_SIZE = 100;
 
@@ -269,6 +272,7 @@ function readJob(value: unknown, run: RunRecord): SourceJob | null {
   const status = field(value, "status");
   const labels = field(value, "labels");
   const runner = field(value, "runner_name");
+  const name = field(value, "name");
   if (!isId(jobId)) throw new Error(`A job of the run ${run.runId} has no id.`);
   if (field(value, "run_id") !== run.runId || field(value, "run_attempt") !== run.runAttempt) {
     throw new Error(`The job ${jobId} is not a job of the run ${run.runId}, try ${run.runAttempt}.`);
@@ -291,6 +295,8 @@ function readJob(value: unknown, run: RunRecord): SourceJob | null {
     labels: [...(labels as string[])],
     status: status as JobStatus,
     runner: typeof runner === "string" && runner.length > 0 ? runner : null,
+    // A name is only for the records. A job with no name, or with a name that is not a short text, is a job with no name.
+    ...(typeof name === "string" && name.length > 0 && name.length <= JOB_NAME_LIMIT ? { name } : {}),
   };
 }
 

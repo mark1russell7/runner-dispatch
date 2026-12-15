@@ -64,6 +64,16 @@ export interface JobSight {
   readonly status: JobStatus;
   /** This field is the name of the runner that has the job. It is `null` when no runner has it. */
   readonly runner: string | null;
+  /** This optional field is the name of the job in its workflow. A source that does not give the name does not give it. */
+  readonly name?: string;
+}
+
+/** This record is one read of the memory of one machine in a pass. */
+export interface MemoryRead {
+  /** This field is the name of the machine. */
+  readonly machine: string;
+  /** This field is the memory in use in the guest at the read, in MiB. */
+  readonly guestMb: number;
 }
 
 /** This record is the time of the request for one machine. */
@@ -86,6 +96,8 @@ export interface PassReport {
   readonly viewed: readonly string[];
   /** This list has each job of the views of the pass. */
   readonly jobs: readonly JobSight[];
+  /** This optional list has each read of the memory of a machine in the list of the provider. A report with no read does not have it. */
+  readonly memory?: readonly MemoryRead[];
   /** This list has the time of the request for each machine of `made`. */
   readonly asked: readonly MachineAsk[];
   /** This field is `true` when the stop switch was on. It is `null` when the pass could not read the switch. */
@@ -229,10 +241,21 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
     });
 
     const read = options.now();
+    const memory: MemoryRead[] = (machines ?? []).flatMap((each) =>
+      each.memory === undefined ? [] : [{ machine: each.machine.name, guestMb: each.memory.guestMb }],
+    );
     const viewed = views.flatMap((each) => (each.view === null ? [] : [each.repository]));
     const jobs: JobSight[] = views.flatMap((each) =>
       (each.view?.runs ?? []).flatMap((run) =>
-        run.jobs.map(({ repository, runId, runAttempt, jobId, status, runner }) => ({ repository, runId, runAttempt, jobId, status, runner })),
+        run.jobs.map(({ repository, runId, runAttempt, jobId, status, runner, name }) => ({
+          repository,
+          runId,
+          runAttempt,
+          jobId,
+          status,
+          runner,
+          ...(typeof name === "string" ? { name } : {}),
+        })),
       ),
     );
 
@@ -324,6 +347,7 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
       listed: machines !== null,
       viewed,
       jobs,
+      ...(memory.length > 0 ? { memory } : {}),
       asked,
       stopped,
       steps,
