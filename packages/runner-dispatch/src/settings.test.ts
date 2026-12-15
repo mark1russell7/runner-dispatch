@@ -59,6 +59,17 @@ describe("parseDispatchSettings", () => {
     ["a standard size that is not in the list", { ...DOC, standard: "huge" }, ['The field standard is not a size of the list sizes: "huge".']],
     ["no standard size", { format: DOC.format, prefix: "rd", capacity: 4, sizes: ["small"] }, ["The field standard is not a size of the list sizes: a value of the type undefined."]],
   ];
+  it("reads the optional path of the first list, and adds no field without it", () => {
+    const read = parseDispatchSettings({ ...DOC, firstFile: "/etc/runner-dispatch/first" });
+    expect(read.ok && read.settings.firstFile).toBe("/etc/runner-dispatch/first");
+    const without = parseDispatchSettings(DOC);
+    expect(without.ok && "firstFile" in without.settings).toBe(false);
+    for (const firstFile of ["", " ", 7, null]) {
+      const result = parseDispatchSettings({ ...DOC, firstFile });
+      expect(result.ok ? [] : result.problems).toEqual([expect.stringContaining("The field firstFile is not the path of a file: ")]);
+    }
+  });
+
   for (const [name, value, problems] of bad) {
     it(`gives the problems of a document with ${name}`, () => {
       expect(parseDispatchSettings(value)).toEqual({ ok: false, problems });

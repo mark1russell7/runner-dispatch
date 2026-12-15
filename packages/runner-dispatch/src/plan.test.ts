@@ -1,6 +1,7 @@
 import { replay, type Transition } from "@mark1russell7/algebra/replay";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { parseFirstList } from "./first-list.ts";
 import { MACHINE_LIFECYCLE, MACHINE_STATES, type MachineEvent, type MachineState, type MachineTimes } from "./lifecycle.ts";
 import {
   EMPTY_STATE,
@@ -78,7 +79,7 @@ const states = (result: Plan): Readonly<Record<string, MachineState>> =>
 
 describe("plan: the requests for machines", () => {
   it("asks for nothing when the source has no run", () => {
-    expect(plan(EMPTY_STATE, seen(), CONFIG)).toEqual({ state: { lives: [], failures: [] }, steps: [], adopted: [], destroys: [], removals: [], makes: [], waits: [] });
+    expect(plan(EMPTY_STATE, seen(), CONFIG)).toEqual({ state: { lives: [], failures: [] }, steps: [], adopted: [], destroys: [], removals: [], makes: [], waits: [], wanted: [] });
   });
 
   it("asks for one machine for each queued job that names the run label", () => {
@@ -232,6 +233,125 @@ describe("plan: the requests for machines", () => {
   });
 });
 
+describe("plan: the first list", () => {
+  /** This function gives a run with a count of queued jobs, on the branch `b<id>` or on the branch of the test. */
+  const queue = (runId: number, jobs = 1, over: Partial<RunRecord> = {}): SourceRun =>
+    run(Array.from({ length: jobs }, (_, index) => job("queued", { jobId: runId * 10 + index, runId, ...(over.repository === undefined ? {} : { repository: over.repository }) })), runId, {
+      headBranch: `b${runId}`,
+      ...over,
+    });
+  /** This function gives the plan for the runs and for the text of a first list. */
+  const planOf = (runs: readonly SourceRun[], text: string, capacity = 4, facts: Facts = {}, state: DispatchState = EMPTY_STATE): Plan =>
+    plan(state, { ...seen({ runs, ...facts }), first: parseFirstList(text).entries }, { ...CONFIG, settings: { ...SETTINGS, capacity } });
+  const made = (result: Plan): readonly number[] => result.makes.map((each) => each.run.runId);
+
+  const three = [queue(102), queue(100), queue(101)];
+  const rows: readonly (readonly [string, readonly SourceRun[], string, number, readonly number[]])[] = [
+    ["the old order for an empty list", three, "", 4, [100, 101, 102]],
+    ["the old order for a list that names no run of the view", three, `${REPO} run:999\n${OTHER} run:102\n${REPO} branch:main`, 4, [100, 101, 102]],
+    ["the only machine to the newest run that a line names by its branch", three, `${REPO} branch:b102`, 1, [102]],
+    ["the only machine to the newest run that a line names by its id", three, `${REPO} run:102`, 1, [102]],
+    ["the machines in the order of the lines, then the other runs by their id", three, `${REPO} run:102\n${REPO} branch:b101`, 4, [102, 101, 100]],
+    ["the machines in the order of the first line of each run", three, `${REPO} branch:b101\n${REPO} run:102\n${REPO} run:101`, 4, [101, 102, 100]],
+    ["each machine that a first run wants before a machine of a different run", [queue(100, 2), queue(102, 3)], `${REPO} run:102`, 4, [102, 102, 102, 100]],
+    ["each machine of the first line before the second line", [queue(100, 2), queue(101, 2), queue(102, 2)], `${REPO} run:102\n${REPO} run:101`, 5, [102, 102, 101, 101, 100]],
+    ["a machine in turn to the runs of one line, the oldest first", [queue(102, 2, { headBranch: "fix" }), queue(101, 2, { headBranch: "fix" }), queue(100)], `${REPO} branch:fix`, 4, [101, 102, 101, 102]],
+    ["the machines around a bad line", three, `${REPO} run:102\nbad line\n${REPO} run:101`, 4, [102, 101, 100]],
+  ];
+  for (const [name, runs, text, capacity, wanted] of rows) {
+    it(`gives ${name}`, () => {
+      expect(made(planOf(runs, text, capacity))).toEqual(wanted);
+    });
+  }
+
+  it("gives the rank, the count of machines and the line of each run that wants a machine", () => {
+    const large = job("queued", { jobId: 9, runId: 100, labels: ["run-100-1", "large"] });
+    const runs = [{ ...queue(100), jobs: [...queue(100).jobs, large] }, queue(101), queue(102, 3)];
+    const result = planOf(runs, `# the fix\n${REPO} run:102`, 1);
+    expect(result.wanted).toEqual([
+      { run: { ...KEY, runId: 102 }, rank: 1, jobs: 3, line: 2 },
+      { run: { ...KEY, runId: 100 }, rank: 2, jobs: 2, line: null },
+      { run: { ...KEY, runId: 101 }, rank: 3, jobs: 1, line: null },
+    ]);
+  });
+
+  it("makes no machine for a run that the policy does not trust, also when a fork uses the name of a branch of the list", () => {
+    const fork = queue(99, 1, { headBranch: "b102", headRepository: "evil/app" });
+    const result = planOf([fork, ...three], `${REPO} run:99\n${REPO} branch:b102`, 1);
+    expect(made(result)).toEqual([102]);
+    expect(result.wanted.map((each) => each.run.runId)).toEqual([102, 100, 101]);
+  });
+
+  it("gives the machine to the next run while a first run waits after a failure", () => {
+    const failures: RunFailures[] = [{ run: { ...KEY, runId: 102 }, count: 1, at: 0 }];
+    const result = planOf(three, `${REPO} run:102`, 1, { now: 1000 }, { lives: [], failures });
+    expect(made(result)).toEqual([100]);
+    expect(result.waits[0]).toMatchObject({ run: { runId: 102 }, reason: "backoff" });
+  });
+
+  it("does not destroy a machine of a different run for a first run", () => {
+    const lives = [life(A, "made"), life(B, "busy")];
+    const runs = [run([job("queued"), job("in_progress", { jobId: 2, runner: B })]), queue(102)];
+    const result = planOf(runs, `${REPO} run:102`, 2, { machines: [listed(A), listed(B)], runners: [runner(A), runner(B, { online: true, busy: true })] }, memory(...lives));
+    expect(result.destroys).toEqual([]);
+    expect(result.makes).toEqual([]);
+    expect(result.waits).toMatchObject([{ run: { runId: 102 }, reason: "capacity" }]);
+  });
+
+  const ids = fc.uniqueArray(fc.integer({ min: 1, max: 12 }), { maxLength: 8 });
+  const runsOf = ids.chain((each) => fc.tuple(...each.map((runId) => fc.record({ runId: fc.constant(runId), jobs: fc.integer({ min: 1, max: 3 }), headBranch: fc.constantFrom("main", "fix", "new") }))));
+  const line = fc.oneof(
+    fc.integer({ min: 1, max: 12 }).map((runId) => `${REPO} run:${runId}`),
+    fc.constantFrom(`${REPO} branch:fix`, `${REPO} branch:new`, `${OTHER} branch:main`, "# a note", "", "a bad line"),
+  );
+  const ascending = (values: readonly number[]): readonly number[] => [...values].sort((a, b) => a - b);
+
+  it("keeps the order of the run id for each run that the list does not name, and serves each named run before them", () => {
+    fc.assert(
+      fc.property(runsOf, fc.array(line, { maxLength: 6 }), fc.integer({ min: 1, max: 12 }), (specs, lines, capacity) => {
+        const runs = specs.map(({ runId, jobs, headBranch }) => queue(runId, jobs, { headBranch }));
+        const result = planOf(runs, lines.join("\n"), capacity);
+        // This is a second statement of the list: the index of the first line with the text of the run or of its branch.
+        const lineOf = (runId: number): number => {
+          const spec = specs.find((each) => each.runId === runId);
+          return lines.findIndex((each) => each === `${REPO} run:${runId}` || each === `${REPO} branch:${spec?.headBranch ?? ""}`);
+        };
+        const order = result.wanted.map((each) => each.run.runId);
+        const named = order.filter((runId) => lineOf(runId) >= 0);
+        const others = order.filter((runId) => lineOf(runId) < 0);
+        expect(order).toEqual([...named, ...others]);
+        expect(others).toEqual(ascending(others));
+        expect(named.map(lineOf)).toEqual(ascending(named.map(lineOf)));
+        expect(ascending(order)).toEqual(ascending(specs.map((each) => each.runId)));
+        expect(result.wanted.map((each) => each.rank)).toEqual(order.map((_, index) => index + 1));
+
+        // The list changes the order only. It does not change the count of the machines, and a run gets no more than it wants.
+        const wants = specs.reduce((sum, each) => sum + each.jobs, 0);
+        expect(result.makes).toHaveLength(Math.min(capacity, wants));
+        const got = (runId: number): number => made(result).filter((each) => each === runId).length;
+        for (const { runId, jobs } of specs) expect(got(runId)).toBeLessThanOrEqual(jobs);
+        // A run with a machine has no run of an earlier line that still wants one.
+        const short = named.filter((runId) => got(runId) < (specs.find((each) => each.runId === runId)?.jobs ?? 0));
+        for (const runId of short) {
+          const after = order.filter((each) => lineOf(each) < 0 || lineOf(each) > lineOf(runId));
+          expect(after.map(got)).toEqual(after.map(() => 0));
+        }
+      }),
+      { numRuns: 1000 },
+    );
+  });
+
+  it("gives the plan with no list when the list names no run of the view", () => {
+    fc.assert(
+      fc.property(runsOf, fc.integer({ min: 1, max: 12 }), (specs, capacity) => {
+        const runs = specs.map(({ runId, jobs, headBranch }) => queue(runId, jobs, { headBranch }));
+        const config = { ...CONFIG, settings: { ...SETTINGS, capacity } };
+        expect(planOf(runs, `${OTHER} branch:main\n${REPO} run:999`, capacity)).toEqual(plan(EMPTY_STATE, seen({ runs }), config));
+      }),
+    );
+  });
+});
+
 describe("plan: the events of a life", () => {
   it("gives a life each step that the facts show, in one pass", () => {
     const runs = [run([job("in_progress", { runner: A })])];
@@ -314,7 +434,7 @@ describe("plan: the events of a life", () => {
   it("gives no event that needs a fact that the pass does not have", () => {
     const lives = MACHINE_STATES.filter((state) => state !== "destroyed").map((state, index) => life(`rd-100-1-0000000${index}`, state));
     const result = plan(memory(...lives), { now: 1000, stopped: null, views: [{ repository: REPO, view: null }], machines: null }, CONFIG);
-    expect(result).toEqual({ state: { lives, failures: [] }, steps: [], adopted: [], destroys: [], removals: [], makes: [], waits: [] });
+    expect(result).toEqual({ state: { lives, failures: [] }, steps: [], adopted: [], destroys: [], removals: [], makes: [], waits: [], wanted: [] });
   });
 
   it("fires the timer of each state at the end of its wait, and not before", () => {

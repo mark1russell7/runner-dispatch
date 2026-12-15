@@ -37,6 +37,7 @@ export {
   type JobCheck,
   type JobEnvironment,
 } from "./check.ts";
+export { firstLineOf, parseFirstList, type FirstEntry, type FirstList } from "./first-list.ts";
 export { jobStarted, type JobStartedResult } from "./job-started.ts";
 export {
   advance,
@@ -104,11 +105,13 @@ export {
   type RepositoryObservation,
   type RunFailures,
   type WaitReason,
+  type WantedRun,
 } from "./plan.ts";
 export {
   createDispatcher,
   type Dispatcher,
   type DispatcherOptions,
+  type FirstReport,
   type JobSight,
   type MachineAsk,
   type PassFailure,
