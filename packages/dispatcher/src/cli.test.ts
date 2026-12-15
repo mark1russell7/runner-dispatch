@@ -6,7 +6,7 @@ import { countingSuffix, fakeFolders, fakeGitHubApi, fakeProxmox, fakeWorld, typ
 import { fakeClock, fakeProcess } from "@mark1russell7/service/testing";
 import type { RestExchange, RestReply } from "@procedures/gh";
 import { describe, expect, it } from "vitest";
-import { FILE_SUFFIX, fileExists, main, nodePorts, parseCommand, readSecretFiles, restGitHubApi, ROUND_UNSETTLED, USAGE, USER_AGENT, type CliIo } from "./cli.ts";
+import { FILE_SUFFIX, fileExists, main, nodePorts, parseCommand, readFirstList, readSecretFiles, restGitHubApi, ROUND_UNSETTLED, USAGE, USER_AGENT, type CliIo } from "./cli.ts";
 import { doc, GITHUB_TOKEN, groupApi, noProxmox, ORGANIZATION, PROXMOX_TOKEN, REPO, settle, wireOf } from "./fixtures.ts";
 import { ROUND_PASSES } from "./index.ts";
 import { GITHUB_API_URL, SECRET_VARIABLES, type ProgramPorts } from "./program.ts";
@@ -373,6 +373,22 @@ describe("the ports of Node.js", () => {
       await writeFile(stop, "");
       expect(await fileExists(stop)).toBe(true);
       await expect(fileExists("\0")).rejects.toThrow();
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("reads the text of the first list, and gives null only when the file is not there", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "runner-dispatch-first-"));
+    const signal = new AbortController().signal;
+    try {
+      const first = join(folder, "first");
+      expect(await readFirstList(first, signal)).toBeNull();
+      await writeFile(first, "octo/app run:1\n");
+      expect(await readFirstList(first, signal)).toBe("octo/app run:1\n");
+      expect(await readFirstList(join(first, "below"), signal)).toBeNull();
+      await expect(readFirstList(folder, signal)).rejects.toThrow("EISDIR");
+      await expect(readFirstList(first, AbortSignal.abort())).rejects.toThrow();
     } finally {
       await rm(folder, { recursive: true, force: true });
     }

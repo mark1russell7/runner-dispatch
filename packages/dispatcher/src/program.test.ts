@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { createServer } from "node:net";
+import { createDispatcher } from "@mark1russell7/runner-dispatch";
 import type { GitHubApi } from "@mark1russell7/runner-dispatch/github";
 import type { ProxmoxTransport } from "@mark1russell7/runner-dispatch/proxmox-client";
 import { countingSuffix, fakeFolders, fakeGitHubApi, fakeProxmox, fakeWorld, type FakeProxmox, type FakeWorld } from "@mark1russell7/runner-dispatch/testing";
@@ -92,6 +93,11 @@ describe("parseProgram", () => {
     ["trust rules with actors that are not a list", doc({ rules: { format: "trust-rules/1", repositories: [REPO], events: ["push"], actors: "octo" } }), "rules: The field actors is not a list."],
     ["times that are not a document", doc({ times: 10 }), "times: "],
     ["settings with another standard size", doc({ settings: { format: "dispatch-settings/1", prefix: "rd", capacity: 2, sizes: ["small"], standard: "large" } }), "settings: "],
+    [
+      "a relative path of the first list",
+      doc({ settings: { format: "dispatch-settings/1", prefix: "rd", capacity: 2, sizes: ["small"], standard: "small", firstFile: "first" } }),
+      "settings: The field firstFile is not an absolute path.",
+    ],
     ["no loop", doc({ loop: undefined }), "The field loop is not an object."],
     ["a loop that breaks the time pass", doc({ loop: { sleep: 9, bound: 2, retry: 1, retryMax: 2, close: 0.5 } }), "loop: The longest time between two passes is 11 s."],
     ["an unknown field of the loop", doc({ loop: { sleep: 5, bound: 2, retry: 1, retryMax: 2, close: 0.5, jitter: 1 } }), 'The field loop has the unknown field "jitter".'],
@@ -207,6 +213,7 @@ const portsOf = (api: GitHubApi<AbortSignal>, transport: ProxmoxTransport<AbortS
       return folders.store;
     },
     exists: () => Promise.resolve(stop),
+    firstList: () => Promise.reject(new Error("The test reads no first list.")),
     log: (line) => lines.push(line),
     signal: new AbortController().signal,
   };
@@ -434,6 +441,38 @@ describe("a program on fakes", () => {
     const exit = run.life.shutdown("The test ended.");
     for (let step = 0; step < 200 && run.life.state !== "exited"; step += 1) await run.advance(100);
     expect(await exit).toBe(0);
+  });
+
+  it("gives the only machine to the run of the first list, and logs its counts and each new fault of the list", async () => {
+    const clock = fakeClock(0);
+    const world = fakeWorld({ clock, times: { boot: 2000, connect: 1000, destroy: 500 } });
+    const pve = fakeProxmox({ pool: "runners", templates: [{ vmid: 9000, node: "pve1", agent: true }] });
+    const at = portsOf(fakeGitHubApi(world).api as GitHubApi<AbortSignal>, wireOf(pve.api));
+    for (const runId of [100, 101]) {
+      world.addRun({ repository: REPO, runId, runAttempt: 1, event: "push", headRepository: REPO, headBranch: `b${runId}`, actor: "octo", triggeringActor: "octo" }, [
+        { labels: [`run-${runId}-1`], duration: 4000 },
+      ]);
+    }
+    let text = `${REPO} branch:b101`;
+    const paths: string[] = [];
+    const firstList = (path: string): Promise<string> => (paths.push(path), Promise.resolve(text));
+    const settings = { format: "dispatch-settings/1", prefix: "rd", capacity: 1, sizes: ["small"], standard: "small", firstFile: "/etc/runner-dispatch/first" };
+    const prepared = await prepareProgram(programOf({ settings }), SECRETS, { ...at.ports, clock, firstList, suffix: countingSuffix() });
+    if (!prepared.ok) throw new Error(prepared.problems.join(" "));
+    const dispatcher = createDispatcher<AbortSignal>({ ...prepared.value.parts, now: () => clock.now(), suffix: countingSuffix() });
+    const pass = async (): Promise<readonly LogLine[]> => {
+      const before = at.lines.length;
+      prepared.value.parts.onReport(await dispatcher.pass(new AbortController().signal));
+      return at.lines.slice(before);
+    };
+    expect(await pass()).toMatchObject([{ event: "pass", report: { made: [{ runId: 101 }], first: { runs: 1, made: 1, total: 1, bad: 0, error: null } } }]);
+    expect(paths).toEqual(["/etc/runner-dispatch/first"]);
+    // Passes follow until a pass changes nothing: the log then has no line. A new bad line gives one line, and only one.
+    for (let turn = 0; turn < 5; turn += 1) await pass();
+    expect(await pass()).toEqual([]);
+    text = `${REPO} branch:b101\nbad`;
+    expect(await pass()).toMatchObject([{ event: "pass", report: { made: [], failures: [], first: { made: 0, total: 1, bad: 1 } } }]);
+    expect(await pass()).toEqual([]);
   });
 
   it("logs each partial read of a list of runs with the count of such reads, and the pass does not fail", async () => {
