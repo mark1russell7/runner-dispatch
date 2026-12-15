@@ -600,6 +600,7 @@ const runJson = (run: WorldRun): Record<string, unknown> => ({
   status: runStatus(run.jobs),
   repository: { full_name: run.run.repository },
   head_repository: run.run.headRepository === null ? null : { full_name: run.run.headRepository },
+  head_branch: run.run.headBranch ?? null,
   actor: { login: run.run.actor },
   triggering_actor: { login: run.run.triggeringActor },
 });

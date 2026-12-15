@@ -200,6 +200,17 @@ describe("createGitHubSource: the view", () => {
     ]);
   });
 
+  it("gives the head branch of a run, and no field when GitHub gives none", async () => {
+    const at = repository([runJson(100, { head_branch: "fix/site" }), runJson(101, { head_branch: null }), runJson(102, { head_branch: "" }), runJson(103)]);
+    const view = await createGitHubSource({ api: at.api }).view(REPO, [], signal);
+    expect(view.runs.map(({ run }) => [run.runId, "headBranch" in run ? run.headBranch : "no field"])).toEqual([
+      [100, "fix/site"],
+      [101, "no field"],
+      [102, "no field"],
+      [103, "no field"],
+    ]);
+  });
+
   it("keeps a run of two lists one time, with its newest try", async () => {
     const at = repository([runJson(100), runJson(100, { status: "in_progress", run_attempt: 2 }), runJson(100, { status: "waiting" })]);
     const view = await createGitHubSource({ api: at.api }).view(REPO, [], signal);
