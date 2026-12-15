@@ -87,7 +87,7 @@ The entry `src/program.ts` joins the parts into one program. A program is one do
   "settings": { "format": "dispatch-settings/1", "prefix": "rd", "capacity": 2, "sizes": ["small"], "standard": "small" },
   "loop": { "sleep": 15, "bound": 3, "retry": 2, "retryMax": 10, "close": 0.5 },
   "profile": "daemon",
-  "stop": "/etc/runner-dispatch/stop",
+  "stop": "/var/lib/runner-dispatch/stop",
   "github": { "organization": "octo", "runnerGroup": 3 },
   "proxmox": { "url": "https://pve.example:8006", "pool": "runners", "sizes": { "small": { "node": "pve1", "template": 9000 } } },
   "probes": { "port": 9464 }
@@ -101,8 +101,10 @@ The entry `src/program.ts` joins the parts into one program. A program is one do
 - With 60 s of drain and the other phases (6 s), the shutdown stays in the stop time of systemd: 90 s.
 - A pass reads the jobs of GitHub and registers each new machine. With many queued jobs, that work can take more than 4 s. Then give a longer bound and a longer drain, for example `"bound": 30` and `"drain": 35`.
 - The field `stop` is the path of the stop file. When the file is there, the stop switch is on.
-- The field `settings.firstFile` is optional, for example `/etc/runner-dispatch/first`. It is the absolute path of [the first list](../runner-dispatch/README.md#the-first-list): the runs that get a machine before the other runs.
+- The field `settings.firstFile` is optional, for example `/var/lib/runner-dispatch/first`. It is the absolute path of [the first list](../runner-dispatch/README.md#the-first-list): the runs that get a machine before the other runs.
 - Give the user of the service the right to read the first list. The program reads it at each pass, and it does not write it.
+- With `DynamicUser=yes`, the service cannot read a folder that only root can read, for example `/etc/runner-dispatch` with mode 700. A read of the stop file there fails each pass. Put the stop file and the list in the folder of `StateDirectory=`, and give the list mode 644.
+- Write a new list to a temporary file in the same folder, then move it onto the old file. Thus a pass does not read half a list at any time.
 - With an organization, the field `runnerGroup` is necessary. The field `github.url` has the default `https://api.github.com`.
 - The document has one provider: the field `proxmox` or the field `folder`. Refer to [the folder provider and the rounds](#the-folder-provider-and-the-rounds).
 - Each size of the settings has a template in `proxmox.sizes`. The field `proxmox.files` changes the two paths in the machine.
@@ -125,6 +127,7 @@ Thus a token stays out of the environment of the service. With systemd, give the
 ```ini
 [Service]
 DynamicUser=yes
+StateDirectory=runner-dispatch
 LoadCredential=github.token:/etc/runner-dispatch/github.token
 LoadCredential=proxmox.token:/etc/runner-dispatch/proxmox.token
 Environment=RUNNER_DISPATCH_GITHUB_TOKEN_FILE=%d/github.token
