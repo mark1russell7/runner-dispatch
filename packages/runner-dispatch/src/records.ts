@@ -13,6 +13,11 @@ export interface RunRecord {
   readonly event: string;
   /** This field is the repository of the head commit, as `owner/name`. It is `null` when GitHub gives none. */
   readonly headRepository: string | null;
+  /**
+   * This optional field is the head branch of the run. For a push of a tag, GitHub gives the name of the tag.
+   * Only the order of the runs uses it. The policy does not read it, because a fork can use each name.
+   */
+  readonly headBranch?: string;
   /** This field is the account that started the first try of the run. */
   readonly actor: string;
   /** This field is the account that started this try of the run. */
