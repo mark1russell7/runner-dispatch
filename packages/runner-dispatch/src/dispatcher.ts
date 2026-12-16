@@ -379,7 +379,8 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
     const firstMade = made.filter((machine) => firstRuns.some((each) => sameRun(each.run, machine))).length;
     firstTotal += firstMade;
 
-    const early = planned.waits.filter((each) => each.reason === "after").reduce((sum, each) => sum + each.jobs, 0);
+    let early = 0;
+    for (const wait of planned.waits) if (wait.reason === "after") early += wait.jobs;
     const alone = settings.peers === undefined && settings.after === undefined;
 
     return {

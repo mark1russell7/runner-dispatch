@@ -383,6 +383,8 @@ The settings are a JSON document with the format `dispatch-settings/1`. `parseDi
 | `sizes` | The size classes of the provider. A name starts with a small letter, and it is not a run label. |
 | `standard` | The size of a job that names no size. It is one of the sizes. |
 | `firstFile` | Optional. The path of a text file with the runs that go first. Refer to [the first list](#the-first-list). |
+| `peers` | Optional. The prefixes of the other dispatchers of the same repositories. Refer to [the other dispatchers](#the-other-dispatchers). |
+| `after` | Optional. A whole number of seconds from 0. A job gets a machine only after it waited for this time. |
 
 - `machineName(prefix, run, suffix)` gives the name `<prefix>-<id of the run>-<try>-<suffix>`. The suffix is 8 digits of base 16.
 - The runner of a machine has the name of the machine. `parseMachineName` reads only a name that `machineName` gives for the prefix.
@@ -442,6 +444,36 @@ A queued job that gets no machine in a pass is in the list `waits`, with one of 
 | `provider` | The provider gave no list of its machines. |
 | `backoff` | A machine of the run failed before a job, and the wait before the next request did not end. |
 | `capacity` | The dispatcher has its largest count of machines. |
+| `after` | The job did not wait for the time `after` of the settings. |
+
+### The other dispatchers
+
+Two or more dispatchers can serve the same repositories and the same sizes, for example one on each host. The fields `peers` and `after` prevent a second machine for one job:
+
+- `peers` is a list of the prefixes of the other dispatchers. A prefix in the list is valid, and it is not the prefix of the settings.
+- The plan reads each runner registration of the view with such a prefix. A registration with no job counts as one machine of its run that waits for a job.
+- The labels of the registration give its size. A registration with no labels counts for the first size that wants a machine.
+- A registration of a size that is not in the settings does not count. A busy registration does not count.
+- The plan removes no registration of a peer. It also ends no machine of its own because of a registration of a peer.
+- With `after`, the memory keeps the time of the first pass that saw each queued job. A job that is not in the queue leaves the memory.
+- A job gets a machine when the memory has it for `after` seconds. A dispatcher that starts again has an empty memory, thus each time starts again.
+
+Thus a dispatcher with no `after` takes each job at once while it has capacity. A peer with `after` takes the jobs that wait, and it takes each job when the first dispatcher is down.
+
+With `peers` or `after`, the report of a pass has the record `peers`:
+
+| Field | Value |
+| --- | --- |
+| `covered` | The count of the queued jobs that a registration of a peer covers. |
+| `after` | The count of the jobs that wait for the time `after`. |
+
+These are the limits:
+
+- Two dispatchers with no `after` can make a machine for one job in the same second. The second machine ends with no job.
+- Make `after` longer than the longest time between two passes of the first dispatcher. Else the two dispatchers can make a machine for the same job.
+- A registration stays on GitHub when its machine stops before the connection of the runner. It covers a job until its dispatcher or GitHub removes it.
+- A view can miss a run for one pass. The time of its jobs then starts again.
+- Give each dispatcher the same names of the sizes and the same size `standard`.
 
 ### The first list
 
@@ -538,6 +570,7 @@ for (const record of note.jobs) log(record, jobSpans(record));
 - `machineSpans` gives the bounds of the spans of a machine: the start, the boot, the idle time, the job, the teardown and the life.
 - `jobSpans` gives the bounds of the queue time and the run time of a job.
 - The report of a pass gives the facts: `read`, `listed`, `viewed`, `jobs` and `asked`.
+- A record `peer-measure/1` has the counts of [the other dispatchers](#the-other-dispatchers). `noteReport` gives it in the field `peers` when a pass changed a count.
 
 A property test on the fake world holds the bounds. It has random times, slow reads, failed reads and new starts of the dispatcher. Each true time is in its bounds.
 
@@ -956,6 +989,14 @@ Tests hold the first list:
 - The list does not change the count of the machines of a pass.
 - A list that names no run of the view gives the same plan as no list.
 - A missing file, an empty file and a file with an error give the old order, and the pass has no failure.
+
+Tests hold the other dispatchers:
+
+- A table of tests holds the registrations that cover a job: the prefix, the run, the try, the size and the busy field.
+- A property test holds the count for random views. The machines of a run are at most its queued jobs, less its own machines that wait, less the free registrations of the peers.
+- A job gets no machine before the time `after`, and one machine at the time.
+- On the fake world, two dispatchers make one machine for each job, and no dispatcher removes a registration of the other.
+- When the first dispatcher is down, the second dispatcher takes each job after the time `after`.
 
 Tests hold the GitHub source:
 

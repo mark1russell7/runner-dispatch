@@ -339,6 +339,26 @@ describe("prepareProgram", () => {
     expect(prepared.ok ? [] : prepared.problems).toEqual([]);
   });
 
+  it("prepares the two programs of the README for one repository, with different prefixes and ranges of VMIDs", async () => {
+    const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+    const section = /## Two dispatchers for one repository[\s\S]*?\n## /.exec(readme)?.[0] ?? "";
+    const programs = [...section.matchAll(/```json\r?\n([\s\S]*?)```/g)].map((block) => {
+      const read = parseProgram(JSON.parse(block[1] ?? "null"));
+      if (!read.ok) throw new Error(read.problems.join(" "));
+      return read.value;
+    });
+    for (const program of programs) {
+      const prepared = await prepareProgram(program, SECRETS, portsOf(groupApi().api, noProxmox).ports);
+      expect(prepared.ok ? [] : prepared.problems).toEqual([]);
+    }
+    const [first, second] = programs;
+    expect(programs).toHaveLength(2);
+    expect([first?.settings.peers, second?.settings.peers]).toEqual([[second?.settings.prefix], [first?.settings.prefix]]);
+    expect(first?.settings.after).toBeUndefined();
+    expect(second?.settings.after).toBeGreaterThan(first?.times.pass ?? Number.POSITIVE_INFINITY);
+    expect(first?.proxmox?.vmids?.high).toBeLessThan(second?.proxmox?.vmids?.low ?? 0);
+  });
+
   it("prepares a program with the folder provider and no token of Proxmox VE, and gives the parts of a round", async () => {
     const at = portsOf(groupApi().api, noProxmox);
     const prepared = await prepareProgram(programOf(FOLDER), { github: GITHUB_TOKEN, proxmox: null }, at.ports);

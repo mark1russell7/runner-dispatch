@@ -391,8 +391,8 @@ export interface Prepared {
 }
 
 /**
- * This function tells if a pass did something. A log keeps only these passes, each change of the count of waits,
- * each change of a count of the other dispatchers and each new fault of the first list.
+ * This function tells if a pass did something. A log keeps only these passes and the passes that change a count or a fault.
+ * The counts are those of the waits and of the other dispatchers. The fault is that of the first list.
  */
 const busy = (report: PassReport): boolean =>
   report.stopped !== false ||
