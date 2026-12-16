@@ -1251,3 +1251,105 @@ describe("a dispatcher on a fake world: each scenario", () => {
     );
   }, 240_000);
 });
+
+describe("createDispatcher: two dispatchers for one repository", () => {
+  interface Pair {
+    readonly world: FakeWorld;
+    readonly first: PassReport[];
+    readonly second: PassReport[];
+    /** This method does one pass of each dispatcher that operates, then it moves the clock. */
+    turn(): Promise<void>;
+    /** This field tells if the first dispatcher operates. */
+    up: boolean;
+  }
+
+  /** This function gives two dispatchers on one fake world. Each sees only the machines of its own prefix, as with its own range of VMIDs. */
+  const pair = (first: Partial<DispatchSettings>, second: Partial<DispatchSettings>): Pair => {
+    const clock = fakeClock(0);
+    const signal = new AbortController().signal;
+    const world = fakeWorld({ clock, times: WORLD });
+    const make = (prefix: string, over: Partial<DispatchSettings>): Dispatcher => {
+      const provider: MachineProvider = {
+        make: (request, stop) => world.provider.make(request, stop),
+        machines: async (stop) => (await world.provider.machines(stop)).filter((each) => parseMachineName(prefix, each.machine.name) !== null),
+        destroy: (name, stop) => world.provider.destroy(name, stop),
+      };
+      return createDispatcher({
+        rules: RULES,
+        times: TIMES,
+        settings: { ...SETTINGS, prefix, ...over },
+        source: world.source,
+        provider,
+        now: () => clock.now(),
+        suffix: countingSuffix(),
+        stopped: () => false,
+      });
+    };
+    const one = make("rda", first);
+    const two = make("rdb", second);
+    const made: Pair = {
+      world,
+      first: [],
+      second: [],
+      up: true,
+      async turn(): Promise<void> {
+        if (made.up) made.first.push(await one.pass(signal));
+        made.second.push(await two.pass(signal));
+        await clock.advance(5000);
+      },
+    };
+    return made;
+  };
+  const FIRST: Partial<DispatchSettings> = { peers: ["rdb"] };
+  const SECOND: Partial<DispatchSettings> = { peers: ["rda"], after: 30 };
+  const madeBy = (reports: readonly PassReport[]): number => reports.reduce((sum, report) => sum + report.made.length, 0);
+
+  it("makes one machine for each job, and the second dispatcher takes the jobs above the capacity of the first", async () => {
+    const at = pair({ ...FIRST, capacity: 1 }, SECOND);
+    at.world.addRun(runRecord(), [own(60_000), own(60_000)]);
+    for (let turn = 0; turn < 30; turn += 1) await at.turn();
+    expect(at.world.jobs().map((job) => [job.status, job.result])).toEqual([
+      ["completed", "success"],
+      ["completed", "success"],
+    ]);
+    expect([madeBy(at.first), madeBy(at.second)]).toEqual([1, 1]);
+    // The second dispatcher waits for the time after, and it counts the registration of the first dispatcher in the pass of that time.
+    expect(at.second[0]?.peers).toEqual({ covered: 1, after: 1 });
+    expect(at.second.find((report) => report.made.length > 0)?.at).toBe(30_000);
+    // No dispatcher removes a registration of the other, and no machine ends before its job.
+    for (const [prefix, reports] of [["rda", at.first], ["rdb", at.second]] as const) {
+      expect(reports.flatMap((report) => report.removals).every((each) => parseMachineName(prefix, each.name) !== null)).toBe(true);
+      expect(reports.flatMap((report) => report.steps).filter((step) => step.on === "job.none")).toEqual([]);
+    }
+  });
+
+  it("takes each job after the time when the first dispatcher is down", async () => {
+    const at = pair(FIRST, SECOND);
+    at.up = false;
+    at.world.addRun(runRecord(), [own(), own()]);
+    for (let turn = 0; turn < 14; turn += 1) await at.turn();
+    expect(at.second.slice(0, 6).map((report) => [report.made.length, report.peers])).toEqual(Array.from({ length: 6 }, () => [0, { covered: 0, after: 2 }]));
+    expect(at.second[6]?.made).toHaveLength(2);
+    expect(at.world.jobs().every((job) => job.result === "success")).toBe(true);
+  });
+
+  it("keeps the time of each job in the pass that makes a machine for a different job", async () => {
+    const at = pair(FIRST, SECOND);
+    at.up = false;
+    at.world.addRun(runRecord(100), [own(60_000, 100)]);
+    for (let turn = 0; turn < 4; turn += 1) await at.turn();
+    at.world.addRun(runRecord(101), [own(60_000, 101)]);
+    for (let turn = 0; turn < 8; turn += 1) await at.turn();
+    expect(at.second.flatMap((report) => report.made.map((machine) => [machine.runId, report.at]))).toEqual([
+      [100, 30_000],
+      [101, 50_000],
+    ]);
+  });
+
+  it("has no field peers in the report without the two settings", async () => {
+    const at = pair({}, { after: 0 });
+    await at.turn();
+    expect(at.first[0] === undefined || "peers" in at.first[0]).toBe(false);
+    expect(at.second[0]?.peers).toEqual({ covered: 0, after: 0 });
+  });
+});

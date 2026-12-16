@@ -296,8 +296,14 @@ function readJob(value: unknown, run: RunRecord): SourceJob | null {
   };
 }
 
+/** This function gives the names of the labels of a runner. It skips an entry with no name, because only the count of the peers uses the labels. */
+function labelsOf(value: unknown): readonly string[] {
+  if (!Array.isArray(value)) return [];
+  return value.map((entry: unknown) => field(entry, "name")).filter((name): name is string => typeof name === "string");
+}
+
 /**
- * This function reads one runner registration of an answer of GitHub.
+ * This function reads one runner registration of an answer of GitHub. A runner with no readable label has no field `labels`.
  *
  * @param value - The runner, as GitHub gives it
  * @returns The runner registration
@@ -310,7 +316,8 @@ function readRunner(value: unknown): SourceRunner {
   if (!isId(runnerId) || typeof name !== "string" || name.length === 0 || typeof busy !== "boolean") {
     throw new Error("A runner of the answer has no id, no name or no busy field.");
   }
-  return { runnerId, name, online: field(value, "status") === "online", busy };
+  const labels = labelsOf(field(value, "labels"));
+  return { runnerId, name, online: field(value, "status") === "online", busy, ...(labels.length === 0 ? {} : { labels }) };
 }
 
 /**

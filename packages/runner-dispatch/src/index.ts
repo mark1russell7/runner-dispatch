@@ -102,6 +102,7 @@ export {
   type PlannedMake,
   type PlannedRemoval,
   type PlannedWait,
+  type QueuedJob,
   type RepositoryObservation,
   type RunFailures,
   type WaitReason,
@@ -117,11 +118,13 @@ export {
   type PassFailure,
   type PassReport,
   type PassRequest,
+  type PeerReport,
 } from "./dispatcher.ts";
 export {
   EMPTY_MEASURES,
   JOB_MEASURE_FORMAT,
   MACHINE_MEASURE_FORMAT,
+  PEER_MEASURE_FORMAT,
   isJobMeasure,
   isMachineMeasure,
   isMoment,
@@ -136,6 +139,7 @@ export {
   type MeasureNote,
   type MeasureState,
   type Moment,
+  type PeerMeasure,
   type Span,
   type ViewRead,
 } from "./measures.ts";

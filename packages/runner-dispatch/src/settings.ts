@@ -16,6 +16,17 @@ export interface DispatchSettings {
    * The runs that the file names get their machines before the other runs. Refer to `parseFirstList`.
    */
   readonly firstFile?: string;
+  /**
+   * This optional list has the prefix of each other dispatcher that serves the same repositories and sizes.
+   * A runner registration of such a prefix with no job counts as one machine of its run that waits for a job.
+   * The dispatcher removes no registration of these prefixes.
+   */
+  readonly peers?: readonly string[];
+  /**
+   * This optional field is a time in seconds. The dispatcher makes a machine for a job only when it saw the job in the queue for this time.
+   * Without it, the dispatcher makes the machine in the first pass that shows the job.
+   */
+  readonly after?: number;
 }
 
 /** This text is the format of a document of the settings of a dispatcher. */
@@ -32,7 +43,7 @@ export type DispatchSettingsResult =
 const PREFIX = /^[a-z][a-z0-9]{0,15}$/;
 const SIZE = /^[a-z][a-z0-9-]{0,31}$/;
 const SUFFIX = /^[0-9a-f]{8}$/;
-const KEYS: readonly string[] = Object.freeze(["format", "prefix", "capacity", "sizes", "standard", "firstFile"]);
+const KEYS: readonly string[] = Object.freeze(["format", "prefix", "capacity", "sizes", "standard", "firstFile", "peers", "after"]);
 
 const isSize = (value: unknown): value is string => typeof value === "string" && SIZE.test(value) && parseRunLabel(value) === null;
 
@@ -45,7 +56,7 @@ const isSize = (value: unknown): value is string => typeof value === "string" &&
 export function settingsProblems(value: unknown): string[] {
   if (!isObject(value)) return ["The settings are not an object."];
   const problems: string[] = [];
-  const { prefix, capacity, sizes, standard, firstFile } = value;
+  const { prefix, capacity, sizes, standard, firstFile, peers, after } = value;
   if (typeof prefix !== "string" || !PREFIX.test(prefix)) {
     problems.push(`The field prefix is not a small letter, then 15 small letters or digits at most: ${show(prefix)}.`);
   }
@@ -72,12 +83,31 @@ export function settingsProblems(value: unknown): string[] {
   if (firstFile !== undefined && (typeof firstFile !== "string" || firstFile.trim() === "")) {
     problems.push(`The field firstFile is not the path of a file: ${show(firstFile)}.`);
   }
+  if (peers !== undefined && !Array.isArray(peers)) {
+    problems.push(`The field peers is not a list: ${show(peers)}.`);
+  } else if (peers !== undefined) {
+    const others = new Set<string>();
+    peers.forEach((entry: unknown, index) => {
+      if (typeof entry !== "string" || !PREFIX.test(entry)) {
+        problems.push(`The entry ${index} of peers is not a small letter, then 15 small letters or digits at most: ${show(entry)}.`);
+      } else if (entry === prefix) {
+        problems.push(`The entry ${index} of peers is the prefix of this dispatcher: ${show(entry)}.`);
+      } else if (others.has(entry)) {
+        problems.push(`The entry ${index} of peers is in the list two times: ${show(entry)}.`);
+      } else {
+        others.add(entry);
+      }
+    });
+  }
+  if (after !== undefined && after !== 0 && !isId(after)) {
+    problems.push(`The field after is not a whole number of seconds from 0: ${show(after)}.`);
+  }
   return problems;
 }
 
 /**
  * This function reads a document of the settings of a dispatcher, for example from a JSON file.
- * The document has no default: the operator gives each field. Only the field `firstFile` is optional.
+ * The document has no default: the operator gives each field. Only the fields `firstFile`, `peers` and `after` are optional.
  *
  * @param value - The value of the document
  * @returns The settings, or the list of the problems
@@ -101,6 +131,8 @@ export function parseDispatchSettings(value: unknown): DispatchSettingsResult {
       sizes: Object.freeze([...(value["sizes"] as string[])]),
       standard: value["standard"] as string,
       ...(value["firstFile"] === undefined ? {} : { firstFile: value["firstFile"] as string }),
+      ...(value["peers"] === undefined ? {} : { peers: Object.freeze([...(value["peers"] as string[])]) }),
+      ...(value["after"] === undefined ? {} : { after: value["after"] as number }),
     }),
   };
 }
