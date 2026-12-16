@@ -15,6 +15,7 @@ import {
   type MachineTimes,
   type MeasureState,
   type PassReport,
+  type PeerMeasure,
   type TrustRules,
 } from "@mark1russell7/runner-dispatch";
 import { createFolderProvider, type FolderStore } from "@mark1russell7/runner-dispatch/folder";
@@ -344,6 +345,7 @@ export type LogLine =
   | { readonly event: "pass"; readonly report: Omit<PassReport, "lives" | "jobs">; readonly machines: number; readonly jobs: number }
   | { readonly event: "machine-measure"; readonly record: MachineMeasure; readonly spans: MachineSpans }
   | { readonly event: "job-measure"; readonly record: JobMeasure; readonly spans: JobSpans }
+  | { readonly event: "peer-measure"; readonly record: PeerMeasure }
   | { readonly event: "pass-failed"; readonly failures: number; readonly text: string }
   | { readonly event: "problem"; readonly text: string }
   | { readonly event: "partial-run-list"; readonly list: PartialRunList }
@@ -389,8 +391,8 @@ export interface Prepared {
 }
 
 /**
- * This function tells if a pass did something. A log keeps only these passes, each change of the count of waits
- * and each new fault of the first list.
+ * This function tells if a pass did something. A log keeps only these passes, each change of the count of waits,
+ * each change of a count of the other dispatchers and each new fault of the first list.
  */
 const busy = (report: PassReport): boolean =>
   report.stopped !== false ||
@@ -477,8 +479,9 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
         measures = note.state;
         for (const record of note.machines) ports.log({ event: "machine-measure", record, spans: machineSpans(record) });
         for (const record of note.jobs) ports.log({ event: "job-measure", record, spans: jobSpans(record) });
+        if (note.peers !== undefined) ports.log({ event: "peer-measure", record: note.peers });
         const nextFault = firstFault(report);
-        if (!busy(report) && report.waits.length === waits && nextFault === fault) return;
+        if (!busy(report) && report.waits.length === waits && nextFault === fault && note.peers === undefined) return;
         waits = report.waits.length;
         fault = nextFault;
         const { lives, jobs, ...rest } = report;

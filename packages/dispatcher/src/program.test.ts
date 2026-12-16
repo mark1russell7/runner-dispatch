@@ -74,6 +74,13 @@ describe("parseProgram", () => {
     expect(read.value.profile).toBe("daemon");
   });
 
+  it("reads the settings of two dispatchers for one repository: the peers and the time after", () => {
+    const settings = { format: "dispatch-settings/1", prefix: "rdb", capacity: 2, sizes: ["small"], standard: "small", peers: ["rda"], after: 30 };
+    const read = parseProgram(doc({ settings }));
+    expect(read.ok ? [] : read.problems).toEqual([]);
+    expect(read.ok && read.value.settings).toEqual({ prefix: "rdb", capacity: 2, sizes: ["small"], standard: "small", peers: ["rda"], after: 30 });
+  });
+
   it("reads a document with the folder provider and a Windows path of the root", () => {
     const read = parseProgram(doc(FOLDER));
     expect(read.ok).toBe(true);
@@ -97,6 +104,16 @@ describe("parseProgram", () => {
       "a relative path of the first list",
       doc({ settings: { format: "dispatch-settings/1", prefix: "rd", capacity: 2, sizes: ["small"], standard: "small", firstFile: "first" } }),
       "settings: The field firstFile is not an absolute path.",
+    ],
+    [
+      "a peer with the prefix of the dispatcher",
+      doc({ settings: { format: "dispatch-settings/1", prefix: "rd", capacity: 2, sizes: ["small"], standard: "small", peers: ["rd"] } }),
+      'settings: The entry 0 of peers is the prefix of this dispatcher: "rd".',
+    ],
+    [
+      "a negative time after",
+      doc({ settings: { format: "dispatch-settings/1", prefix: "rd", capacity: 2, sizes: ["small"], standard: "small", after: -1 } }),
+      "settings: The field after is not a whole number of seconds from 0",
     ],
     ["no loop", doc({ loop: undefined }), "The field loop is not an object."],
     ["a loop that breaks the time pass", doc({ loop: { sleep: 9, bound: 2, retry: 1, retryMax: 2, close: 0.5 } }), "loop: The longest time between two passes is 11 s."],
@@ -472,6 +489,38 @@ describe("a program on fakes", () => {
     expect(await pass()).toEqual([]);
     text = `${REPO} branch:b101\nbad`;
     expect(await pass()).toMatchObject([{ event: "pass", report: { made: [], failures: [], first: { made: 0, total: 1, bad: 1 } } }]);
+    expect(await pass()).toEqual([]);
+  });
+
+  it("logs the count of the jobs that a peer covers and that wait for the time after, at each change only", async () => {
+    const clock = fakeClock(0);
+    const world = fakeWorld({ clock, times: { boot: 2000, connect: 1000, destroy: 500 } });
+    const pve = fakeProxmox({ pool: "runners", templates: [{ vmid: 9000, node: "pve1", agent: true }] });
+    const at = portsOf(fakeGitHubApi(world).api as GitHubApi<AbortSignal>, wireOf(pve.api));
+    world.addRun({ repository: REPO, runId: 100, runAttempt: 1, event: "push", headRepository: REPO, actor: "octo", triggeringActor: "octo" }, [
+      { labels: ["run-100-1"], duration: 4000 },
+    ]);
+    const settings = { format: "dispatch-settings/1", prefix: "rdb", capacity: 1, sizes: ["small"], standard: "small", peers: ["rda"], after: 30 };
+    const prepared = await prepareProgram(programOf({ settings }), SECRETS, { ...at.ports, clock, suffix: countingSuffix() });
+    if (!prepared.ok) throw new Error(prepared.problems.join(" "));
+    const dispatcher = createDispatcher<AbortSignal>({ ...prepared.value.parts, now: () => clock.now(), suffix: countingSuffix() });
+    const signal = new AbortController().signal;
+    const pass = async (): Promise<readonly LogLine[]> => {
+      const before = at.lines.length;
+      prepared.value.parts.onReport(await dispatcher.pass(signal));
+      return at.lines.slice(before);
+    };
+    expect(await pass()).toMatchObject([
+      { event: "peer-measure", record: { format: "peer-measure/1", at: 0, covered: 0, after: 1 } },
+      { event: "pass", report: { made: [], waits: [{ jobs: 1, reason: "after" }], peers: { covered: 0, after: 1 } } },
+    ]);
+    expect(await pass()).toEqual([]);
+    // The registration of the other dispatcher comes from the GitHub API with its labels.
+    await world.source.register({ repository: REPO, name: "rda-100-1-00000000", labels: ["run-100-1", "small"] }, signal);
+    expect(await pass()).toMatchObject([
+      { event: "peer-measure", record: { covered: 1, after: 0 } },
+      { event: "pass", report: { made: [], waits: [], removals: [], peers: { covered: 1, after: 0 } } },
+    ]);
     expect(await pass()).toEqual([]);
   });
 
