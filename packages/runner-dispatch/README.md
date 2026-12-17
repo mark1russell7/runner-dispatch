@@ -448,14 +448,17 @@ A queued job that gets no machine in a pass is in the list `waits`, with one of 
 
 ### The other dispatchers
 
-Two or more dispatchers can serve the same repositories and the same sizes, for example one on each host. The fields `peers` and `after` prevent a second machine for one job:
+Two or more dispatchers can serve the same repositories and the same sizes, for example one on each host. The fields `peers` and `after` decrease the count of second machines for one job. They do not prevent each one:
 
 - `peers` is a list of the prefixes of the other dispatchers. A prefix in the list is valid, and it is not the prefix of the settings.
 - The plan reads each runner registration of the view with such a prefix. A registration with no job counts as one machine of its run that waits for a job.
 - The labels of the registration give its size. A registration with no labels counts for the first size that wants a machine.
 - A registration of a size that is not in the settings does not count. A busy registration does not count.
+- A registration with no connection counts only for a limited time: the times `make` plus `register` after the first pass that saw it. Thus a peer that registers a runner and then dies does not hold the job.
 - The plan removes no registration of a peer. It also ends no machine of its own because of a registration of a peer.
+- The plan adopts no machine of the provider with a prefix of a peer. Such a machine is not in the count of the capacity.
 - With `after`, the memory keeps the time of the first pass that saw each queued job. A job that is not in the queue leaves the memory.
+- The dispatcher names the run of each such job in its request to the source. Thus a partial list of runs does not start the time again.
 - A job gets a machine when the memory has it for `after` seconds. A dispatcher that starts again has an empty memory, thus each time starts again.
 
 Thus a dispatcher with no `after` takes each job at once while it has capacity. A peer with `after` takes the jobs that wait, and it takes each job when the first dispatcher is down.
@@ -469,10 +472,12 @@ With `peers` or `after`, the report of a pass has the record `peers`:
 
 These are the limits:
 
-- Two dispatchers with no `after` can make a machine for one job in the same second. The second machine ends with no job.
+- Two dispatchers can make a machine for one job. Each pass reads the registrations before the other pass makes one.
+- This occurs when neither dispatcher has `after`. It also occurs at capacity: the first dispatcher gets room again at the time when `after` ends for the job.
+- One of the two runners takes the job. The extra machine ends by the event `job.none` before its runner connects, or by the timer `idle` after that.
 - Make `after` longer than the longest time between two passes of the first dispatcher. Else the two dispatchers can make a machine for the same job.
-- A registration stays on GitHub when its machine stops before the connection of the runner. It covers a job until its dispatcher or GitHub removes it.
-- A view can miss a run for one pass. The time of its jobs then starts again.
+- A peer that dies after it registers a runner delays the job for the times `make` plus `register`. These are the times of this dispatcher, so give each dispatcher the same times.
+- A runner of a peer that connects after these times is too late: its job can have a second machine.
 - Give each dispatcher the same names of the sizes and the same size `standard`.
 
 ### The first list

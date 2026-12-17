@@ -150,7 +150,7 @@ The transport of `src/transport.ts` sends each exchange with `httpRequest` of `@
 
 ## Two dispatchers for one repository
 
-Two dispatchers can serve the same repositories and the same sizes, each on its own node of Proxmox VE. Each job gets one machine, and each dispatcher leaves the runners of the other dispatcher.
+Two dispatchers can serve the same repositories and the same sizes, each on its own node of Proxmox VE. Each dispatcher counts the runners of the other dispatcher, and it does not remove them. A job usually gets one machine, but [two machines are possible](../runner-dispatch/README.md#the-other-dispatchers).
 
 The first program has the field `settings.peers` only. It takes each job at once while it has capacity:
 
@@ -165,9 +165,9 @@ The first program has the field `settings.peers` only. It takes each job at once
   "stop": "/var/lib/runner-dispatch/stop",
   "github": { "organization": "octo", "runnerGroup": 3 },
   "proxmox": {
-    "url": "https://pve1.example:8006",
-    "pool": "runners",
-    "sizes": { "small": { "node": "pve1", "template": 9000 } },
+    "url": "https://proxmox-a.example:8006",
+    "pool": "runners-a",
+    "sizes": { "small": { "node": "node-a", "template": 9000 } },
     "vmids": { "low": 9001, "high": 9099 }
   }
 }
@@ -186,9 +186,9 @@ The second program has `settings.peers` and `settings.after`. It takes a job tha
   "stop": "/var/lib/runner-dispatch/stop",
   "github": { "organization": "octo", "runnerGroup": 3 },
   "proxmox": {
-    "url": "https://pve2.example:8006",
-    "pool": "runners",
-    "sizes": { "small": { "node": "pve2", "template": 9100 } },
+    "url": "https://proxmox-b.example:8006",
+    "pool": "runners-b",
+    "sizes": { "small": { "node": "node-b", "template": 9100 } },
     "vmids": { "low": 9101, "high": 9199 }
   }
 }
@@ -197,7 +197,9 @@ The second program has `settings.peers` and `settings.after`. It takes a job tha
 Obey these rules:
 
 - Give each dispatcher its own prefix. The field `peers` of each dispatcher has the prefix of each other dispatcher.
-- Give each dispatcher its own range in `proxmox.vmids`, with its templates outside each range. In one cluster, a dispatcher without its own range adopts the machines of the other dispatcher.
+- Give each dispatcher its own range in `proxmox.vmids`, with its templates outside each range. The program refuses `settings.peers` with Proxmox VE and no `proxmox.vmids`.
+- Give each dispatcher its own pool in `proxmox.pool`, and give its token grants on this pool only. Then the token has no access to the machines of the other dispatcher.
+- Give each dispatcher the same times `times.make` and `times.register`. A runner of a peer with no connection holds a job for their sum.
 - With `proxmox.macPrefix`, give each dispatcher on one network its own prefix of the MAC addresses.
 - Give each dispatcher the same names in `settings.sizes` and the same size `settings.standard`.
 - Make `after` longer than the time `times.pass` of the first dispatcher. In the example, the time `pass` is 20 s.
