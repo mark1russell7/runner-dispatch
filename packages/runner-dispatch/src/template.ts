@@ -348,7 +348,23 @@ export const GUEST_BROWSER = "/usr/bin/chromium";
  */
 export const CHROME_CHANNEL_PATH = "/opt/google/chrome/chrome";
 
-/** This constant has the packages of Debian in the template: the libraries of the runner program (.NET) and the tools of the usual jobs. It also has a browser. */
+/**
+ * This constant has the system packages that `playwright install-deps chromium` adds after the libraries of the browser:
+ * a virtual display and the fonts of the browser tests. A job on a clone has no sudo, and the template has no package
+ * lists. Thus a job cannot install a package, and each package must be in the template.
+ */
+export const BROWSER_TEST_PACKAGES: readonly string[] = Object.freeze([
+  "xvfb",
+  "xfonts-scalable",
+  "fonts-noto-color-emoji",
+  "fonts-unifont",
+  "fonts-ipafont-gothic",
+  "fonts-wqy-zenhei",
+  "fonts-tlwg-loma-otf",
+  "fonts-freefont-ttf",
+]);
+
+/** This constant has the packages of Debian in the template: the libraries of the runner program (.NET) and the tools of the usual jobs. It also has a browser and the packages of its tests. */
 export const GUEST_PACKAGES: readonly string[] = Object.freeze([
   "ca-certificates",
   "curl",
@@ -369,6 +385,7 @@ export const GUEST_PACKAGES: readonly string[] = Object.freeze([
   "zlib1g",
   "chromium",
   "fonts-liberation",
+  ...BROWSER_TEST_PACKAGES,
 ]);
 
 const APT: Argv = ["env", "DEBIAN_FRONTEND=noninteractive", "apt-get"];
