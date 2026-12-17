@@ -170,6 +170,7 @@ node src/bin.ts /etc/runner-dispatch/program.json --round
 - The line `pass` has the report of a pass that changed something. With a first list, the record `first` of the report has the counts of the list.
 - A new count of bad lines, or a new error of the read of the first list, also gives one line `pass`.
 - The line `partial-run-list` has one partial read of a list of runs. Its field `list.total` counts these reads from the start of the program.
+- The line `partial-job-list` has one partial read of the list of the jobs of a run. Its field `list.total` counts these reads in the same way.
 
 The command makes the ports of Node.js in `src/cli.ts`:
 
