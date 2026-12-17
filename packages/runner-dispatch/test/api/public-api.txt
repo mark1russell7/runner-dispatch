@@ -759,6 +759,7 @@ interface PassReport {
   readonly listed: boolean;
   readonly viewed: readonly string[];
   readonly jobs: readonly JobSight[];
+  readonly partial?: readonly RunKey[];
   readonly asked: readonly MachineAsk[];
   readonly stopped: boolean | null;
   readonly steps: readonly LifeStep[];
@@ -1117,6 +1118,7 @@ interface SourceJob extends JobRecord {
 interface SourceRun {
   readonly run: RunRecord;
   readonly jobs: readonly SourceJob[];
+  readonly partial?: boolean;
 }
 
 ### build/ports.chunk.d.ts#SourceRunner

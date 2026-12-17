@@ -16,7 +16,7 @@ import {
   type Span,
 } from "./measures.ts";
 import type { TrustRules } from "./policy.ts";
-import type { JobSource, MachineProvider } from "./ports.ts";
+import type { JobSource, MachineProvider, RepositoryView } from "./ports.ts";
 import type { RunRecord } from "./records.ts";
 import type { DispatchSettings } from "./settings.ts";
 import { countingSuffix, fakeWorld, type FakeWorld, type WorldFault, type WorldTimes } from "./testing.ts";
@@ -42,7 +42,15 @@ interface StageOptions {
   /** This field is the time of each read of the provider and of the source, in milliseconds. */
   readonly lag?: number;
   readonly fault?: (request: string, target: string) => WorldFault | null;
+  /** This function changes a view of the world, for example to a view with a partial list of jobs. */
+  readonly edit?: (view: RepositoryView) => RepositoryView;
 }
+
+/** This function gives a view whose runs have partial lists: each list leaves out the jobs that the function `hidden` names. */
+const leaveOut = (view: RepositoryView, hidden: (jobId: number) => boolean): RepositoryView => ({
+  ...view,
+  runs: view.runs.map((run) => (run.jobs.some((job) => hidden(job.jobId)) ? { ...run, jobs: run.jobs.filter((job) => !hidden(job.jobId)), partial: true } : run)),
+});
 
 /** This type is a fake world with a dispatcher and the measures of its passes. */
 interface Stage {
@@ -73,7 +81,8 @@ const stage = (options: StageOptions = {}): Stage => {
   const source: JobSource = {
     view: async (repository, runs, signal) => {
       await wait();
-      return world.source.view(repository, runs, signal);
+      const view = await world.source.view(repository, runs, signal);
+      return options.edit?.(view) ?? view;
     },
     register: (request, signal) => world.source.register(request, signal),
     remove: (repository, runnerId, signal) => world.source.remove(repository, runnerId, signal),
@@ -244,6 +253,34 @@ describe("noteReport: one job", () => {
     expect(at.measures.machines[0]).toMatchObject({ made: { after: 0, at: 10_000 }, registered: { after: 0, at: 10_000 } });
   });
 
+  it("does not end the record of a job that a partial list leaves out, and does not use that list as a bound", async () => {
+    let hidden: (jobId: number) => boolean = () => false;
+    const at = stage({ edit: (view) => leaveOut(view, hidden) });
+    // The first job runs from 3 s to 7 s, and the second job runs from 3 s to 23 s.
+    addRun(at, 100, [4000, 20_000]);
+    const [short = 0, long = 0] = at.created.keys();
+    await at.turn(5000);
+    await at.turn(5000);
+    hidden = (jobId) => jobId === short || jobId === long;
+    const third = await at.turn(5000);
+    expect(third.partial).toEqual([{ repository: REPO, runId: 100, runAttempt: 1 }]);
+    expect(at.jobs).toEqual([]);
+    expect(at.measures.jobs.map((record) => record.jobId)).toEqual([short, long]);
+    hidden = () => false;
+    const fourth = await at.turn(5000);
+    expect("partial" in fourth).toBe(false);
+    // The first job ended before the partial read at 10 s. Thus its earliest end is the read at 5 s.
+    expect(at.jobs.map((record) => [record.jobId, record.completed, record.last])).toEqual([[short, { after: 5000, at: 15_000 }, "completed"]]);
+    // A partial list that leaves out a complete job does not start its record again.
+    hidden = (jobId) => jobId === short;
+    await at.turn(1000);
+    hidden = () => false;
+    await at.turn(5000);
+    await at.turn(5000);
+    expect(at.jobs.map((record) => record.jobId)).toEqual([short, long]);
+    expect(at.measures).toMatchObject({ jobs: [], closed: [] });
+  });
+
   it("keeps the first record of each event of a machine after a new start of the dispatcher", async () => {
     const at = stage();
     addRun(at, 100, [12_000]);
@@ -269,6 +306,8 @@ describe("noteReport: random worlds", () => {
     period: fc.constantFrom(1000, 3000, 5000, 10_000),
     lag: fc.constantFrom(0, 0, 300, 1500),
     faults: fc.array(fc.constantFrom<WorldFault | null>(null, null, null, "refuse", "lose"), { maxLength: 40 }),
+    // Each number is one read of the view: the list of each run leaves out the jobs whose bit is on.
+    partial: fc.array(fc.constantFrom(0, 0, 1, 2, 5, 7), { maxLength: 20 }),
     restarts: fc.array(fc.integer({ min: 0, max: 90 }).map((seconds) => seconds * 1000), { maxLength: 2 }),
   });
   type Scenario = typeof scenario extends fc.Arbitrary<infer T> ? T : never;
@@ -276,7 +315,13 @@ describe("noteReport: random worlds", () => {
 
   const play = async (given: Scenario): Promise<Stage> => {
     let used = 0;
+    let views = 0;
     const at = stage({
+      edit: (view) => {
+        views += 1;
+        const mask = given.partial[views - 1] ?? 0;
+        return leaveOut(view, (jobId) => ((mask >> (jobId % 3)) & 1) === 1);
+      },
       world: given.world,
       lag: given.lag,
       fault: () => {
@@ -309,7 +354,7 @@ describe("noteReport: random worlds", () => {
       .events()
       .find((event) => kinds.includes(event.kind) && (match.name === undefined || event.name === match.name) && (match.jobId === undefined || event.jobId === match.jobId))?.at;
 
-  it("gives bounds that hold the true time of each event and each span, with slow reads, failed reads and new starts", async () => {
+  it("gives bounds that hold the true time of each event and each span, with slow reads, failed reads, partial lists and new starts", async () => {
     await fc.assert(
       fc.asyncProperty(scenario, async (given) => {
         const at = await play(given);

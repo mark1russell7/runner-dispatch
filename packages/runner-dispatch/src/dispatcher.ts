@@ -107,6 +107,11 @@ export interface PassReport {
   readonly viewed: readonly string[];
   /** This list has each job of the views of the pass. */
   readonly jobs: readonly JobSight[];
+  /**
+   * This optional list has each run whose list of jobs was partial. A job of such a run can be missing from `jobs`.
+   * It is there only when the pass read such a list.
+   */
+  readonly partial?: readonly RunKey[];
   /** This list has the time of the request for each machine of `made`. */
   readonly asked: readonly MachineAsk[];
   /** This field is `true` when the stop switch was on. It is `null` when the pass could not read the switch. */
@@ -281,6 +286,11 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
         run.jobs.map(({ repository, runId, runAttempt, jobId, status, runner }) => ({ repository, runId, runAttempt, jobId, status, runner })),
       ),
     );
+    const partial = views.flatMap((each) =>
+      (each.view?.runs ?? []).flatMap(({ run, partial: part }): RunKey[] =>
+        part === true ? [{ repository: run.repository, runId: run.runId, runAttempt: run.runAttempt }] : [],
+      ),
+    );
 
     const planned = plan(state, { now: at, stopped, views, machines, first: first.entries }, { rules, times, settings });
     state = planned.state;
@@ -374,6 +384,7 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
       listed: machines !== null,
       viewed,
       jobs,
+      ...(partial.length === 0 ? {} : { partial }),
       asked,
       stopped,
       steps,
