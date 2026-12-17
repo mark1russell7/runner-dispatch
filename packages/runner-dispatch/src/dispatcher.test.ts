@@ -1251,3 +1251,163 @@ describe("a dispatcher on a fake world: each scenario", () => {
     );
   }, 240_000);
 });
+
+describe("createDispatcher: two dispatchers for one repository", () => {
+  interface Pair {
+    readonly world: FakeWorld;
+    readonly first: PassReport[];
+    readonly second: PassReport[];
+    /** This method does one pass of each dispatcher that operates, then it moves the clock. */
+    turn(): Promise<void>;
+    /** This field tells if the first dispatcher operates. */
+    up: boolean;
+    /** This field tells if the two passes of a turn start together. Then each pass reads the registrations before the other makes one. */
+    together: boolean;
+  }
+
+  /** This function gives two dispatchers on one fake world. Each sees the machines of the two dispatchers, as on one provider with no ranges. */
+  const pair = (first: Partial<DispatchSettings>, second: Partial<DispatchSettings>, times: WorldTimes = WORLD): Pair => {
+    const clock = fakeClock(0);
+    const signal = new AbortController().signal;
+    const world = fakeWorld({ clock, times });
+    const make = (prefix: string, over: Partial<DispatchSettings>): Dispatcher =>
+      createDispatcher({
+        rules: RULES,
+        times: TIMES,
+        settings: { ...SETTINGS, prefix, ...over },
+        source: world.source,
+        provider: world.provider,
+        now: () => clock.now(),
+        suffix: countingSuffix(),
+        stopped: () => false,
+      });
+    const one = make("rda", first);
+    const two = make("rdb", second);
+    const made: Pair = {
+      world,
+      first: [],
+      second: [],
+      up: true,
+      together: false,
+      async turn(): Promise<void> {
+        const early = made.up ? one.pass(signal) : null;
+        if (early !== null && !made.together) await early;
+        const late = two.pass(signal);
+        if (early !== null) made.first.push(await early);
+        made.second.push(await late);
+        await clock.advance(5000);
+      },
+    };
+    return made;
+  };
+  const FIRST: Partial<DispatchSettings> = { peers: ["rdb"] };
+  const SECOND: Partial<DispatchSettings> = { peers: ["rda"], after: 30 };
+  const madeBy = (reports: readonly PassReport[]): number => reports.reduce((sum, report) => sum + report.made.length, 0);
+
+  it("makes one machine for each job, and the second dispatcher takes the jobs above the capacity of the first", async () => {
+    const at = pair({ ...FIRST, capacity: 1 }, SECOND);
+    at.world.addRun(runRecord(), [own(60_000), own(60_000)]);
+    for (let turn = 0; turn < 30; turn += 1) await at.turn();
+    expect(at.world.jobs().map((job) => [job.status, job.result])).toEqual([
+      ["completed", "success"],
+      ["completed", "success"],
+    ]);
+    expect([madeBy(at.first), madeBy(at.second)]).toEqual([1, 1]);
+    // The second dispatcher waits for the time after, and it counts the registration of the first dispatcher in the pass of that time.
+    expect(at.second[0]?.peers).toEqual({ covered: 1, after: 1 });
+    expect(at.second.find((report) => report.made.length > 0)?.at).toBe(30_000);
+    // No dispatcher removes a registration of the other, and no machine ends before its job.
+    for (const [prefix, reports] of [["rda", at.first], ["rdb", at.second]] as const) {
+      expect(reports.flatMap((report) => report.removals).every((each) => parseMachineName(prefix, each.name) !== null)).toBe(true);
+      expect(reports.flatMap((report) => report.steps).filter((step) => step.on === "job.none")).toEqual([]);
+      // Each dispatcher sees the machines of the other, and it adopts and destroys none of them.
+      expect(reports.flatMap((report) => report.adopted)).toEqual([]);
+      expect(reports.flatMap((report) => report.destroys).every((name) => parseMachineName(prefix, name) !== null)).toBe(true);
+    }
+  });
+
+  it("makes the machine of a job whose peer registered a runner and then died", async () => {
+    const at = pair(FIRST, SECOND, { ...WORLD, boot: 10_000 });
+    at.world.addRun(runRecord(), [own()]);
+    await at.turn();
+    const dead = at.first[0]?.made[0]?.name ?? "";
+    expect(parseMachineName("rda", dead)).not.toBeNull();
+    // The first dispatcher and its host stop before the connection of the runner. Nothing removes the registration.
+    at.world.lose(dead);
+    at.up = false;
+    for (let turn = 0; turn < 30; turn += 1) await at.turn();
+    expect(at.world.runners().map((each) => [each.name, each.online])).toEqual([[dead, false]]);
+    // The second dispatcher saw the registration first at 0 s. The times make and register are 60 s each.
+    expect(at.second.flatMap((report) => report.made.map(() => report.at))).toEqual([120_000]);
+    expect(at.world.jobs().map((job) => job.result)).toEqual(["success"]);
+    expect(at.second.flatMap((report) => report.removals).every((each) => parseMachineName("rdb", each.name) !== null)).toBe(true);
+  });
+
+  it("can make two machines for one job at the capacity of the first dispatcher, and the extra machine ends with no job", async () => {
+    const at = pair({ ...FIRST, capacity: 1 }, SECOND);
+    at.together = true;
+    // The first dispatcher gets room again at 30 s, and the second job then waited for the time after.
+    at.world.addRun(runRecord(), [own(20_000), own(20_000)]);
+    for (let turn = 0; turn < 40; turn += 1) await at.turn();
+    expect(at.world.jobs().every((job) => job.result === "success")).toBe(true);
+    const makes = (reports: readonly PassReport[]): number[] => reports.flatMap((report) => report.made.map(() => report.at));
+    expect([makes(at.first), makes(at.second)]).toEqual([[0, 30_000], [30_000]]);
+    const ends = [...at.first, ...at.second].flatMap((report) => report.steps).filter((step) => step.on === "job.none" || step.on === "timer.idle");
+    expect(ends).toHaveLength(1);
+    expect(at.world.machines()).toEqual([]);
+    expect(at.world.runners()).toEqual([]);
+  });
+
+  it("takes each job after the time when the first dispatcher is down", async () => {
+    const at = pair(FIRST, SECOND);
+    at.up = false;
+    at.world.addRun(runRecord(), [own(), own()]);
+    for (let turn = 0; turn < 14; turn += 1) await at.turn();
+    expect(at.second.slice(0, 6).map((report) => [report.made.length, report.peers])).toEqual(Array.from({ length: 6 }, () => [0, { covered: 0, after: 2 }]));
+    expect(at.second[6]?.made).toHaveLength(2);
+    expect(at.world.jobs().every((job) => job.result === "success")).toBe(true);
+  });
+
+  it("keeps the time of each job in the pass that makes a machine for a different job", async () => {
+    const at = pair(FIRST, SECOND);
+    at.up = false;
+    at.world.addRun(runRecord(100), [own(60_000, 100)]);
+    for (let turn = 0; turn < 4; turn += 1) await at.turn();
+    at.world.addRun(runRecord(101), [own(60_000, 101)]);
+    for (let turn = 0; turn < 8; turn += 1) await at.turn();
+    expect(at.second.flatMap((report) => report.made.map((machine) => [machine.runId, report.at]))).toEqual([
+      [100, 30_000],
+      [101, 50_000],
+    ]);
+  });
+
+  it("keeps the time of a job when a list of runs misses its run for one pass, because the dispatcher names the run", async () => {
+    const asked: (readonly RunKey[])[] = [];
+    const at = stage({
+      settings: { ...SETTINGS, after: 30 },
+      // The source misses each run that the dispatcher does not name in the pass at 10 s.
+      source: (world) => ({
+        ...world,
+        view: async (repository, runs, signal) => {
+          asked.push(runs);
+          const view = await world.view(repository, runs, signal);
+          if (at.clock.now() !== 10_000) return view;
+          return { ...view, runs: view.runs.filter((each) => runs.some((run) => run.runId === each.run.runId)) };
+        },
+      }),
+    });
+    at.world.addRun(runRecord(), [own()]);
+    await at.until(60_000);
+    expect(at.reports.flatMap(({ report }) => report.made.map(() => report.at))).toEqual([30_000]);
+    expect(asked.slice(0, 3)).toEqual([[], [{ repository: REPO, runId: 100, runAttempt: 1 }], [{ repository: REPO, runId: 100, runAttempt: 1 }]]);
+    // The run that ended leaves the request.
+    expect(asked.at(-1)).toEqual([]);
+  });
+
+  it("has no field peers in the report without the two settings", async () => {
+    const at = pair({}, { after: 0 });
+    await at.turn();
+    expect(at.first[0] === undefined || "peers" in at.first[0]).toBe(false);
+    expect(at.second[0]?.peers).toEqual({ covered: 0, after: 0 });
+  });
+});

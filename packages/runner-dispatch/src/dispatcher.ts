@@ -17,7 +17,7 @@ import {
 import { parseTrustRules, show, TRUST_RULES_FORMAT, type TrustRules } from "./policy.ts";
 import type { JobSource, JobStatus, MachineProvider, ProviderMachine, StopSignal, ViewAnswer, ViewRequest } from "./ports.ts";
 import { runLabel, sameName, sameRun, type MachineRecord, type RunKey } from "./records.ts";
-import { machineName, runnerLabels, settingsProblems, type DispatchSettings } from "./settings.ts";
+import { machineName, parsePeerName, runnerLabels, settingsProblems, type DispatchSettings } from "./settings.ts";
 
 /** This record has the parts of a dispatcher: its documents, its two ports, its clock and its stop switch. */
 export interface DispatcherOptions<Signal extends StopSignal = StopSignal> {
@@ -95,6 +95,14 @@ export interface FirstReport {
   readonly error: string | null;
 }
 
+/** This record counts the queued jobs of one pass that get no machine because of the other dispatchers. */
+export interface PeerReport {
+  /** This field is the count of the jobs that a free registration of a peer covers. */
+  readonly covered: number;
+  /** This field is the count of the jobs that wait for the time `after` of the settings. */
+  readonly after: number;
+}
+
 /** This record tells what one pass of the dispatcher saw and did. It has no one-job configuration. */
 export interface PassReport {
   /** This field is the time of the pass, in milliseconds. The reads of the pass start at this time, and the plan uses it. */
@@ -127,6 +135,8 @@ export interface PassReport {
   readonly wanted?: readonly WantedRun[];
   /** This optional field tells what the pass did with the first list. It is there only when the settings have the field `firstFile`. */
   readonly first?: FirstReport;
+  /** This optional field counts the jobs of the other dispatchers. It is there only when the settings have the field `peers` or `after`. */
+  readonly peers?: PeerReport;
   /** This list has each request that failed. */
   readonly failures: readonly PassFailure[];
   /** This list has each machine of the memory after the pass. */
@@ -255,12 +265,17 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
       fail("machines", "", error);
     }
 
-    // The source gets the run of each machine, also of a machine that the memory does not have.
-    const known: readonly MachineRecord[] = [...state.lives.map((each) => each.machine), ...(machines ?? []).map((each) => each.machine)];
+    // The source gets the run of each machine, also of a machine that the memory does not have. A machine of a peer is not a machine of this dispatcher.
+    // It also gets the run of each queued job of the memory. Thus a partial list of runs does not start the time after of a job again.
+    const known: readonly RunKey[] = [
+      ...state.lives.map((each) => runOf(each.machine)),
+      ...(machines ?? []).filter((each) => parsePeerName(settings, each.machine.name) === null).map((each) => runOf(each.machine)),
+      ...(state.queued ?? []).map((each) => each.run),
+    ];
     const requests: ViewRequest[] = rules.repositories.map((repository) => {
       const runs: RunKey[] = [];
-      for (const machine of known) {
-        if (sameName(machine.repository, repository) && !runs.some((run) => sameRun(machine, run))) runs.push(runOf(machine));
+      for (const each of known) {
+        if (sameName(each.repository, repository) && !runs.some((run) => sameRun(each, run))) runs.push(each);
       }
       return { repository, runs };
     });
@@ -338,7 +353,7 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
       if (!open()) return;
       const machine: MachineRecord = { name, size, repository: run.repository, runId: run.runId, runAttempt: run.runAttempt };
       const life = startLife(options.now());
-      state = { lives: [...state.lives, { machine, life }], failures: state.failures };
+      state = { ...state, lives: [...state.lives, { machine, life }] };
       made.push(machine);
       asked.push({ machine: name, at: life.at });
       try {
@@ -351,6 +366,7 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
         const record: LifeStep = { machine: name, run, from: life.state, on: "provider.failed", to: step.life.state, transition: step.transition, at: now };
         steps.push(record);
         state = {
+          ...state,
           lives: state.lives.map((each) => (each.machine.name === name ? { machine, life: step.life } : each)),
           failures: noteStep(state.failures, record),
         };
@@ -368,6 +384,10 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
     const firstMade = made.filter((machine) => firstRuns.some((each) => sameRun(each.run, machine))).length;
     firstTotal += firstMade;
 
+    let early = 0;
+    for (const wait of planned.waits) if (wait.reason === "after") early += wait.jobs;
+    const alone = settings.peers === undefined && settings.after === undefined;
+
     return {
       at,
       read,
@@ -384,6 +404,7 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
       waits: planned.waits,
       wanted: planned.wanted,
       ...(firstFile === undefined ? {} : { first: { runs: firstRuns.length, made: firstMade, total: firstTotal, bad: first.bad, error: first.error } }),
+      ...(alone ? {} : { peers: { covered: planned.covered ?? 0, after: early } }),
       failures,
       lives: state.lives,
       cut,

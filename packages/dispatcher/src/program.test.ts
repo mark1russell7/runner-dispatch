@@ -74,6 +74,22 @@ describe("parseProgram", () => {
     expect(read.value.profile).toBe("daemon");
   });
 
+  it("reads the settings of two dispatchers for one repository: the peers and the time after", () => {
+    const settings = { format: "dispatch-settings/1", prefix: "rdb", capacity: 2, sizes: ["small"], standard: "small", peers: ["rda"], after: 30 };
+    const proxmox = { ...(doc()["proxmox"] as object), vmids: { low: 9101, high: 9199 } };
+    const read = parseProgram(doc({ settings, proxmox }));
+    expect(read.ok ? [] : read.problems).toEqual([]);
+    expect(read.ok && read.value.settings).toEqual({ prefix: "rdb", capacity: 2, sizes: ["small"], standard: "small", peers: ["rda"], after: 30 });
+  });
+
+  it("refuses peers with the Proxmox provider and no range of VMIDs, and takes them with the folder provider", () => {
+    const settings = { format: "dispatch-settings/1", prefix: "rdb", capacity: 2, sizes: ["small"], standard: "small", peers: ["rda"] };
+    const read = parseProgram(doc({ settings }));
+    expect(read.ok ? [] : read.problems).toEqual(["The settings have the field peers, but there is no field proxmox.vmids. Give each dispatcher its own range of VMIDs."]);
+    expect(parseProgram(doc({ ...FOLDER, settings })).ok).toBe(true);
+    expect(parseProgram(doc({ settings: { ...settings, peers: [] } })).ok).toBe(true);
+  });
+
   it("reads a document with the folder provider and a Windows path of the root", () => {
     const read = parseProgram(doc(FOLDER));
     expect(read.ok).toBe(true);
@@ -97,6 +113,16 @@ describe("parseProgram", () => {
       "a relative path of the first list",
       doc({ settings: { format: "dispatch-settings/1", prefix: "rd", capacity: 2, sizes: ["small"], standard: "small", firstFile: "first" } }),
       "settings: The field firstFile is not an absolute path.",
+    ],
+    [
+      "a peer with the prefix of the dispatcher",
+      doc({ settings: { format: "dispatch-settings/1", prefix: "rd", capacity: 2, sizes: ["small"], standard: "small", peers: ["rd"] } }),
+      'settings: The entry 0 of peers is the prefix of this dispatcher: "rd".',
+    ],
+    [
+      "a negative time after",
+      doc({ settings: { format: "dispatch-settings/1", prefix: "rd", capacity: 2, sizes: ["small"], standard: "small", after: -1 } }),
+      "settings: The field after is not a whole number of seconds from 0",
     ],
     ["no loop", doc({ loop: undefined }), "The field loop is not an object."],
     ["a loop that breaks the time pass", doc({ loop: { sleep: 9, bound: 2, retry: 1, retryMax: 2, close: 0.5 } }), "loop: The longest time between two passes is 11 s."],
@@ -322,6 +348,28 @@ describe("prepareProgram", () => {
     expect(prepared.ok ? [] : prepared.problems).toEqual([]);
   });
 
+  it("prepares the two programs of the README for one repository, with different prefixes and ranges of VMIDs", async () => {
+    const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+    const section = /## Two dispatchers for one repository[\s\S]*?\n## /.exec(readme)?.[0] ?? "";
+    const programs = [...section.matchAll(/```json\r?\n([\s\S]*?)```/g)].map((block) => {
+      const read = parseProgram(JSON.parse(block[1] ?? "null"));
+      if (!read.ok) throw new Error(read.problems.join(" "));
+      return read.value;
+    });
+    for (const program of programs) {
+      const prepared = await prepareProgram(program, SECRETS, portsOf(groupApi().api, noProxmox).ports);
+      expect(prepared.ok ? [] : prepared.problems).toEqual([]);
+    }
+    const [first, second] = programs;
+    expect(programs).toHaveLength(2);
+    expect([first?.settings.peers, second?.settings.peers]).toEqual([[second?.settings.prefix], [first?.settings.prefix]]);
+    expect(first?.settings.after).toBeUndefined();
+    expect(second?.settings.after).toBeGreaterThan(first?.times.pass ?? Number.POSITIVE_INFINITY);
+    expect(first?.proxmox?.pool).not.toBe(second?.proxmox?.pool);
+    expect(first?.proxmox?.url).not.toBe(second?.proxmox?.url);
+    expect(first?.proxmox?.vmids?.high).toBeLessThan(second?.proxmox?.vmids?.low ?? 0);
+  });
+
   it("prepares a program with the folder provider and no token of Proxmox VE, and gives the parts of a round", async () => {
     const at = portsOf(groupApi().api, noProxmox);
     const prepared = await prepareProgram(programOf(FOLDER), { github: GITHUB_TOKEN, proxmox: null }, at.ports);
@@ -472,6 +520,39 @@ describe("a program on fakes", () => {
     expect(await pass()).toEqual([]);
     text = `${REPO} branch:b101\nbad`;
     expect(await pass()).toMatchObject([{ event: "pass", report: { made: [], failures: [], first: { made: 0, total: 1, bad: 1 } } }]);
+    expect(await pass()).toEqual([]);
+  });
+
+  it("logs the count of the jobs that a peer covers and that wait for the time after, at each change only", async () => {
+    const clock = fakeClock(0);
+    const world = fakeWorld({ clock, times: { boot: 2000, connect: 1000, destroy: 500 } });
+    const pve = fakeProxmox({ pool: "runners", templates: [{ vmid: 9000, node: "pve1", agent: true }] });
+    const at = portsOf(fakeGitHubApi(world).api as GitHubApi<AbortSignal>, wireOf(pve.api));
+    world.addRun({ repository: REPO, runId: 100, runAttempt: 1, event: "push", headRepository: REPO, actor: "octo", triggeringActor: "octo" }, [
+      { labels: ["run-100-1"], duration: 4000 },
+    ]);
+    const settings = { format: "dispatch-settings/1", prefix: "rdb", capacity: 1, sizes: ["small"], standard: "small", peers: ["rda"], after: 30 };
+    const proxmox = { ...(doc()["proxmox"] as object), vmids: { low: 9101, high: 9199 } };
+    const prepared = await prepareProgram(programOf({ settings, proxmox }), SECRETS, { ...at.ports, clock, suffix: countingSuffix() });
+    if (!prepared.ok) throw new Error(prepared.problems.join(" "));
+    const dispatcher = createDispatcher<AbortSignal>({ ...prepared.value.parts, now: () => clock.now(), suffix: countingSuffix() });
+    const signal = new AbortController().signal;
+    const pass = async (): Promise<readonly LogLine[]> => {
+      const before = at.lines.length;
+      prepared.value.parts.onReport(await dispatcher.pass(signal));
+      return at.lines.slice(before);
+    };
+    expect(await pass()).toMatchObject([
+      { event: "peer-measure", record: { format: "peer-measure/1", at: 0, covered: 0, after: 1 } },
+      { event: "pass", report: { made: [], waits: [{ jobs: 1, reason: "after" }], peers: { covered: 0, after: 1 } } },
+    ]);
+    expect(await pass()).toEqual([]);
+    // The registration of the other dispatcher comes from the GitHub API with its labels.
+    await world.source.register({ repository: REPO, name: "rda-100-1-00000000", labels: ["run-100-1", "small"] }, signal);
+    expect(await pass()).toMatchObject([
+      { event: "peer-measure", record: { covered: 1, after: 0 } },
+      { event: "pass", report: { made: [], waits: [], removals: [], peers: { covered: 1, after: 0 } } },
+    ]);
     expect(await pass()).toEqual([]);
   });
 

@@ -19,6 +19,7 @@ describe("the entry", () => {
       "MACHINE_TIME_MAX",
       "MEASURE_SUMMARY_FORMAT",
       "OUTSIDE_INPUT_EVENTS",
+      "PEER_MEASURE_FORMAT",
       "SUMMARY_LEVELS",
       "TRUST_RULES_FORMAT",
       "advance",

@@ -253,6 +253,18 @@ describe("createGitHubSource: the view", () => {
     for (const [at, text] of cases) await expect(createGitHubSource({ api: at.api }).view(REPO, [], signal)).rejects.toThrow(new Error(text));
   });
 
+  it("gives the names of the labels of a runner, and no labels when the answer has no readable label", async () => {
+    const label = (name: unknown, id: number): unknown => ({ id, name, type: "custom" });
+    const at = repository([], {}, [
+      { id: 7, name: "ci-100-1-00000000", status: "offline", busy: false, labels: [label("run-100-1", 1), label("small", 2)] },
+      { id: 8, name: "ci-100-1-00000001", status: "offline", busy: false, labels: [label(5, 1), null, label("large", 2)] },
+      { id: 9, name: "ci-100-1-00000002", status: "offline", busy: false, labels: "small" },
+      { id: 10, name: "ci-100-1-00000003", status: "offline", busy: false },
+    ]);
+    const { runners } = await createGitHubSource({ api: at.api }).view(REPO, [], signal);
+    expect(runners.map((each) => each.labels)).toEqual([["run-100-1", "small"], ["large"], undefined, undefined]);
+  });
+
   it("gives null for an empty runner name, and false for a runner whose status is not online", async () => {
     const at = repository([runJson(100)], { "100-1": [jobJson(1, 100, { runner_name: "" })] }, [
       { id: 7, name: "rd", status: "offline", busy: false },
