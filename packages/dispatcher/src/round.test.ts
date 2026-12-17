@@ -70,6 +70,14 @@ describe("round", () => {
     expect([...at.folders.tree().keys()]).toEqual([at.reports[0]?.made[0]?.name]);
   });
 
+  it("does not settle while a job waits for the time after, and makes its machine at the time", async () => {
+    const at = setup(20);
+    queued(at.world);
+    const options: RoundOptions = { ...at.options, settings: { ...SETTINGS, after: 12 } };
+    expect(await round(options, new AbortController().signal)).toEqual({ passes: 5, end: "settled", failures: 0 });
+    expect(at.reports.map((report) => report.made.length)).toEqual([0, 0, 0, 1, 0]);
+  });
+
   it("adopts the machine of an earlier round, makes no second machine, and settles on the next pass", async () => {
     const at = setup();
     queued(at.world);

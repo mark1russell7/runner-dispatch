@@ -293,6 +293,34 @@ describe("noteReport: one job", () => {
   });
 });
 
+describe("noteReport: the other dispatchers", () => {
+  it("gives a record of the counts at each change, and no record without the counts", async () => {
+    const at = stage();
+    const report = await at.turn(5000);
+    expect("peers" in noteReport(EMPTY_MEASURES, report)).toBe(false);
+    const passes = [
+      { covered: 0, after: 0 },
+      { covered: 0, after: 2 },
+      { covered: 0, after: 2 },
+      { covered: 2, after: 0 },
+      { covered: 0, after: 0 },
+    ];
+    let state = EMPTY_MEASURES;
+    const records = passes.map((peers, index) => {
+      const note = noteReport(state, { ...report, at: index * 1000, peers });
+      state = note.state;
+      return note.peers;
+    });
+    expect(records).toEqual([
+      undefined,
+      { format: "peer-measure/1", at: 1000, covered: 0, after: 2 },
+      undefined,
+      { format: "peer-measure/1", at: 3000, covered: 2, after: 0 },
+      { format: "peer-measure/1", at: 4000, covered: 0, after: 0 },
+    ]);
+  });
+});
+
 describe("noteReport: random worlds", () => {
   const scenario = fc.record({
     runs: fc.array(

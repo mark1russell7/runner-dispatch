@@ -148,6 +148,66 @@ The transport of `src/transport.ts` sends each exchange with `httpRequest` of `@
 - It does not follow a redirect, thus the token goes to no other host.
 - Give the certificate authority of the host to `NODE_EXTRA_CA_CERTS`.
 
+## Two dispatchers for one repository
+
+Two dispatchers can serve the same repositories and the same sizes, each on its own node of Proxmox VE. Each dispatcher counts the runners of the other dispatcher, and it does not remove them. A job usually gets one machine, but [two machines are possible](../runner-dispatch/README.md#the-other-dispatchers).
+
+The first program has the field `settings.peers` only. It takes each job at once while it has capacity:
+
+```json
+{
+  "format": "dispatcher-program/1",
+  "rules": { "format": "trust-rules/1", "repositories": ["octo/app"], "events": ["push"], "actors": ["octo"] },
+  "times": { "format": "machine-times/1", "make": 300, "register": 300, "idle": 120, "job": 3600, "retry": 5, "retryMax": 40, "pass": 20 },
+  "settings": { "format": "dispatch-settings/1", "prefix": "rda", "capacity": 2, "sizes": ["small"], "standard": "small", "peers": ["rdb"] },
+  "loop": { "sleep": 15, "bound": 3, "retry": 2, "retryMax": 10, "close": 0.5 },
+  "profile": "daemon",
+  "stop": "/var/lib/runner-dispatch/stop",
+  "github": { "organization": "octo", "runnerGroup": 3 },
+  "proxmox": {
+    "url": "https://proxmox-a.example:8006",
+    "pool": "runners-a",
+    "sizes": { "small": { "node": "node-a", "template": 9000 } },
+    "vmids": { "low": 9001, "high": 9099 }
+  }
+}
+```
+
+The second program has `settings.peers` and `settings.after`. It takes a job that waited for 30 s. Thus it takes the jobs above the capacity of the first dispatcher, and each job when the first dispatcher is down:
+
+```json
+{
+  "format": "dispatcher-program/1",
+  "rules": { "format": "trust-rules/1", "repositories": ["octo/app"], "events": ["push"], "actors": ["octo"] },
+  "times": { "format": "machine-times/1", "make": 300, "register": 300, "idle": 120, "job": 3600, "retry": 5, "retryMax": 40, "pass": 20 },
+  "settings": { "format": "dispatch-settings/1", "prefix": "rdb", "capacity": 2, "sizes": ["small"], "standard": "small", "peers": ["rda"], "after": 30 },
+  "loop": { "sleep": 15, "bound": 3, "retry": 2, "retryMax": 10, "close": 0.5 },
+  "profile": "daemon",
+  "stop": "/var/lib/runner-dispatch/stop",
+  "github": { "organization": "octo", "runnerGroup": 3 },
+  "proxmox": {
+    "url": "https://proxmox-b.example:8006",
+    "pool": "runners-b",
+    "sizes": { "small": { "node": "node-b", "template": 9100 } },
+    "vmids": { "low": 9101, "high": 9199 }
+  }
+}
+```
+
+Obey these rules:
+
+- Give each dispatcher its own prefix. The field `peers` of each dispatcher has the prefix of each other dispatcher.
+- Give each dispatcher its own range in `proxmox.vmids`, with its templates outside each range. The program refuses `settings.peers` with Proxmox VE and no `proxmox.vmids`.
+- Give each dispatcher its own pool in `proxmox.pool`, and give its token grants on this pool only. Then the token has no access to the machines of the other dispatcher.
+- Give each dispatcher the same times `times.make` and `times.register`. A runner of a peer with no connection holds a job for their sum.
+- With `proxmox.macPrefix`, give each dispatcher on one network its own prefix of the MAC addresses.
+- Give each dispatcher the same names in `settings.sizes` and the same size `settings.standard`.
+- Make `after` longer than the time `times.pass` of the first dispatcher. In the example, the time `pass` is 20 s.
+- Update the two dispatchers to a version with these fields before you add the fields. An older version refuses the document.
+- Do not use `after` with `--round`. A round starts with an empty memory, thus each job waits for the full time again.
+
+[The other dispatchers](../runner-dispatch/README.md#the-other-dispatchers) tells how the plan counts the registrations, and its limits.
+
 ## The command line
 
 The entry `src/bin.ts` is the command of the program:
@@ -169,6 +229,7 @@ node src/bin.ts /etc/runner-dispatch/program.json --round
 - The line `machine-measure` has the record of a machine at the end of its life, with its spans. The line `job-measure` has the record of a job at its end.
 - The line `pass` has the report of a pass that changed something. With a first list, the record `first` of the report has the counts of the list.
 - A new count of bad lines, or a new error of the read of the first list, also gives one line `pass`.
+- The line `peer-measure` has the count of the jobs that a peer covers and the count of the jobs that wait for the time `after`. It comes at each change of a count, with a line `pass`.
 - The line `partial-run-list` has one partial read of a list of runs. Its field `list.total` counts these reads from the start of the program.
 - The line `partial-job-list` has one partial read of the list of the jobs of a run. Its field `list.total` counts these reads in the same way.
 
@@ -202,6 +263,7 @@ With `--round`, the command does passes until a pass is settled, then it stops. 
 - The pass read the stop switch, and the signal did not cut it.
 - The pass made no step, adopted no machine and sent no request. No request failed.
 - Each machine is in the state `asked`. It waits for its starter.
+- No job waits for the time `after` of the settings.
 
 Thus the next pass changes nothing until a different process acts. More about a round:
 
@@ -365,6 +427,8 @@ Tests hold the program:
 - A loop that the drain of the profile can cut gives a finding `violated`, and it stops the program.
 - A program on a fake world, a fake GitHub and a fake Proxmox VE makes a machine for a job. The machine gets the one-job configuration, and no log line has it.
 - The only machine goes to a run of the first list before an older run. A new bad line gives one log line, and only one.
+- The two programs of [the two dispatchers](#two-dispatchers-for-one-repository) have no problem, and each names the prefix of the other.
+- A change of the counts of the other dispatchers gives one line `peer-measure`, and a pass with no change gives no line.
 - The probe server answers the liveness on its port, and the shutdown closes the port.
 - The transport refuses another origin and a redirect, and it gives the reason phrase of an error.
 - 17 changes of the checks of the program and the transport make the tests fail.

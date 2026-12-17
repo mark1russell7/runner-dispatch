@@ -269,6 +269,7 @@ export interface RoundResult {
  * - The pass read the stop switch, and the signal did not stop it.
  * - The pass made no transition, adopted no machine and sent no request. No request failed.
  * - Each machine is in the state `asked`. It waits for the starter of its runner.
+ * - No job waits for the time `after` of the settings. Such a job gets its machine from a later pass.
  *
  * @param report - The report of the pass
  * @returns `true` when the pass is settled
@@ -277,7 +278,8 @@ export const settled = (report: PassReport): boolean =>
   report.stopped !== null &&
   !report.cut &&
   report.steps.length + report.adopted.length + report.destroys.length + report.removals.length + report.made.length + report.failures.length === 0 &&
-  report.lives.every((each) => each.life.state === "asked");
+  report.lives.every((each) => each.life.state === "asked") &&
+  (report.peers?.after ?? 0) === 0;
 
 /**
  * This function does one round: passes until a pass is settled, or until the count `passes`. Then it ends.

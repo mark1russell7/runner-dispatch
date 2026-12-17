@@ -47,6 +47,11 @@ export interface SourceRunner {
   readonly online: boolean;
   /** This field is `true` when the runner has a job. */
   readonly busy: boolean;
+  /**
+   * This optional list has the labels of the runner. The dispatcher reads the size of a registration of a peer from it.
+   * It is absent when the source does not give the labels.
+   */
+  readonly labels?: readonly string[];
 }
 
 /** This record is what the source shows of one repository at one time. */

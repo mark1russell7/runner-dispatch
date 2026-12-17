@@ -1,4 +1,4 @@
-import type { JobSight, PassReport } from "./dispatcher.ts";
+import type { JobSight, PassReport, PeerReport } from "./dispatcher.ts";
 import { MACHINE_EVENTS, type MachineEvent, type MachineState } from "./lifecycle.ts";
 import { isObject, isRepositoryName } from "./policy.ts";
 import type { JobStatus } from "./ports.ts";
@@ -9,6 +9,9 @@ export const MACHINE_MEASURE_FORMAT = "machine-measure/1";
 
 /** This constant is the format of a record of a job. */
 export const JOB_MEASURE_FORMAT = "job-measure/1";
+
+/** This constant is the format of a record of the counts of the other dispatchers. */
+export const PEER_MEASURE_FORMAT = "peer-measure/1";
 
 /**
  * This record is the time of an event, as the reads of a dispatcher show it. The event came at a time from `after` to `at`.
@@ -72,6 +75,14 @@ export interface JobMeasure {
   readonly last: JobStatus;
 }
 
+/** This record has the counts of the jobs of the other dispatchers, from the pass that changed a count to the next record. */
+export interface PeerMeasure extends PeerReport {
+  /** This field is the format `peer-measure/1`. */
+  readonly format: typeof PEER_MEASURE_FORMAT;
+  /** This field is the time of the pass, in milliseconds. */
+  readonly at: number;
+}
+
 /** This record is the time of the last read of the view of one repository. */
 export interface ViewRead {
   /** This field is the repository, as `owner/name`. */
@@ -94,6 +105,8 @@ export interface MeasureState {
   readonly jobs: readonly JobMeasure[];
   /** This list has the key of each complete job that a view still shows. A key is the repository in lower case, a space and the job id. */
   readonly closed: readonly string[];
+  /** This optional field has the last counts of the other dispatchers. Without it, each count is 0. */
+  readonly peers?: PeerReport;
 }
 
 /** This constant is the memory of the measures before the first pass. */
@@ -114,6 +127,8 @@ export interface MeasureNote {
   readonly machines: readonly MachineMeasure[];
   /** This list has the record of each job that the pass showed complete. */
   readonly jobs: readonly JobMeasure[];
+  /** This optional field is the record of the counts of the other dispatchers. It is there only when the pass changed a count. */
+  readonly peers?: PeerMeasure;
 }
 
 /** This type names the read that shows an event, or `act` for an act of the dispatcher. */
@@ -175,6 +190,7 @@ const validSight = (sight: JobSight): boolean =>
 /**
  * This function adds one pass report to the measures. It is a function with no effect.
  * It gives the record of each machine that the pass destroyed, and of each job that the pass showed complete.
+ * It gives the record of the counts of the other dispatchers when the pass changed a count.
  * A machine that is not in the memory of the dispatcher after the pass also completes its record, also when it is not destroyed.
  * A job that a partial list leaves out does not end its record. Such a view is also not the last read before an event: it does not show each job.
  *
@@ -306,6 +322,9 @@ export function noteReport(state: MeasureState, report: PassReport): MeasureNote
     jobs.delete(key);
   }
 
+  const peers = report.peers ?? state.peers;
+  const changed = peers !== undefined && (peers.covered !== (state.peers?.covered ?? 0) || peers.after !== (state.peers?.after ?? 0));
+
   return {
     state: {
       listed: report.listed ? report.at : state.listed,
@@ -314,9 +333,11 @@ export function noteReport(state: MeasureState, report: PassReport): MeasureNote
       machines: openMachines,
       jobs: [...jobs.values()],
       closed: [...closed],
+      ...(peers === undefined ? {} : { peers }),
     },
     machines: finishedMachines,
     jobs: finishedJobs,
+    ...(changed ? { peers: { format: PEER_MEASURE_FORMAT, at: report.at, covered: peers.covered, after: peers.after } } : {}),
   };
 }
 

@@ -71,9 +71,13 @@ type MeasureSummary: build/index.d.ts#MeasureSummary
 type Moment: build/index.d.ts#Moment
 OUTSIDE_INPUT_EVENTS: build/ports.chunk.d.ts#OUTSIDE_INPUT_EVENTS
 type Observation: build/index.d.ts#Observation
+PEER_MEASURE_FORMAT: build/index.d.ts#PEER_MEASURE_FORMAT
 type PassFailure: build/index.d.ts#PassFailure
 type PassReport: build/index.d.ts#PassReport
 type PassRequest: build/index.d.ts#PassRequest
+type PeerMeasure: build/index.d.ts#PeerMeasure
+type PeerReport: build/index.d.ts#PeerReport
+type PeerSight: build/index.d.ts#PeerSight
 type Period: build/index.d.ts#Period
 type Plan: build/index.d.ts#Plan
 type PlannedMake: build/index.d.ts#PlannedMake
@@ -81,6 +85,7 @@ type PlannedRemoval: build/index.d.ts#PlannedRemoval
 type PlannedWait: build/index.d.ts#PlannedWait
 type ProviderMachine: build/ports.chunk.d.ts#ProviderMachine
 type QuantileBounds: build/index.d.ts#QuantileBounds
+type QueuedJob: build/index.d.ts#QueuedJob
 type Refusal: build/ports.chunk.d.ts#Refusal
 type RefusalRule: build/ports.chunk.d.ts#RefusalRule
 type RepositoryObservation: build/index.d.ts#RepositoryObservation
@@ -454,6 +459,8 @@ interface DispatchSettings {
   readonly sizes: readonly string[];
   readonly standard: string;
   readonly firstFile?: string;
+  readonly peers?: readonly string[];
+  readonly after?: number;
 }
 
 ### build/index.d.ts#DispatchSettingsResult
@@ -469,6 +476,8 @@ type DispatchSettingsResult = {
 interface DispatchState {
   readonly lives: readonly DispatchLife[];
   readonly failures: readonly RunFailures[];
+  readonly queued?: readonly QueuedJob[];
+  readonly peers?: readonly PeerSight[];
 }
 
 ### build/index.d.ts#Dispatcher
@@ -702,6 +711,7 @@ interface MeasureNote {
   readonly state: MeasureState;
   readonly machines: readonly MachineMeasure[];
   readonly jobs: readonly JobMeasure[];
+  readonly peers?: PeerMeasure;
 }
 
 ### build/index.d.ts#MeasureRecords
@@ -718,6 +728,7 @@ interface MeasureState {
   readonly machines: readonly MachineMeasure[];
   readonly jobs: readonly JobMeasure[];
   readonly closed: readonly string[];
+  readonly peers?: PeerReport;
 }
 
 ### build/index.d.ts#MeasureSummary
@@ -745,6 +756,9 @@ interface Observation {
   readonly first?: readonly FirstEntry[];
 }
 
+### build/index.d.ts#PEER_MEASURE_FORMAT
+export declare const PEER_MEASURE_FORMAT = "peer-measure/1";
+
 ### build/index.d.ts#PassFailure
 interface PassFailure {
   readonly request: PassRequest;
@@ -770,6 +784,7 @@ interface PassReport {
   readonly waits: readonly PlannedWait[];
   readonly wanted?: readonly WantedRun[];
   readonly first?: FirstReport;
+  readonly peers?: PeerReport;
   readonly failures: readonly PassFailure[];
   readonly lives: readonly DispatchLife[];
   readonly cut: boolean;
@@ -777,6 +792,25 @@ interface PassReport {
 
 ### build/index.d.ts#PassRequest
 type PassRequest = "stop-switch" | "machines" | "view" | "destroy" | "remove" | "register" | "make";
+
+### build/index.d.ts#PeerMeasure
+interface PeerMeasure extends PeerReport {
+  readonly format: typeof PEER_MEASURE_FORMAT;
+  readonly at: number;
+}
+
+### build/index.d.ts#PeerReport
+interface PeerReport {
+  readonly covered: number;
+  readonly after: number;
+}
+
+### build/index.d.ts#PeerSight
+interface PeerSight {
+  readonly scope: string;
+  readonly runnerId: number;
+  readonly at: number;
+}
 
 ### build/index.d.ts#Period
 interface Period {
@@ -794,6 +828,7 @@ interface Plan {
   readonly makes: readonly PlannedMake[];
   readonly waits: readonly PlannedWait[];
   readonly wanted: readonly WantedRun[];
+  readonly covered?: number;
 }
 
 ### build/index.d.ts#PlannedMake
@@ -822,6 +857,13 @@ interface QuantileBounds {
   readonly p: number;
   readonly low: number;
   readonly high: number | null;
+}
+
+### build/index.d.ts#QueuedJob
+interface QueuedJob {
+  readonly run: RunKey;
+  readonly jobId: number;
+  readonly at: number;
 }
 
 ### build/index.d.ts#RepositoryObservation
@@ -865,7 +907,7 @@ interface ViewRead {
 }
 
 ### build/index.d.ts#WaitReason
-type WaitReason = "trust" | "label" | "stop" | "provider" | "backoff" | "capacity";
+type WaitReason = "trust" | "label" | "stop" | "provider" | "backoff" | "capacity" | "after";
 
 ### build/index.d.ts#WantedRun
 interface WantedRun {
@@ -1127,6 +1169,7 @@ interface SourceRunner {
   readonly name: string;
   readonly online: boolean;
   readonly busy: boolean;
+  readonly labels?: readonly string[];
 }
 
 ### build/ports.chunk.d.ts#StopSignal

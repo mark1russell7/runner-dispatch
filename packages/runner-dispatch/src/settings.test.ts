@@ -58,7 +58,27 @@ describe("parseDispatchSettings", () => {
     ["a size two times", { ...DOC, sizes: ["small", "large", "small"] }, ['The entry 2 of sizes is in the list two times: "small".']],
     ["a standard size that is not in the list", { ...DOC, standard: "huge" }, ['The field standard is not a size of the list sizes: "huge".']],
     ["no standard size", { format: DOC.format, prefix: "rd", capacity: 4, sizes: ["small"] }, ["The field standard is not a size of the list sizes: a value of the type undefined."]],
+    ["peers that are not a list", { ...DOC, peers: "ci" }, ['The field peers is not a list: "ci".']],
+    ["a peer prefix that is not valid", { ...DOC, peers: ["ci", "R-D"] }, ['The entry 1 of peers is not a small letter, then 15 small letters or digits at most: "R-D".']],
+    ["a peer prefix equal to the prefix", { ...DOC, peers: ["rd"] }, ['The entry 0 of peers is the prefix of this dispatcher: "rd".']],
+    ["a peer prefix two times", { ...DOC, peers: ["ci", "ci"] }, ['The entry 1 of peers is in the list two times: "ci".']],
+    ["a negative time after", { ...DOC, after: -1 }, ["The field after is not a whole number of seconds from 0: a value of the type number."]],
+    ["a time after with a part of a second", { ...DOC, after: 1.5 }, ["The field after is not a whole number of seconds from 0: a value of the type number."]],
+    ["a time after that is a text", { ...DOC, after: "30" }, ['The field after is not a whole number of seconds from 0: "30".']],
   ];
+  it("reads the optional peers and the optional time after, and adds no field without them", () => {
+    const peers = ["ci", "rd2"];
+    const read = parseDispatchSettings({ ...DOC, peers, after: 30 });
+    expect(read).toEqual({ ok: true, settings: { ...SETTINGS, peers: ["ci", "rd2"], after: 30 } });
+    peers.push("late");
+    expect(read.ok && read.settings.peers).toEqual(["ci", "rd2"]);
+    expect(read.ok && Object.isFrozen(read.settings.peers)).toBe(true);
+    const zero = parseDispatchSettings({ ...DOC, peers: [], after: 0 });
+    expect(zero).toEqual({ ok: true, settings: { ...SETTINGS, peers: [], after: 0 } });
+    const without = parseDispatchSettings(DOC);
+    expect(without.ok && ("peers" in without.settings || "after" in without.settings)).toBe(false);
+  });
+
   it("reads the optional path of the first list, and adds no field without it", () => {
     const read = parseDispatchSettings({ ...DOC, firstFile: "/etc/runner-dispatch/first" });
     expect(read.ok && read.settings.firstFile).toBe("/etc/runner-dispatch/first");

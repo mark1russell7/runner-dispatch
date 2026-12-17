@@ -15,6 +15,7 @@ import {
   type MachineTimes,
   type MeasureState,
   type PassReport,
+  type PeerMeasure,
   type TrustRules,
 } from "@mark1russell7/runner-dispatch";
 import { createFolderProvider, type FolderStore } from "@mark1russell7/runner-dispatch/folder";
@@ -254,6 +255,7 @@ function readLoop(value: unknown, problems: string[]): LoopTimes | null {
  * - The field `loop` has the times of the loop. They keep the time `pass` of the machines.
  * - The document has one provider: the field `proxmox` or the field `folder`.
  * - Proxmox VE has a template for each size of the settings.
+ * - A program with Proxmox VE and with `settings.peers` has its own range `proxmox.vmids`. Thus it does not see the machines of a peer.
  *
  * @param value - The parsed JSON of the document
  * @returns The program, or each problem
@@ -293,6 +295,9 @@ export function parseProgram(value: unknown): Result<Program> {
   if (settings.ok && proxmox !== null) {
     for (const size of settings.settings.sizes) {
       if (!Object.hasOwn(proxmox.sizes, size)) problems.push(`The size ${size} of the settings has no template in the field proxmox.sizes.`);
+    }
+    if ((settings.settings.peers ?? []).length > 0 && proxmox.vmids === null) {
+      problems.push("The settings have the field peers, but there is no field proxmox.vmids. Give each dispatcher its own range of VMIDs.");
     }
   }
   if (problems.length > 0 || !rules.ok || !times.ok || !settings.ok || loop === null || github === null) return { ok: false, problems };
@@ -344,6 +349,7 @@ export type LogLine =
   | { readonly event: "pass"; readonly report: Omit<PassReport, "lives" | "jobs">; readonly machines: number; readonly jobs: number }
   | { readonly event: "machine-measure"; readonly record: MachineMeasure; readonly spans: MachineSpans }
   | { readonly event: "job-measure"; readonly record: JobMeasure; readonly spans: JobSpans }
+  | { readonly event: "peer-measure"; readonly record: PeerMeasure }
   | { readonly event: "pass-failed"; readonly failures: number; readonly text: string }
   | { readonly event: "problem"; readonly text: string }
   | { readonly event: "partial-run-list"; readonly list: PartialRunList }
@@ -390,8 +396,8 @@ export interface Prepared {
 }
 
 /**
- * This function tells if a pass did something. A log keeps only these passes, each change of the count of waits
- * and each new fault of the first list.
+ * This function tells if a pass did something. A log keeps only these passes and the passes that change a count or a fault.
+ * The counts are those of the waits and of the other dispatchers. The fault is that of the first list.
  */
 const busy = (report: PassReport): boolean =>
   report.stopped !== false ||
@@ -479,8 +485,9 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
         measures = note.state;
         for (const record of note.machines) ports.log({ event: "machine-measure", record, spans: machineSpans(record) });
         for (const record of note.jobs) ports.log({ event: "job-measure", record, spans: jobSpans(record) });
+        if (note.peers !== undefined) ports.log({ event: "peer-measure", record: note.peers });
         const nextFault = firstFault(report);
-        if (!busy(report) && report.waits.length === waits && nextFault === fault) return;
+        if (!busy(report) && report.waits.length === waits && nextFault === fault && note.peers === undefined) return;
         waits = report.waits.length;
         fault = nextFault;
         const { lives, jobs, ...rest } = report;

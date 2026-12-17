@@ -412,7 +412,7 @@ export function fakeWorld(options: FakeWorldOptions): FakeWorld {
           })),
         runners: runners
           .filter((runner) => sameName(runner.scope, scope))
-          .map((runner): SourceRunner => ({ runnerId: runner.runnerId, name: runner.name, online: runner.online, busy: runner.job !== null })),
+          .map((runner): SourceRunner => ({ runnerId: runner.runnerId, name: runner.name, online: runner.online, busy: runner.job !== null, labels: [...runner.labels] })),
         ...(organization === null ? {} : { scope: organizationScope(organization) }),
       });
     },
