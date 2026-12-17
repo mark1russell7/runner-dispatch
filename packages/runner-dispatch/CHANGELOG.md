@@ -1,5 +1,11 @@
 # Changes
 
+## 0.2.1
+
+### Patch Changes
+
+- ed9b3da: The template has the display and the fonts of the browser tests (`BROWSER_TEST_PACKAGES`). A job on a clone has no sudo, so `playwright install-deps chromium` finds each package that it needs.
+
 ## 0.2.0
 
 ### Minor Changes
