@@ -410,6 +410,7 @@ A host gives the dispatcher two ports. `JobSource` is the source of the jobs, fo
 - A method throws when it cannot give a complete answer. The dispatcher then has no fact, and it does not decide from a part of a list.
 - A view can miss a run that the dispatcher does not name, for one pass. It shows each named run that is not completed.
 - A view has each registration of the dispatcher. A machine with no job whose runner is not in the view goes to `done`.
+- A run of a view has the field `partial` when its list of jobs can miss a job. The dispatcher ends no machine from such a list.
 - A view can name its `scope`, for example an organization. Two views with the same scope show the same registrations. A view with no scope has the registrations of its repository.
 - The provider keeps the record of each machine. A dispatcher that starts again reads the run of a machine from it.
 - A port reads its signal. The dispatcher cannot stop a request that does not read the signal.
@@ -428,6 +429,8 @@ A host gives the dispatcher two ports. `JobSource` is the source of the jobs, fo
 - A machine goes to `done` when it stopped, the stop switch is on, the policy does not trust its run, or its timer fires.
 - The plan asks for one machine for each queued job of a trusted run, less the machines of the run that wait for a job.
 - A run with more machines than queued jobs loses the machines with no connected runner, the newest first.
+- A run with a partial list of jobs gives no `job.completed` and no `job.none`. GitHub can name one runner on two jobs, and a short list can show only the completed job.
+- Such a machine stays until a full list shows the end of its work. A timer, the stop switch, the trust rules and the provider can also end it.
 - The plan removes each registration of the dispatcher that has no job and no machine that works.
 - The plan removes a registration of a scope one time, also when each view of the scope shows it.
 - In a named scope, the plan keeps the registration of a machine whose repository has no view in the pass. The life of the machine decides at a later pass.
@@ -459,6 +462,7 @@ Two or more dispatchers can serve the same repositories and the same sizes, for 
 - The plan adopts no machine of the provider with a prefix of a peer. Such a machine is not in the count of the capacity.
 - With `after`, the memory keeps the time of the first pass that saw each queued job. A job that is not in the queue leaves the memory.
 - The dispatcher names the run of each such job in its request to the source. Thus a partial list of runs does not start the time again.
+- A job that a partial list of jobs leaves out stays in the memory with its time.
 - A job gets a machine when the memory has it for `after` seconds. A dispatcher that starts again has an empty memory, thus each time starts again.
 
 Thus a dispatcher with no `after` takes each job at once while it has capacity. A peer with `after` takes the jobs that wait, and it takes each job when the first dispatcher is down.
@@ -574,10 +578,12 @@ for (const record of note.jobs) log(record, jobSpans(record));
 - The time of an act of the dispatcher is exact. Examples are the request for a machine and a timer.
 - `machineSpans` gives the bounds of the spans of a machine: the start, the boot, the idle time, the job, the teardown and the life.
 - `jobSpans` gives the bounds of the queue time and the run time of a job.
-- The report of a pass gives the facts: `read`, `listed`, `viewed`, `jobs` and `asked`.
+- The report of a pass gives the facts: `read`, `listed`, `viewed`, `jobs`, `partial` and `asked`.
+- The field `partial` names each run whose list of jobs was partial. A job that such a list leaves out does not end its record.
+- A view with such a list is not the last read before an event of a job. Thus the bounds start at the last view with full lists.
 - A record `peer-measure/1` has the counts of [the other dispatchers](#the-other-dispatchers). `noteReport` gives it in the field `peers` when a pass changed a count.
 
-A property test on the fake world holds the bounds. It has random times, slow reads, failed reads and new starts of the dispatcher. Each true time is in its bounds.
+A property test on the fake world holds the bounds. It has random times, slow reads, failed reads, partial lists of jobs and new starts of the dispatcher. Each true time is in its bounds.
 
 - The bounds are correct when each view shows each run that is not complete, as the port `JobSource` states.
 - The memory of the measures is only in the process. After a new start, the record of an adopted machine has no time of its request.
@@ -660,7 +666,11 @@ Each list has pages of 100 items. A longer list needs one request for each page.
 - The count of a list of runs with a status is not exact on GitHub. Thus the view accepts a list that ends before its count, and a count that changes between two pages.
 - Such a read is a partial read. The view has each run that the source read, one time. When no list has a run that a machine names, the source reads that run with its own request.
 - The option `partial` gets the record of each partial read: the repository, the status, the count of the runs and the count of the list. Its field `total` is a counter of these reads.
-- The view throws for a list of runners or of jobs that changed between its pages, or that does not agree with its count. A missing runner can cause the removal of its machine.
+- The count of the list of the jobs of a run changes while the run adds its jobs. Thus the view accepts a list with fewer or more items than its count, and a count that changes.
+- The view then has each job that the source read, one time, and its run has the field `partial`. A job that is not in the list waits for the next pass.
+- The option `partialJobs` gets the record of each such read. The record has the repository, the run, its try, the count of the jobs and the count of the list. Its field `total` is a counter of these reads.
+- The view throws for a list of runners that changed between its pages, or that does not agree with its count. A missing runner can cause the removal of its machine.
+- The check of a runner group has the same strict rule for its list of repositories.
 - The view throws for a list of more than 1,000 runs. GitHub gives 1,000 runs at most for a list with a status.
 - The view throws for a job status that it does not know and for a run of a different repository. It also throws for a job of a different run and for a runner with no busy field.
 - The source examines each repository name before it puts the name in a path. `.` and `..` are not names.
@@ -1009,6 +1019,8 @@ Tests hold the GitHub source:
 - A dispatcher on the GitHub source does each served job one time, and no step of a job of a fork starts.
 - Tests with written answers hold each refusal: a bad shape, a list of runners that changed and a count that does not agree. They also hold an unexpected status.
 - A table of tests holds the partial reads: a short list of runs, or a changed count, gives the runs that the source read.
+- A second table holds the lists of jobs. A short list, or a list with one item more than its count, gives the jobs that the source read.
+- A test has one runner with two jobs and a short list that shows only the completed job. The machine stays until its other job ends.
 - No error text has a part of the body of an answer.
 - The source sends no request for a repository name that is not valid, and no request after the signal stops.
 

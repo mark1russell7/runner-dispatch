@@ -300,6 +300,7 @@ function scopeKey(observation: RepositoryObservation): string | null {
  * - It gives each life the events that the facts show, in the sequence of the document `MACHINE_LIFECYCLE`. A fact that is `null` gives no event.
  * - A machine goes to `done` when it stopped, the stop switch is on, the policy does not trust its run, or its timer fires.
  * - A machine that waits for a job goes to `done` when its run ended, or its runner has no registration.
+ * - A run with a partial list of jobs ends no machine: the list can leave out a job that a runner does. Its machines get no `job.completed` and no `job.none`.
  * - It serves the runs that the first list names before the other runs, in the order of the lines. A later line waits until the runs of the line before it have their machines.
  * - It asks for one machine for each queued job of a trusted run that names the run label. The machines of the run that wait for a job decrease the count.
  * - A free registration of a peer also decreases the count. It ends no machine of this dispatcher: the peer can do the same, and the job then has no machine.
@@ -369,6 +370,8 @@ export function plan(state: DispatchState, seen: Observation, config: DispatchCo
     const jobs = (run?.jobs ?? []).filter((job) => job.runner === name);
     const named = jobs.length > 0;
     const working = jobs.some((job) => job.status === "in_progress");
+    // A partial list can leave out the job that the runner does. Thus the machine stays until a full list, a timer or the provider ends it.
+    const partial = run?.partial === true;
     // GitHub can give the name of the runner to a job before the job starts. Only a completed job ends the work of a runner.
     const finished = named && jobs.every((job) => job.status === "completed");
     const online = runner?.online === true;
@@ -380,7 +383,7 @@ export function plan(state: DispatchState, seen: Observation, config: DispatchCo
       if (state === "asked") return machine === "operating" || online || busy || named ? "provider.made" : null;
       if (state === "made") return online || busy || named ? "runner.registered" : null;
       if (state === "registered") return busy || named ? "job.started" : null;
-      if (state === "busy") return view !== null && !working && (finished || (!named && !busy)) ? "job.completed" : null;
+      if (state === "busy") return view !== null && !partial && !working && (finished || (!named && !busy)) ? "job.completed" : null;
       return null;
     };
     let event = shown(entry.life.state);
@@ -401,7 +404,7 @@ export function plan(state: DispatchState, seen: Observation, config: DispatchCo
     else if (machine === "stopped") apply(entry, "provider.failed");
     else if (seen.stopped === true || place === undefined || trusted === false) apply(entry, "stop");
     // A runner with no registration gets no job: it did a job that the view does not show, or the source removed it.
-    else if (at !== "busy" && view !== null && (run === undefined || runner === undefined)) apply(entry, "job.none");
+    else if (at !== "busy" && view !== null && !partial && (run === undefined || runner === undefined)) apply(entry, "job.none");
     else {
       const timer = due(entry.life, now, times);
       if (timer !== null) apply(entry, timer);
@@ -485,7 +488,8 @@ export function plan(state: DispatchState, seen: Observation, config: DispatchCo
           const early = starts.filter((at) => now - at < (settings.after ?? 0) * 1000).length;
           if (need > 0) wanted.push({ run: key, size, line, need, early: Math.min(need, early) });
         }
-        if (short >= 0) continue;
+        // A partial list can leave out a queued job, so its run has no machine too many.
+        if (short >= 0 || run.partial === true) continue;
         // More machines than jobs: the machines with no connected runner end first, the newest first.
         // A connected runner can have a job that the source does not show yet. Thus it waits for its timer.
         const spare = waiting
@@ -591,7 +595,12 @@ export function plan(state: DispatchState, seen: Observation, config: DispatchCo
   });
 
   // A job that is not in the queue leaves the memory. A job of a repository that the pass did not see stays.
-  const unseen = (state.queued ?? []).filter((each) => observed(each.run.repository)?.view === null);
+  // A job that a partial list leaves out also stays, so its time does not start again.
+  const unseen = (state.queued ?? []).filter((each) => {
+    const view = observed(each.run.repository)?.view;
+    const run = view?.runs.find((shown) => sameRun(each.run, shown.run));
+    return view === null || (run?.partial === true && !run.jobs.some((job) => job.jobId === each.jobId));
+  });
   const memory = {
     ...(settings.after === undefined ? {} : { queued: [...unseen, ...remembered] }),
     ...(settings.peers === undefined ? {} : { peers: [...hidden, ...sights.values()] }),

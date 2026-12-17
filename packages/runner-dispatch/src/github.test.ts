@@ -11,6 +11,7 @@ import {
   type GitHubAnswer,
   type GitHubApi,
   type GitHubRequest,
+  type PartialJobList,
   type PartialRunList,
   type RunnerGroupFacts,
 } from "./github.ts";
@@ -387,24 +388,95 @@ describe("createGitHubSource: the pages of a list", () => {
     for (const [page, text] of cases) await expect(createGitHubSource({ api: paged(page).api }).view(REPO, [], signal)).rejects.toThrow(new Error(text));
   });
 
-  it("refuses a list of runners or of jobs that changed between its pages, that ended before its count, or that has more items than its count", async () => {
+  /** This function makes a client with the queued run 100, whose list of jobs has the pages of a function. */
+  const pagedJobs = (page: (number: number) => GitHubAnswer): Scripted =>
+    repository([runJson(100)], {}, [], (request) => (request.path === `/repos/${REPO}/actions/runs/100/attempts/1/jobs` ? page(Number(request.query["page"])) : null));
+
+  /** Each row has a name, the pages of the list of jobs, the jobs of the view with their status, and the record of the partial read. */
+  const partialJobs: readonly (readonly [
+    string,
+    (number: number) => GitHubAnswer,
+    readonly (readonly [number, string])[],
+    Pick<PartialJobList, "read" | "count" | "changed">,
+  ])[] = [
+    [
+      "a list that ends before its count",
+      (number) => ok({ total_count: 3, jobs: number === 1 ? [jobJson(1, 100), jobJson(2, 100)] : [] }),
+      [[1, "queued"], [2, "queued"]],
+      { read: 2, count: 3, changed: false },
+    ],
+    ["a list with a count and no job", () => ok({ total_count: 1, jobs: [] }), [], { read: 0, count: 1, changed: false }],
+    [
+      "a list with one item more than its count",
+      () => ok({ total_count: 1, jobs: [jobJson(1, 100), jobJson(2, 100)] }),
+      [[1, "queued"], [2, "queued"]],
+      { read: 2, count: 1, changed: false },
+    ],
+    [
+      "a list with one item more than its count on its second page",
+      (number) => ok({ total_count: 3, jobs: number === 1 ? [jobJson(1, 100), jobJson(2, 100)] : [jobJson(3, 100), jobJson(4, 100)] }),
+      [[1, "queued"], [2, "queued"], [3, "queued"], [4, "queued"]],
+      { read: 4, count: 3, changed: false },
+    ],
+    [
+      "a count that becomes larger between the pages",
+      (number) => ok({ total_count: number === 1 ? 2 : 3, jobs: number === 1 ? [jobJson(1, 100)] : [jobJson(2, 100), jobJson(3, 100)] }),
+      [[1, "queued"], [2, "queued"], [3, "queued"]],
+      { read: 3, count: 3, changed: true },
+    ],
+    [
+      "a job of the first page again on the second page, with its last status",
+      (number) => ok({ total_count: 3, jobs: number === 1 ? [jobJson(1, 100), jobJson(2, 100)] : [jobJson(2, 100, { status: "in_progress" })] }),
+      [[1, "queued"], [2, "in_progress"]],
+      { read: 2, count: 3, changed: false },
+    ],
+    [
+      "a short list with a job that does not wait for a runner yet",
+      (number) => ok({ total_count: 3, jobs: number === 1 ? [jobJson(1, 100), jobJson(2, 100, { status: "waiting" })] : [] }),
+      [[1, "queued"]],
+      { read: 2, count: 3, changed: false },
+    ],
+  ];
+  it.each(partialJobs)("accepts for the jobs of a run %s: it gives each job that it read one time, and it records the partial read", async (_name, page, jobs, record) => {
+    const reads: PartialJobList[] = [];
+    const lists: PartialRunList[] = [];
+    const source = createGitHubSource({ api: pagedJobs(page).api, partial: (read) => lists.push(read), partialJobs: (read) => reads.push(read) });
+    const view = await source.view(REPO, [], signal);
+    expect(view.runs.map((run) => run.jobs.map((job) => [job.jobId, job.status]))).toEqual([jobs]);
+    // The view marks the run, so the dispatcher does not end a machine from this list.
+    expect(view.runs.map((run) => run.partial)).toEqual([true]);
+    expect(reads).toEqual([{ repository: REPO, runId: 100, runAttempt: 1, ...record, total: 1 }]);
+    // The count of these reads increases with each such read. It is not the count of the partial reads of the lists of runs.
+    await source.view(REPO, [], signal);
+    expect(reads.map((read) => read.total)).toEqual([1, 2]);
+    expect(lists).toEqual([]);
+    // A source with no function for the partial reads gives the same view.
+    expect(await createGitHubSource({ api: pagedJobs(page).api }).view(REPO, [], signal)).toEqual(view);
+  });
+
+  it("records no partial read for a list of jobs that agrees with its count", async () => {
+    const reads: PartialJobList[] = [];
+    const at = pagedJobs((number) => ok({ total_count: 2, jobs: [jobJson(number, 100, number === 1 ? {} : { status: "waiting" })] }));
+    const view = await createGitHubSource({ api: at.api, partialJobs: (read) => reads.push(read) }).view(REPO, [], signal);
+    expect(view.runs.map((run) => run.jobs.map((job) => job.jobId))).toEqual([[1]]);
+    expect(view.runs.every((run) => !("partial" in run))).toBe(true);
+    expect(reads).toEqual([]);
+  });
+
+  it("refuses a list of runners that changed between its pages, that ended before its count, or that has more items than its count", async () => {
+    const path = `/repos/${REPO}/actions/runners`;
     const runnerJson = (id: number): unknown => ({ id, name: `rd-${id}`, status: "online", busy: false });
-    const lists: [string, string, (id: number) => unknown][] = [
-      [`/repos/${REPO}/actions/runners`, "runners", runnerJson],
-      [`/repos/${REPO}/actions/runs/100/attempts/1/jobs`, "jobs", (id) => jobJson(id, 100)],
+    const cases: [(number: number) => GitHubAnswer, string][] = [
+      [(number) => ok({ total_count: number === 1 ? 3 : 2, runners: [runnerJson(number)] }), `The list ${path} changed between its pages.`],
+      [(number) => ok({ total_count: 3, runners: number === 1 ? [runnerJson(1)] : [] }), `The list ${path} ended before its count of 3 items.`],
+      [() => ok({ total_count: 1, runners: [runnerJson(1), runnerJson(2)] }), `The list ${path} has 2 items, and its count is 1.`],
     ];
-    for (const [path, key, item] of lists) {
-      const cases: [(number: number) => GitHubAnswer, string][] = [
-        [(number) => ok({ total_count: number === 1 ? 3 : 2, [key]: [item(number)] }), `The list ${path} changed between its pages.`],
-        [(number) => ok({ total_count: 3, [key]: number === 1 ? [item(1)] : [] }), `The list ${path} ended before its count of 3 items.`],
-        [() => ok({ total_count: 1, [key]: [item(1), item(2)] }), `The list ${path} has 2 items, and its count is 1.`],
-      ];
-      for (const [page, text] of cases) {
-        const reads: PartialRunList[] = [];
-        const at = repository([runJson(100)], {}, [], (request) => (request.path === path ? page(Number(request.query["page"])) : null));
-        await expect(createGitHubSource({ api: at.api, partial: (read) => reads.push(read) }).view(REPO, [], signal)).rejects.toThrow(new Error(text));
-        expect(reads).toEqual([]);
-      }
+    for (const [page, text] of cases) {
+      const reads: unknown[] = [];
+      const record = (read: unknown): number => reads.push(read);
+      const at = repository([runJson(100)], {}, [], (request) => (request.path === path ? page(Number(request.query["page"])) : null));
+      await expect(createGitHubSource({ api: at.api, partial: record, partialJobs: record }).view(REPO, [], signal)).rejects.toThrow(new Error(text));
+      expect(reads).toEqual([]);
     }
   });
 
@@ -849,6 +921,57 @@ describe("fakeGitHubApi", () => {
   it("refuses a page size that is not a whole number from 1", () => {
     const world = fakeWorld({ clock: fakeClock(0), times: WORLD });
     expect(() => fakeGitHubApi(world, { pageSize: 0 })).toThrow(new RangeError("The page size of a fake API is not a whole number from 1."));
+  });
+});
+
+describe("the GitHub source on a fake world: a partial list of jobs", () => {
+  it("keeps the machine of a runner with two jobs while a short list shows only the completed job", async () => {
+    const clock = fakeClock(0);
+    const world = fakeWorld({ clock, times: WORLD });
+    const name = "rd-100-1-00000000";
+    let short = false;
+    // GitHub can give the name of one runner to two jobs. The job 900 is completed, and the runner does the job of the world.
+    const fake = fakeGitHubApi(world, {
+      answer: (request) => {
+        if (request.path !== `/repos/${REPO}/actions/runs/100/attempts/1/jobs`) return null;
+        const done = jobJson(900, 100, { status: "completed", runner_name: name });
+        const jobs = world.jobs().map((job) => jobJson(job.jobId, 100, { status: job.status, runner_name: job.runner }));
+        if (!short) return ok({ total_count: 1 + jobs.length, jobs: [done, ...jobs] });
+        return ok({ total_count: 1 + jobs.length, jobs: request.query["page"] === "1" ? [done] : [] });
+      },
+    });
+    const reads: PartialJobList[] = [];
+    const dispatcher = createDispatcher({
+      rules: RULES,
+      times: TIMES,
+      settings: SETTINGS,
+      source: createGitHubSource({ api: fake.api, partialJobs: (read) => reads.push(read) }),
+      provider: world.provider,
+      now: () => clock.now(),
+      suffix: countingSuffix(),
+      stopped: () => false,
+    });
+    const turn = async (): Promise<readonly string[]> => {
+      const report = await dispatcher.pass(signal);
+      await clock.advance(5000);
+      return report.destroys;
+    };
+    // The job runs from 3 s to 33 s.
+    world.addRun(runRecord(), [{ labels: ["run-100-1"], duration: 30_000 }]);
+    expect([await turn(), await turn()]).toEqual([[], []]);
+    short = true;
+    expect([await turn(), await turn()]).toEqual([[], []]);
+    expect(reads.map((read) => [read.read, read.count])).toEqual([[1, 2], [1, 2]]);
+    expect(world.jobs().map((job) => [job.status, job.runner])).toEqual([["in_progress", name]]);
+    short = false;
+    while (clock.now() < 60_000) await turn();
+    // The job ended on its machine, and the dispatcher destroyed the machine after the job.
+    expect(world.jobs().map((job) => job.result)).toEqual(["success"]);
+    expect(world.events().filter((event) => event.kind === "job-ended" || event.kind === "destroy-asked").map((event) => [event.kind, event.name])).toEqual([
+      ["job-ended", name],
+      ["destroy-asked", name],
+    ]);
+    expect(world.machines()).toEqual([]);
   });
 });
 

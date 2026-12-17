@@ -160,6 +160,7 @@ GitHubSourceOptions: build/github.chunk.d.ts#GitHubSourceOptions
 HELD_JOB_STATUSES: build/github.chunk.d.ts#HELD_JOB_STATUSES
 OPEN_RUN_STATUSES: build/github.chunk.d.ts#OPEN_RUN_STATUSES
 PAGE_SIZE: build/github.chunk.d.ts#PAGE_SIZE
+PartialJobList: build/github.chunk.d.ts#PartialJobList
 PartialRunList: build/github.chunk.d.ts#PartialRunList
 RUN_LIST_LIMIT: build/github.chunk.d.ts#RUN_LIST_LIMIT
 RunnerGroupCheck: build/github.chunk.d.ts#RunnerGroupCheck
@@ -363,6 +364,7 @@ interface GitHubSourceOptions<Signal extends StopSignal = StopSignal> {
   readonly runnerGroup?: number;
   readonly organization?: string;
   readonly partial?: (read: PartialRunList) => void;
+  readonly partialJobs?: (read: PartialJobList) => void;
 }
 
 ### build/github.chunk.d.ts#HELD_JOB_STATUSES
@@ -373,6 +375,17 @@ declare const OPEN_RUN_STATUSES: readonly ["queued", "in_progress", "requested",
 
 ### build/github.chunk.d.ts#PAGE_SIZE
 declare const PAGE_SIZE = 100;
+
+### build/github.chunk.d.ts#PartialJobList
+interface PartialJobList {
+  readonly repository: string;
+  readonly runId: number;
+  readonly runAttempt: number;
+  readonly read: number;
+  readonly count: number;
+  readonly changed: boolean;
+  readonly total: number;
+}
 
 ### build/github.chunk.d.ts#PartialRunList
 interface PartialRunList {
@@ -760,6 +773,7 @@ interface PassReport {
   readonly listed: boolean;
   readonly viewed: readonly string[];
   readonly jobs: readonly JobSight[];
+  readonly partial?: readonly RunKey[];
   readonly asked: readonly MachineAsk[];
   readonly stopped: boolean | null;
   readonly steps: readonly LifeStep[];
@@ -1146,6 +1160,7 @@ interface SourceJob extends JobRecord {
 interface SourceRun {
   readonly run: RunRecord;
   readonly jobs: readonly SourceJob[];
+  readonly partial?: boolean;
 }
 
 ### build/ports.chunk.d.ts#SourceRunner

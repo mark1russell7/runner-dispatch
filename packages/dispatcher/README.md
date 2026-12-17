@@ -231,6 +231,7 @@ node src/bin.ts /etc/runner-dispatch/program.json --round
 - A new count of bad lines, or a new error of the read of the first list, also gives one line `pass`.
 - The line `peer-measure` has the count of the jobs that a peer covers and the count of the jobs that wait for the time `after`. It comes at each change of a count, with a line `pass`.
 - The line `partial-run-list` has one partial read of a list of runs. Its field `list.total` counts these reads from the start of the program.
+- The line `partial-job-list` has one partial read of the list of the jobs of a run. Its field `list.total` counts these reads in the same way.
 
 The command makes the ports of Node.js in `src/cli.ts`:
 

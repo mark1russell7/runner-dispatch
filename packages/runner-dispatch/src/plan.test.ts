@@ -44,6 +44,8 @@ const job = (status: JobStatus, over: Partial<SourceJob> = {}): SourceJob => {
   return { repository: REPO, jobId: 1, runId, runAttempt: 1, labels: [`run-${runId}-1`], status, runner: null, ...over };
 };
 const run = (jobs: readonly SourceJob[], runId = 100, over: Partial<RunRecord> = {}): SourceRun => ({ run: runRecord(runId, over), jobs });
+/** This function gives a run whose list of jobs was partial. */
+const partialRun = (jobs: readonly SourceJob[]): SourceRun => ({ ...run(jobs), partial: true });
 const runner = (name: string, over: Partial<SourceRunner> = {}): SourceRunner => ({ runnerId: 7, name, online: false, busy: false, ...over });
 const record = (name: string, over: Partial<MachineRecord> = {}): MachineRecord => ({ name, size: "small", repository: REPO, runId: 100, runAttempt: 1, ...over });
 const life = (name: string, state: MachineState, at = 0, over: Partial<MachineRecord> = {}): DispatchLife => ({
@@ -395,6 +397,15 @@ describe("plan: the events of a life", () => {
     ["a new machine with a job that has the runner and did not start", "asked", { machines: [listed(A)], runners: [runner(A, { online: true, busy: true })], runs: [run([job("queued", { runner: A })])] }, ["provider.made", "runner.registered", "job.started"]],
     ["a completed job", "busy", { machines: [listed(A)], runners: [runner(A, { online: true, busy: true })], runs: [run([job("completed", { runner: A }), job("queued", { jobId: 2 })])] }, ["job.completed"]],
     ["a runner with no job", "busy", { machines: [listed(A)], runners: [runner(A, { online: true })], runs: [run([job("queued")])] }, ["job.completed"]],
+    // A partial list of jobs can leave out a job that the runner does. Thus it ends no machine.
+    ["a completed job in a partial list", "busy", { machines: [listed(A)], runners: [runner(A, { online: true, busy: true })], runs: [partialRun([job("completed", { runner: A })])] }, []],
+    ["a completed job in a partial list, on a new machine", "asked", { machines: [listed(A)], runners: [runner(A, { online: true, busy: true })], runs: [partialRun([job("completed", { runner: A })])] }, ["provider.made", "runner.registered", "job.started"]],
+    ["a runner with no job in a partial list", "busy", { machines: [listed(A)], runners: [runner(A, { online: true })], runs: [partialRun([job("queued")])] }, []],
+    ["a runner with no registration and a partial list", "registered", { machines: [listed(A)], runs: [partialRun([job("queued")])] }, []],
+    ["a partial list and a machine that stopped", "busy", { machines: [listed(A, "stopped")], runs: [partialRun([job("completed", { runner: A })])] }, ["provider.failed"]],
+    ["a partial list and a machine that is not there", "busy", { machines: [], runs: [partialRun([job("completed", { runner: A })])] }, ["provider.destroyed"]],
+    ["a partial list at the end of the time of a job", "busy", { now: 600_000, machines: [listed(A)], runs: [partialRun([job("completed", { runner: A })])] }, ["timer.job"]],
+    ["a partial list and the stop switch", "busy", { stopped: true, machines: [listed(A)], runs: [partialRun([job("completed", { runner: A })])] }, ["stop"]],
     ["a run that ended", "busy", { machines: [listed(A)] }, ["job.completed"]],
     ["a run that ended, before the machine operates", "asked", { machines: [listed(A, "making")] }, ["job.none"]],
     ["a run that ended, before the provider lists the machine", "asked", { machines: [] }, ["job.none"]],
@@ -548,6 +559,15 @@ describe("plan: more machines than jobs", () => {
     expect(result.destroys).toEqual([B, A]);
     expect(result.removals.map((each) => each.name)).toEqual([A, B]);
     expect(result.makes).toEqual([]);
+  });
+
+  it("ends no machine for a partial list of jobs, because the list can leave out a queued job", () => {
+    const lives = [life(A, "asked", 1000), life(B, "made", 3000)];
+    const facts = (runs: readonly SourceRun[]): Observation =>
+      seen({ now: 4000, runs, machines: [listed(A, "making"), listed(B)], runners: [runner(A, { runnerId: 1 }), runner(B, { runnerId: 2 })] });
+    const partial = plan(memory(...lives), facts([partialRun([job("queued")])]), CONFIG);
+    expect([partial.steps, partial.destroys, partial.removals, partial.makes]).toEqual([[], [], [], []]);
+    expect(events(plan(memory(...lives), facts([run([job("queued")])]), CONFIG))).toEqual([[A, "job.none"]]);
   });
 
   it("keeps a connected runner for the time of its timer, because it can have a job that the source does not show", () => {
@@ -843,6 +863,7 @@ describe("plan: each sequence of facts", () => {
       triggeringActor: fc.constantFrom("octo", "Octo"),
     }),
     jobs: fc.array(jobOf, { maxLength: 5 }),
+    partial: fc.boolean(),
   });
   const runnerOf = fc.record({ runnerId: fc.nat(50), name, online: fc.boolean(), busy: fc.boolean() });
   const view = fc.option(fc.record({ runs: fc.array(runOfSource, { maxLength: 4 }), runners: fc.array(runnerOf, { maxLength: 6 }) }), { nil: null });
@@ -915,10 +936,14 @@ describe("plan: each sequence of facts", () => {
           if (refused) expect(each.life.state).toBe("done");
         }
 
+        // A run with a partial list of jobs ends no machine: only a fact from a different read, or a timer, does.
+        const partial = (each: RunKey): boolean => view?.runs.find((candidate) => candidate.run.runId === each.runId)?.partial === true;
+        for (const step of result.steps) if (step.on === "job.completed" || step.on === "job.none") expect(partial(step.run)).toBe(false);
+
         // A machine does not wait for a job when a view that the pass has shows no registration of its runner.
         if (view !== null) {
           for (const each of result.state.lives) {
-            if (each.life.state === "busy" || each.life.state === "done") continue;
+            if (each.life.state === "busy" || each.life.state === "done" || partial(each.machine)) continue;
             expect(view.runners.some((candidate) => candidate.name === each.machine.name)).toBe(true);
           }
         }
@@ -1143,6 +1168,14 @@ describe("plan: the time after", () => {
     const blind = plan(first.state, seen({ now: 10_000, runs: null }), AFTER);
     expect(blind.state.queued).toEqual([{ run: KEY, jobId: 1, at: 0 }]);
     expect(plan(blind.state, seen({ now: 30_000, runs: one }), AFTER).makes).toHaveLength(1);
+  });
+
+  it("keeps the time of a job that a partial list leaves out, and drops a job that the list shows with a runner", () => {
+    const first = plan(EMPTY_STATE, seen({ now: 0, runs: two }), AFTER);
+    const short = plan(first.state, seen({ now: 10_000, runs: [partialRun([job("in_progress", { jobId: 2, runner: "x" })])] }), AFTER);
+    expect(short.state.queued).toEqual([{ run: KEY, jobId: 1, at: 0 }]);
+    expect(short.makes).toEqual([]);
+    expect(plan(short.state, seen({ now: 30_000, runs: one }), AFTER).makes).toHaveLength(1);
   });
 
   it("makes a machine only for the job that waited for the time", () => {

@@ -577,6 +577,32 @@ describe("a program on fakes", () => {
     ]);
   });
 
+  it("logs each partial read of a list of jobs with the count of such reads, and the pass does not fail", async () => {
+    const clock = fakeClock(0);
+    const world = fakeWorld({ clock, times: { boot: 2000, connect: 1000, destroy: 500 } });
+    world.addRun({ repository: REPO, runId: 100, runAttempt: 1, event: "push", headRepository: REPO, actor: "octo", triggeringActor: "octo" }, [
+      { labels: ["run-100-1"], duration: 4000 },
+    ]);
+    const pve = fakeProxmox({ pool: "runners", templates: [{ vmid: 9000, node: "pve1", agent: true }] });
+    const github = fakeGitHubApi(world).api as GitHubApi<AbortSignal>;
+    const more: GitHubApi<AbortSignal> = {
+      async request(request, signal) {
+        const answer = await github.request(request, signal);
+        return request.path.endsWith("/attempts/1/jobs") ? { ...answer, body: { ...(answer.body as object), total_count: 0 } } : answer;
+      },
+    };
+    const at = portsOf(more, wireOf(pve.api));
+    const prepared = await prepareProgram(programOf(), SECRETS, { ...at.ports, clock });
+    if (!prepared.ok) throw new Error(prepared.problems.join(" "));
+    const { source } = prepared.value.parts;
+    for (let pass = 0; pass < 2; pass += 1) expect((await source.view(REPO, [], new AbortController().signal)).runs.map((run) => run.jobs.length)).toEqual([1]);
+    const list = { repository: REPO, runId: 100, runAttempt: 1, read: 1, count: 0, changed: false };
+    expect(at.lines.filter((line) => line.event === "partial-job-list")).toEqual([
+      { event: "partial-job-list", list: { ...list, total: 1 } },
+      { event: "partial-job-list", list: { ...list, total: 2 } },
+    ]);
+  });
+
   it("answers the liveness probe on the port of its probe server, and closes the port at the shutdown", async () => {
     const port = await freePort();
     const url = livenessUrl({ host: "127.0.0.1", port });

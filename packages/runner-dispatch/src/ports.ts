@@ -28,8 +28,13 @@ export interface SourceJob extends JobRecord {
 export interface SourceRun {
   /** This field is the record that the source keeps of the run. */
   readonly run: RunRecord;
-  /** This list has each job of this try of the run. */
+  /** This list has each job of this try of the run. With `partial`, a job can be missing. */
   readonly jobs: readonly SourceJob[];
+  /**
+   * This optional field is `true` when the list of the jobs did not agree with its count. Then a job can be missing from `jobs`.
+   * The dispatcher ends no machine from such a list, and the measures end no record of a job from it.
+   */
+  readonly partial?: boolean;
 }
 
 /** This record is one runner registration of a repository or of an organization. */

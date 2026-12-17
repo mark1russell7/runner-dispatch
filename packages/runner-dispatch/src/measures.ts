@@ -2,7 +2,7 @@ import type { JobSight, PassReport, PeerReport } from "./dispatcher.ts";
 import { MACHINE_EVENTS, type MachineEvent, type MachineState } from "./lifecycle.ts";
 import { isObject, isRepositoryName } from "./policy.ts";
 import type { JobStatus } from "./ports.ts";
-import { foldName, isId, sameName, type RunKey } from "./records.ts";
+import { foldName, isId, sameName, sameRun, type RunKey } from "./records.ts";
 
 /** This constant is the format of a record of a machine. */
 export const MACHINE_MEASURE_FORMAT = "machine-measure/1";
@@ -95,7 +95,7 @@ export interface ViewRead {
 export interface MeasureState {
   /** This field is the start of the last read of the provider, or `null`. */
   readonly listed: number | null;
-  /** This list has the start of the last read of the view of each repository. */
+  /** This list has the start of the last read of the view of each repository with no partial list of jobs. */
   readonly views: readonly ViewRead[];
   /** This list has the start of the last pass that read the provider and the view of each repository. */
   readonly both: readonly ViewRead[];
@@ -192,6 +192,7 @@ const validSight = (sight: JobSight): boolean =>
  * It gives the record of each machine that the pass destroyed, and of each job that the pass showed complete.
  * It gives the record of the counts of the other dispatchers when the pass changed a count.
  * A machine that is not in the memory of the dispatcher after the pass also completes its record, also when it is not destroyed.
+ * A job that a partial list leaves out does not end its record. Such a view is also not the last read before an event: it does not show each job.
  *
  * Each time of a record comes from a read or from an act of the dispatcher. The bounds of a time contain the time of the event.
  * A test on a fake world with random times holds this.
@@ -203,6 +204,9 @@ const validSight = (sight: JobSight): boolean =>
 export function noteReport(state: MeasureState, report: PassReport): MeasureNote {
   const machines = new Map<string, MachineMeasure>(state.machines.map((record) => [record.machine, record]));
   const viewed = (repository: string): boolean => report.viewed.some((each) => sameName(each, repository));
+  const partial = report.partial ?? [];
+  /** This list has each repository of the pass whose view has no partial list of jobs. */
+  const full = report.viewed.filter((repository) => !partial.some((run) => sameName(run.repository, repository)));
 
   for (const ask of report.asked) {
     if (machines.has(ask.machine)) continue;
@@ -306,11 +310,13 @@ export function noteReport(state: MeasureState, report: PassReport): MeasureNote
   }
   for (const key of closed) {
     const repository = key.slice(0, key.lastIndexOf(" "));
-    if (!shown.has(key) && report.viewed.some((each) => foldName(each) === repository)) closed.delete(key);
+    // A partial list can leave out a complete job. Its key stays, or the next view starts its record again.
+    if (!shown.has(key) && full.some((each) => foldName(each) === repository)) closed.delete(key);
   }
   // A job of a read repository that the view does not show is complete: the view shows each run that is not complete.
+  // A partial list of the run is not such a proof: the record of the job stays open.
   for (const [key, record] of jobs) {
-    if (shown.has(key) || !viewed(record.repository)) continue;
+    if (shown.has(key) || !viewed(record.repository) || partial.some((run) => sameRun(run, record))) continue;
     const floor = later(readOf(state.views, record.repository), later(record.queued.after, record.started?.after ?? null));
     finishedJobs.push({ ...record, completed: { after: floor === null ? null : Math.min(floor, report.read), at: report.read } });
     jobs.delete(key);
@@ -322,7 +328,7 @@ export function noteReport(state: MeasureState, report: PassReport): MeasureNote
   return {
     state: {
       listed: report.listed ? report.at : state.listed,
-      views: withReads(state.views, report.viewed, report.at),
+      views: withReads(state.views, full, report.at),
       both: report.listed ? withReads(state.both, report.viewed, report.at) : state.both,
       machines: openMachines,
       jobs: [...jobs.values()],
