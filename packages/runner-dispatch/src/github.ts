@@ -377,19 +377,21 @@ export function createGitHubSource<Signal extends StopSignal = StopSignal>(optio
   /**
    * This function reads the jobs of one run, each job one time. A job on two pages has the status of its last page.
    * The count of the list changes while the run adds its jobs, so a partial read is not a failure. A missing job waits for the next pass.
+   * The run of a partial read has the field `partial`. Thus the dispatcher does not end a machine from such a list.
    */
-  const readJobs = async (base: string, run: RunRecord, signal: Signal): Promise<SourceJob[]> => {
+  const readJobs = async (base: string, run: RunRecord, signal: Signal): Promise<SourceRun> => {
     const { repository, runId, runAttempt } = run;
     const path = `${base}/actions/runs/${runId}/attempts/${runAttempt}/jobs`;
     const { items, count, changed } = await readPages(api, path, {}, "jobs", signal, Number.MAX_SAFE_INTEGER, "open");
     const jobs = new Map<unknown, SourceJob | null>();
     // The function `readJob` throws for a job with no id, so each key is the id of a job.
     for (const item of items) jobs.set(field(item, "id"), readJob(item, run));
-    if (changed || jobs.size !== count) {
+    const partial = changed || jobs.size !== count;
+    if (partial) {
       partialJobReads += 1;
       options.partialJobs?.({ repository, runId, runAttempt, read: jobs.size, count, changed, total: partialJobReads });
     }
-    return [...jobs.values()].filter((job): job is SourceJob => job !== null);
+    return { run, jobs: [...jobs.values()].filter((job): job is SourceJob => job !== null), ...(partial ? { partial } : {}) };
   };
 
   /** This function reads the runs of a repository that are not completed, and the jobs of each run. */
@@ -432,7 +434,7 @@ export function createGitHubSource<Signal extends StopSignal = StopSignal>(optio
       keep(found);
     }
     const sourceRuns: SourceRun[] = [];
-    for (const run of open.values()) sourceRuns.push({ run, jobs: await readJobs(base, run, signal) });
+    for (const run of open.values()) sourceRuns.push(await readJobs(base, run, signal));
     return sourceRuns;
   };
 
