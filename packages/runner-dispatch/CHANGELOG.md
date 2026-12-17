@@ -1,5 +1,19 @@
 # Changes
 
+## 0.2.0
+
+### Minor Changes
+
+- ac2aadc: Two or more dispatchers can serve the same repositories and sizes. The document `dispatch-settings/1` has two optional fields. With `peers`, the plan counts a free runner registration of another dispatcher as a machine that waits for a job. A registration with no connection counts only for the times `make` plus `register` after its first sight. The plan never removes such a registration, and it adopts no machine of a peer. With `after`, a job gets a machine only after it waited in the queue for this time. The report of a pass gives the two counts, and `noteReport` gives a record `peer-measure/1` at each change. A runner registration of a source has the optional field `labels`. Without the two fields, the plan is the same as before.
+  
+  MINOR: the exported union `WaitReason` gets the member `after`. This breaks a consumer that switches over each member of the union, and before 1.0.0 a breaking change raises MINOR. To update, add a case for `after`.
+
+### Patch Changes
+
+- 5b1c1f7: The GitHub source accepts a list of the jobs of a run that has fewer or more items than its count, and a count that changes between two pages. The count of such a list changes while the run adds its jobs. Before this change, each such read failed the view, and no runner started in that pass. The view has each job that the source read, one time. The new option `partialJobs` of `createGitHubSource` gets a record of each such read, with a counter. The lists of runners and of repositories keep the exact check.
+  
+  The run of such a list has the new optional field `partial`. The plan ends no machine from a partial list of jobs: the list can leave out a job that the runner does. The machine stays until a full list shows the end of its work. A timer, the stop switch, the trust rules and the provider can also end it. The report of a pass has the new optional field `partial` with these runs. A job that a partial list leaves out does not end its `job-measure/1` record.
+
 ## 0.1.13
 
 ### Patch Changes
