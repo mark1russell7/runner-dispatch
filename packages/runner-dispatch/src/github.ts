@@ -69,6 +69,27 @@ export interface PartialRunList {
   readonly total: number;
 }
 
+/**
+ * This record is one partial read of the list of the jobs of a run. The view has the jobs that the source read.
+ * The count of such a list changes while the run adds its jobs. Thus the list can have fewer or more items than its count.
+ */
+export interface PartialJobList {
+  /** This field is the repository of the run, as `owner/name`. */
+  readonly repository: string;
+  /** This field is the id of the run. */
+  readonly runId: number;
+  /** This field is the number of the try of the run. */
+  readonly runAttempt: number;
+  /** This field is the count of the different jobs that the source read. It includes the jobs that do not wait for a runner yet. */
+  readonly read: number;
+  /** This field is the count of the list, as its last page tells it. */
+  readonly count: number;
+  /** This field is `true` when two pages of the list had different counts. */
+  readonly changed: boolean;
+  /** This field is the count of the partial reads of lists of jobs from the start of the source, with this read. It is a counter: it only increases. */
+  readonly total: number;
+}
+
 /** This record has the options of a GitHub source. */
 export interface GitHubSourceOptions<Signal extends StopSignal = StopSignal> {
   /** This field is the client of the REST API. */
@@ -82,6 +103,8 @@ export interface GitHubSourceOptions<Signal extends StopSignal = StopSignal> {
   readonly organization?: string;
   /** This function gets each partial read of a list of runs with a status. Such a read does not make the view fail. A record has no credential. */
   readonly partial?: (read: PartialRunList) => void;
+  /** This function gets each partial read of the list of the jobs of a run. Such a read does not make the view fail. A record has no credential. */
+  readonly partialJobs?: (read: PartialJobList) => void;
 }
 
 /** This list has each status of a run that is not completed. The source lists the runs of each status. */
@@ -165,7 +188,8 @@ interface PagesRead {
  *
  * - An `exact` read throws when the list changes between its pages, or when the items and the count differ.
  * - A `partial` read accepts a list that ends before its count, and a count that changes between the pages.
- * - Each read throws for a list with more items than a count that did not change.
+ * - An `open` read is a partial read that also accepts a list with more items than its count.
+ * - Each other read throws for a list with more items than a count that did not change.
  */
 async function readPages<Signal extends StopSignal>(
   api: GitHubApi<Signal>,
@@ -174,7 +198,7 @@ async function readPages<Signal extends StopSignal>(
   key: string,
   signal: Signal,
   limit: number,
-  mode: "exact" | "partial",
+  mode: "exact" | "partial" | "open",
 ): Promise<PagesRead> {
   const items: unknown[] = [];
   let total: number | null = null;
@@ -200,7 +224,7 @@ async function readPages<Signal extends StopSignal>(
       break;
     }
   }
-  if (items.length > total && !changed) throw new Error(`The list ${path} has ${items.length} items, and its count is ${total}.`);
+  if (items.length > total && !changed && mode !== "open") throw new Error(`The list ${path} has ${items.length} items, and its count is ${total}.`);
   return { items, count: total, changed };
 }
 
@@ -348,6 +372,25 @@ export function createGitHubSource<Signal extends StopSignal = StopSignal>(optio
   const send = (request: GitHubRequest, signal: Signal): Promise<GitHubAnswer> => sendTo(api, request, signal);
   const list = (path: string, key: string, signal: Signal): Promise<readonly unknown[]> => listAll(api, path, key, signal);
   let partialReads = 0;
+  let partialJobReads = 0;
+
+  /**
+   * This function reads the jobs of one run, each job one time. A job on two pages has the status of its last page.
+   * The count of the list changes while the run adds its jobs, so a partial read is not a failure. A missing job waits for the next pass.
+   */
+  const readJobs = async (base: string, run: RunRecord, signal: Signal): Promise<SourceJob[]> => {
+    const { repository, runId, runAttempt } = run;
+    const path = `${base}/actions/runs/${runId}/attempts/${runAttempt}/jobs`;
+    const { items, count, changed } = await readPages(api, path, {}, "jobs", signal, Number.MAX_SAFE_INTEGER, "open");
+    const jobs = new Map<unknown, SourceJob | null>();
+    // The function `readJob` throws for a job with no id, so each key is the id of a job.
+    for (const item of items) jobs.set(field(item, "id"), readJob(item, run));
+    if (changed || jobs.size !== count) {
+      partialJobReads += 1;
+      options.partialJobs?.({ repository, runId, runAttempt, read: jobs.size, count, changed, total: partialJobReads });
+    }
+    return [...jobs.values()].filter((job): job is SourceJob => job !== null);
+  };
 
   /** This function reads the runs of a repository that are not completed, and the jobs of each run. */
   const readRuns = async (repository: string, runs: readonly RunKey[], signal: Signal): Promise<SourceRun[]> => {
@@ -389,12 +432,7 @@ export function createGitHubSource<Signal extends StopSignal = StopSignal>(optio
       keep(found);
     }
     const sourceRuns: SourceRun[] = [];
-    for (const run of open.values()) {
-      const path = `${base}/actions/runs/${run.runId}/attempts/${run.runAttempt}/jobs`;
-      const items = await list(path, "jobs", signal);
-      const jobs = items.map((item) => readJob(item, run)).filter((job): job is SourceJob => job !== null);
-      sourceRuns.push({ run, jobs });
-    }
+    for (const run of open.values()) sourceRuns.push({ run, jobs: await readJobs(base, run, signal) });
     return sourceRuns;
   };
 

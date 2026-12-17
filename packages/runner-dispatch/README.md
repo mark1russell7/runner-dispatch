@@ -622,7 +622,11 @@ Each list has pages of 100 items. A longer list needs one request for each page.
 - The count of a list of runs with a status is not exact on GitHub. Thus the view accepts a list that ends before its count, and a count that changes between two pages.
 - Such a read is a partial read. The view has each run that the source read, one time. When no list has a run that a machine names, the source reads that run with its own request.
 - The option `partial` gets the record of each partial read: the repository, the status, the count of the runs and the count of the list. Its field `total` is a counter of these reads.
-- The view throws for a list of runners or of jobs that changed between its pages, or that does not agree with its count. A missing runner can cause the removal of its machine.
+- The count of the list of the jobs of a run changes while the run adds its jobs. Thus the view accepts a list with fewer or more items than its count, and a count that changes.
+- The view then has each job that the source read, one time. A job that is not in the list waits for the next pass.
+- The option `partialJobs` gets the record of each such read. The record has the repository, the run, its try, the count of the jobs and the count of the list. Its field `total` is a counter of these reads.
+- The view throws for a list of runners that changed between its pages, or that does not agree with its count. A missing runner can cause the removal of its machine.
+- The check of a runner group has the same strict rule for its list of repositories.
 - The view throws for a list of more than 1,000 runs. GitHub gives 1,000 runs at most for a list with a status.
 - The view throws for a job status that it does not know and for a run of a different repository. It also throws for a job of a different run and for a runner with no busy field.
 - The source examines each repository name before it puts the name in a path. `.` and `..` are not names.
@@ -963,6 +967,7 @@ Tests hold the GitHub source:
 - A dispatcher on the GitHub source does each served job one time, and no step of a job of a fork starts.
 - Tests with written answers hold each refusal: a bad shape, a list of runners that changed and a count that does not agree. They also hold an unexpected status.
 - A table of tests holds the partial reads: a short list of runs, or a changed count, gives the runs that the source read.
+- A second table holds the lists of jobs. A short list, or a list with one item more than its count, gives the jobs that the source read.
 - No error text has a part of the body of an answer.
 - The source sends no request for a repository name that is not valid, and no request after the signal stops.
 
