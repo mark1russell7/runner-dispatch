@@ -973,15 +973,97 @@ describe("plan: the other dispatchers of the same repositories", () => {
     ["a registration with no labels covers the first size that wants a machine", [job("queued", large)], [runner(P1)], [], 1],
     ["a registration with no labels covers one job of one size", [job("queued"), job("queued", { jobId: 2, ...large })], [runner(P1)], ["large"], 1],
   ];
-  for (const [name, jobs, runners, sizes, covered] of rows) {
-    it(name, () => {
-      const result = plan(EMPTY_STATE, seen({ runs: [run(jobs)], runners }), PEERS);
-      expect(result.makes.map((each) => each.size)).toEqual(sizes);
-      expect(result.covered).toBe(covered);
-      expect(result.waits).toEqual([]);
-      expect(result.removals).toEqual([]);
+  // Each row also has one more small job, and one more free small registration of a peer that covers it.
+  // Thus a plan that does not count the registrations of the peers makes one machine too many in each row.
+  const more = job("queued", { jobId: 99 });
+  const cover = runner("ci-100-1-00000063", { ...small, runnerId: 99 });
+  const planOf = (jobs: readonly SourceJob[], runners: readonly SourceRunner[]): Plan =>
+    plan(EMPTY_STATE, seen({ runs: [run([...jobs, more])], runners: [...runners, cover] }), PEERS);
+  describe("the machines", () => {
+    for (const [name, jobs, runners, sizes] of rows) {
+      it(name, () => {
+        const result = planOf(jobs, runners);
+        expect(result.makes.map((each) => each.size)).toEqual(sizes);
+        expect(result.waits).toEqual([]);
+        expect(result.removals).toEqual([]);
+      });
+    }
+  });
+  describe("the count", () => {
+    for (const [name, jobs, runners, , covered] of rows) {
+      it(name, () => {
+        expect(planOf(jobs, runners).covered).toBe(covered + 1);
+      });
+    }
+  });
+
+  // The times make and register of the tests are 60 s each. Thus a registration with no connection covers a job for 120 s.
+  describe("the time of a registration with no connection", () => {
+    const one = [run([job("queued")])];
+    const at = (state: DispatchState, now: number, runners: readonly SourceRunner[], runs: readonly SourceRun[] | null = one): Plan =>
+      plan(state, seen({ now, runs, runners }), PEERS);
+    const sight = (time: number): unknown => [{ scope: `repository ${REPO}`, runnerId: 7, at: time }];
+
+    it("covers a job for the times make and register after its first sight, and then the job gets a machine", () => {
+      const first = at(EMPTY_STATE, 1000, [runner(P1, small)]);
+      expect(first.makes).toEqual([]);
+      expect(first.state.peers).toEqual(sight(1000));
+      const last = at(first.state, 120_999, [runner(P1, small)]);
+      expect(last.makes).toEqual([]);
+      const late = at(last.state, 121_000, [runner(P1, small)]);
+      expect(late.makes).toEqual([{ run: KEY, size: "small" }]);
+      expect(late.covered).toBe(0);
+      // The registration stays in the memory with its time. Thus it does not cover the job again, and the plan does not remove it.
+      expect(late.state.peers).toEqual(sight(1000));
+      expect(late.removals).toEqual([]);
+      expect(at(late.state, 126_000, [runner(P1, small)]).makes).toHaveLength(1);
     });
-  }
+
+    it("has no end for a registration that is connected", () => {
+      const first = at(EMPTY_STATE, 0, [runner(P1, small)]);
+      expect(at(first.state, 900_000, [runner(P1, { ...small, online: true })]).makes).toEqual([]);
+    });
+
+    it("also ends for a registration with no labels", () => {
+      const first = at(EMPTY_STATE, 0, [runner(P1)]);
+      expect(first.makes).toEqual([]);
+      expect(at(first.state, 120_000, [runner(P1)]).makes).toHaveLength(1);
+    });
+
+    it("starts for each registration at its own first sight", () => {
+      const pair = [run(two)];
+      const old = runner(P1, { ...small, runnerId: 1 });
+      const first = at(EMPTY_STATE, 0, [old], pair);
+      const next = at(first.state, 60_000, [old, runner(P2, { ...small, runnerId: 2 })], pair);
+      expect(next.makes).toEqual([]);
+      expect(at(next.state, 120_000, [old, runner(P2, { ...small, runnerId: 2 })], pair).makes).toHaveLength(1);
+    });
+
+    it("keeps the time when the pass did not see the repository, and drops a registration that is not there", () => {
+      const first = at(EMPTY_STATE, 0, [runner(P1, small)]);
+      const blind = at(first.state, 60_000, [], null);
+      expect(blind.state.peers).toEqual(sight(0));
+      expect(at(blind.state, 120_000, [runner(P1, small)]).makes).toHaveLength(1);
+      expect(at(first.state, 60_000, []).state.peers).toEqual([]);
+    });
+
+    it("has no memory of the registrations without the field peers", () => {
+      expect("peers" in plan(EMPTY_STATE, seen({ runs: one, runners: [runner(P1, small)] }), CONFIG).state).toBe(false);
+    });
+  });
+
+  it("adopts no machine of a peer, and does not count it in the capacity", () => {
+    const peer = (name: string): ProviderMachine => listed(name, "operating");
+    const settings = { ...PEERS.settings, capacity: 1 };
+    const result = plan(EMPTY_STATE, seen({ runs: [run([job("queued")])], machines: [peer(P1), peer(P2)] }), { ...PEERS, settings });
+    expect(result.adopted).toEqual([]);
+    expect(result.destroys).toEqual([]);
+    expect(result.state.lives).toEqual([]);
+    expect(result.makes).toHaveLength(1);
+    // A machine of its own prefix, or of a prefix that is not in the list, is adopted as before.
+    const other = "other-100-1-0000000a";
+    expect(plan(EMPTY_STATE, seen({ machines: [peer(P1), listed(A), listed(other)] }), PEERS).adopted).toEqual([A, other]);
+  });
 
   it("counts no registration of another prefix without the field peers, and gives no count", () => {
     const result = plan(EMPTY_STATE, seen({ runs: [run([job("queued")])], runners: [runner(P1, small)] }), CONFIG);
@@ -1101,7 +1183,7 @@ describe("plan: random views with peers", () => {
     const size = fc.constantFrom("small", "large");
     const runs = fc.constantFrom(100, 101);
     const oneJob = fc.record({ runId: runs, size, status: fc.constantFrom<JobStatus>("queued", "queued", "in_progress", "completed") });
-    const oneRunner = fc.record({ prefix: fc.constantFrom("ci", "lab", "other"), runId: runs, size, busy: fc.boolean(), online: fc.boolean(), labelled: fc.boolean() });
+    const oneRunner = fc.record({ prefix: fc.constantFrom("ci", "lab", "other"), runId: runs, size, busy: fc.boolean(), online: fc.boolean(), labelled: fc.boolean(), old: fc.boolean() });
     const oneLife = fc.record({ runId: runs, size, state: fc.constantFrom<MachineState>("asked", "made", "registered") });
     const after = fc.option(fc.constantFrom(0, 30), { nil: undefined });
     const hex = (index: number): string => index.toString(16).padStart(8, "0");
@@ -1129,9 +1211,11 @@ describe("plan: random views with peers", () => {
           ),
         ];
         const machines = own.map((each) => listed(each.machine.name, each.life.state === "asked" ? "making" : "operating", each.machine));
-        const result = plan(memory(...own), seen({ runs: views, runners, machines }), { ...CONFIG, settings });
+        // The memory saw each old registration first before the times make and register. The pass sees each other registration first.
+        const sights = peers.flatMap((each, index) => (each.old ? [{ scope: `repository ${REPO}`, runnerId: index + 100, at: -120_000 }] : []));
+        const result = plan({ ...memory(...own), peers: sights }, seen({ runs: views, runners, machines }), { ...CONFIG, settings });
         for (const runId of [100, 101]) {
-          const free = peers.filter((each) => each.runId === runId && !each.busy && each.prefix !== "other");
+          const free = peers.filter((each) => each.runId === runId && !each.busy && each.prefix !== "other" && (each.online || !each.old));
           let room = 0;
           for (const name of SETTINGS.sizes) {
             const queued = jobs.filter((each) => each.runId === runId && each.status === "queued" && each.size === name).length;

@@ -76,9 +76,18 @@ describe("parseProgram", () => {
 
   it("reads the settings of two dispatchers for one repository: the peers and the time after", () => {
     const settings = { format: "dispatch-settings/1", prefix: "rdb", capacity: 2, sizes: ["small"], standard: "small", peers: ["rda"], after: 30 };
-    const read = parseProgram(doc({ settings }));
+    const proxmox = { ...(doc()["proxmox"] as object), vmids: { low: 9101, high: 9199 } };
+    const read = parseProgram(doc({ settings, proxmox }));
     expect(read.ok ? [] : read.problems).toEqual([]);
     expect(read.ok && read.value.settings).toEqual({ prefix: "rdb", capacity: 2, sizes: ["small"], standard: "small", peers: ["rda"], after: 30 });
+  });
+
+  it("refuses peers with the Proxmox provider and no range of VMIDs, and takes them with the folder provider", () => {
+    const settings = { format: "dispatch-settings/1", prefix: "rdb", capacity: 2, sizes: ["small"], standard: "small", peers: ["rda"] };
+    const read = parseProgram(doc({ settings }));
+    expect(read.ok ? [] : read.problems).toEqual(["The settings have the field peers, but there is no field proxmox.vmids. Give each dispatcher its own range of VMIDs."]);
+    expect(parseProgram(doc({ ...FOLDER, settings })).ok).toBe(true);
+    expect(parseProgram(doc({ settings: { ...settings, peers: [] } })).ok).toBe(true);
   });
 
   it("reads a document with the folder provider and a Windows path of the root", () => {
@@ -356,6 +365,8 @@ describe("prepareProgram", () => {
     expect([first?.settings.peers, second?.settings.peers]).toEqual([[second?.settings.prefix], [first?.settings.prefix]]);
     expect(first?.settings.after).toBeUndefined();
     expect(second?.settings.after).toBeGreaterThan(first?.times.pass ?? Number.POSITIVE_INFINITY);
+    expect(first?.proxmox?.pool).not.toBe(second?.proxmox?.pool);
+    expect(first?.proxmox?.url).not.toBe(second?.proxmox?.url);
     expect(first?.proxmox?.vmids?.high).toBeLessThan(second?.proxmox?.vmids?.low ?? 0);
   });
 
@@ -521,7 +532,8 @@ describe("a program on fakes", () => {
       { labels: ["run-100-1"], duration: 4000 },
     ]);
     const settings = { format: "dispatch-settings/1", prefix: "rdb", capacity: 1, sizes: ["small"], standard: "small", peers: ["rda"], after: 30 };
-    const prepared = await prepareProgram(programOf({ settings }), SECRETS, { ...at.ports, clock, suffix: countingSuffix() });
+    const proxmox = { ...(doc()["proxmox"] as object), vmids: { low: 9101, high: 9199 } };
+    const prepared = await prepareProgram(programOf({ settings, proxmox }), SECRETS, { ...at.ports, clock, suffix: countingSuffix() });
     if (!prepared.ok) throw new Error(prepared.problems.join(" "));
     const dispatcher = createDispatcher<AbortSignal>({ ...prepared.value.parts, now: () => clock.now(), suffix: countingSuffix() });
     const signal = new AbortController().signal;

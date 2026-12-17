@@ -255,6 +255,7 @@ function readLoop(value: unknown, problems: string[]): LoopTimes | null {
  * - The field `loop` has the times of the loop. They keep the time `pass` of the machines.
  * - The document has one provider: the field `proxmox` or the field `folder`.
  * - Proxmox VE has a template for each size of the settings.
+ * - A program with Proxmox VE and with `settings.peers` has its own range `proxmox.vmids`. Thus it does not see the machines of a peer.
  *
  * @param value - The parsed JSON of the document
  * @returns The program, or each problem
@@ -294,6 +295,9 @@ export function parseProgram(value: unknown): Result<Program> {
   if (settings.ok && proxmox !== null) {
     for (const size of settings.settings.sizes) {
       if (!Object.hasOwn(proxmox.sizes, size)) problems.push(`The size ${size} of the settings has no template in the field proxmox.sizes.`);
+    }
+    if ((settings.settings.peers ?? []).length > 0 && proxmox.vmids === null) {
+      problems.push("The settings have the field peers, but there is no field proxmox.vmids. Give each dispatcher its own range of VMIDs.");
     }
   }
   if (problems.length > 0 || !rules.ok || !times.ok || !settings.ok || loop === null || github === null) return { ok: false, problems };

@@ -13,7 +13,7 @@ import { firstLineOf, type FirstEntry } from "./first-list.ts";
 import { decide, type TrustRules } from "./policy.ts";
 import type { MachineStatus, ProviderMachine, RepositoryView, SourceRunner } from "./ports.ts";
 import { foldName, isId, runLabel, sameName, sameRun, type MachineRecord, type RunKey } from "./records.ts";
-import { parseMachineName, sizeOfLabels, type DispatchSettings } from "./settings.ts";
+import { parseMachineName, parsePeerName, sizeOfLabels, type DispatchSettings } from "./settings.ts";
 
 /** This record is one machine in the memory of the dispatcher: its record and the present point of its life. */
 export interface DispatchLife {
@@ -43,6 +43,16 @@ export interface QueuedJob {
   readonly at: number;
 }
 
+/** This record is one runner registration of a peer in the memory of a dispatcher, with the time that the dispatcher saw it first. */
+export interface PeerSight {
+  /** This field is the key of the scope of the registration: a named scope, or the repository of the view. */
+  readonly scope: string;
+  /** This field is the id of the registration. */
+  readonly runnerId: number;
+  /** This field is the time of the first pass that saw the registration, in milliseconds. */
+  readonly at: number;
+}
+
 /** This record is the memory of a dispatcher. A dispatcher that starts again has the empty memory. */
 export interface DispatchState {
   /** This list has each machine that is not in the state `destroyed`. */
@@ -51,6 +61,8 @@ export interface DispatchState {
   readonly failures: readonly RunFailures[];
   /** This optional list has each queued job of a trusted run. It is there only when the settings have the field `after`. */
   readonly queued?: readonly QueuedJob[];
+  /** This optional list has each runner registration of a peer that the views show. It is there only when the settings have the field `peers`. */
+  readonly peers?: readonly PeerSight[];
 }
 
 /** This value is the memory of a dispatcher that starts. */
@@ -249,14 +261,15 @@ interface PeerCount {
 /**
  * This function counts the registrations of the peers for one run. A registration with a job is not in the count.
  * A registration whose labels name no size of the settings is not in the count: it is for jobs that this dispatcher does not serve.
+ * A registration that is `late` is not in the count: its machine had its full time to connect the runner.
  */
-function peersOf(runners: readonly SourceRunner[], run: RunKey, settings: DispatchSettings): PeerCount {
+function peersOf(runners: readonly SourceRunner[], run: RunKey, settings: DispatchSettings, late: (runner: SourceRunner) => boolean): PeerCount {
   const count: PeerCount = { sized: new Map(), loose: 0 };
   const seen = new Set<number>();
   for (const runner of runners) {
     if (runner.busy || seen.has(runner.runnerId)) continue;
-    const named = (settings.peers ?? []).map((prefix) => parseMachineName(prefix, runner.name)).find((each) => each !== null);
-    if (named?.runId !== run.runId || named.runAttempt !== run.runAttempt) continue;
+    const named = parsePeerName(settings, runner.name);
+    if (named?.runId !== run.runId || named.runAttempt !== run.runAttempt || late(runner)) continue;
     seen.add(runner.runnerId);
     const { labels } = runner;
     if (labels === undefined) {
@@ -283,12 +296,15 @@ function scopeKey(observation: RepositoryObservation): string | null {
  * This function is the decision of one pass of the dispatcher. It reads the memory and the facts of the pass, and it has no effect.
  *
  * - It adopts each machine of the provider that the memory does not have. Thus a dispatcher that starts again finds each machine.
+ * - It does not adopt a machine with the prefix of a peer. Such a machine is also not in the count of the capacity.
  * - It gives each life the events that the facts show, in the sequence of the document `MACHINE_LIFECYCLE`. A fact that is `null` gives no event.
  * - A machine goes to `done` when it stopped, the stop switch is on, the policy does not trust its run, or its timer fires.
  * - A machine that waits for a job goes to `done` when its run ended, or its runner has no registration.
  * - It serves the runs that the first list names before the other runs, in the order of the lines. A later line waits until the runs of the line before it have their machines.
  * - It asks for one machine for each queued job of a trusted run that names the run label. The machines of the run that wait for a job decrease the count.
  * - A free registration of a peer also decreases the count. It ends no machine of this dispatcher: the peer can do the same, and the job then has no machine.
+ * - A registration of a peer with no connection decreases the count only for the times `make` plus `register` after its first sight.
+ *   Thus a peer that registered a runner and then stopped does not hold the job.
  * - With the time `after`, a job gets a machine only when the memory has it for this time. The machines that wait go to the oldest jobs.
  * - It removes each runner registration of the dispatcher that has no job and no machine that works. It removes a registration of a scope one time.
  *
@@ -311,7 +327,7 @@ export function plan(state: DispatchState, seen: Observation, config: DispatchCo
   const status = new Map<string, MachineStatus>();
   for (const listed of seen.machines ?? []) {
     const { name } = listed.machine;
-    if (status.has(name)) continue;
+    if (status.has(name) || parsePeerName(settings, name) !== null) continue;
     status.set(name, listed.status);
     if (!entries.has(name)) {
       entries.set(name, { machine: listed.machine, life: startLife(now), ended: false });
@@ -392,6 +408,24 @@ export function plan(state: DispatchState, seen: Observation, config: DispatchCo
     }
   }
 
+  // The registrations of the peers that the views show, each with the time of its first sight.
+  const sights = new Map<string, PeerSight>();
+  const sightKey = (scope: string, runnerId: number): string => `${scope}\n${runnerId}`;
+  const before = new Map((state.peers ?? []).map((each) => [sightKey(each.scope, each.runnerId), each]));
+  const scopes = new Set<string>();
+  for (const place of seen.views) {
+    const scope = scopeKey(place);
+    if (place.view === null || scope === null) continue;
+    scopes.add(scope);
+    for (const { runnerId, name } of place.view.runners) {
+      const key = sightKey(scope, runnerId);
+      if (!sights.has(key) && parsePeerName(settings, name) !== null) sights.set(key, before.get(key) ?? { scope, runnerId, at: now });
+    }
+  }
+  // A registration of a scope that the pass did not see stays in the memory.
+  const hidden = [...before.values()].filter((each) => !scopes.has(each.scope));
+  const connectTime = (times.make + times.register) * 1000;
+
   // The queued jobs of each trusted run, against the machines of the run that wait for a job.
   const waits: PlannedWait[] = [];
   const wanted: Wanted[] = [];
@@ -401,7 +435,10 @@ export function plan(state: DispatchState, seen: Observation, config: DispatchCo
     state.queued?.find((each) => each.jobId === jobId && sameRun(each.run, run))?.at ?? now;
   let covered = 0;
   for (const place of seen.views) {
-    if (place.view === null) continue;
+    const scope = scopeKey(place);
+    if (place.view === null || scope === null) continue;
+    const late = (runner: SourceRunner): boolean =>
+      !runner.online && now - (sights.get(sightKey(scope, runner.runnerId))?.at ?? now) >= connectTime;
     for (const run of place.view.runs) {
       const record = run.run;
       if (!isId(record.runId) || !isId(record.runAttempt) || !sameName(record.repository, place.repository)) continue;
@@ -433,11 +470,11 @@ export function plan(state: DispatchState, seen: Observation, config: DispatchCo
         }
       }
       if (refused > 0) waits.push({ run: key, jobs: refused, reason: "label", text: WAIT_TEXT.label });
-      const peers = peersOf(place.view.runners, key, settings);
+      const peers = peersOf(place.view.runners, key, settings, late);
       for (const size of new Set([...settings.sizes, ...group.map((entry) => entry.machine.size)])) {
         const waiting = group.filter((entry) => entry.machine.size === size);
-        const sights = queued.get(size) ?? [];
-        const short = sights.length - waiting.length;
+        const starts = queued.get(size) ?? [];
+        const short = starts.length - waiting.length;
         if (short > 0) {
           const sized = Math.min(short, peers.sized.get(size) ?? 0);
           const loose = Math.min(short - sized, peers.loose);
@@ -445,7 +482,7 @@ export function plan(state: DispatchState, seen: Observation, config: DispatchCo
           covered += sized + loose;
           const need = short - sized - loose;
           // The machines that wait are for the jobs that came first. Thus the jobs with no machine are the newest jobs.
-          const early = sights.filter((at) => now - at < (settings.after ?? 0) * 1000).length;
+          const early = starts.filter((at) => now - at < (settings.after ?? 0) * 1000).length;
           if (need > 0) wanted.push({ run: key, size, line, need, early: Math.min(need, early) });
         }
         if (short >= 0) continue;
@@ -555,7 +592,10 @@ export function plan(state: DispatchState, seen: Observation, config: DispatchCo
 
   // A job that is not in the queue leaves the memory. A job of a repository that the pass did not see stays.
   const unseen = (state.queued ?? []).filter((each) => observed(each.run.repository)?.view === null);
-  const memory = settings.after === undefined ? {} : { queued: [...unseen, ...remembered] };
+  const memory = {
+    ...(settings.after === undefined ? {} : { queued: [...unseen, ...remembered] }),
+    ...(settings.peers === undefined ? {} : { peers: [...hidden, ...sights.values()] }),
+  };
 
   const lives: DispatchLife[] = [];
   for (const entry of entries.values()) {

@@ -103,6 +103,7 @@ export {
   type PlannedRemoval,
   type PlannedWait,
   type QueuedJob,
+  type PeerSight,
   type RepositoryObservation,
   type RunFailures,
   type WaitReason,

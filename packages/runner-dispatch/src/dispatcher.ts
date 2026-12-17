@@ -17,7 +17,7 @@ import {
 import { parseTrustRules, show, TRUST_RULES_FORMAT, type TrustRules } from "./policy.ts";
 import type { JobSource, JobStatus, MachineProvider, ProviderMachine, StopSignal, ViewAnswer, ViewRequest } from "./ports.ts";
 import { runLabel, sameName, sameRun, type MachineRecord, type RunKey } from "./records.ts";
-import { machineName, runnerLabels, settingsProblems, type DispatchSettings } from "./settings.ts";
+import { machineName, parsePeerName, runnerLabels, settingsProblems, type DispatchSettings } from "./settings.ts";
 
 /** This record has the parts of a dispatcher: its documents, its two ports, its clock and its stop switch. */
 export interface DispatcherOptions<Signal extends StopSignal = StopSignal> {
@@ -265,12 +265,17 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
       fail("machines", "", error);
     }
 
-    // The source gets the run of each machine, also of a machine that the memory does not have.
-    const known: readonly MachineRecord[] = [...state.lives.map((each) => each.machine), ...(machines ?? []).map((each) => each.machine)];
+    // The source gets the run of each machine, also of a machine that the memory does not have. A machine of a peer is not a machine of this dispatcher.
+    // It also gets the run of each queued job of the memory. Thus a partial list of runs does not start the time after of a job again.
+    const known: readonly RunKey[] = [
+      ...state.lives.map((each) => runOf(each.machine)),
+      ...(machines ?? []).filter((each) => parsePeerName(settings, each.machine.name) === null).map((each) => runOf(each.machine)),
+      ...(state.queued ?? []).map((each) => each.run),
+    ];
     const requests: ViewRequest[] = rules.repositories.map((repository) => {
       const runs: RunKey[] = [];
-      for (const machine of known) {
-        if (sameName(machine.repository, repository) && !runs.some((run) => sameRun(machine, run))) runs.push(runOf(machine));
+      for (const each of known) {
+        if (sameName(each.repository, repository) && !runs.some((run) => sameRun(each, run))) runs.push(each);
       }
       return { repository, runs };
     });

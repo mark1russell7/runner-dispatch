@@ -19,7 +19,8 @@ export interface DispatchSettings {
   /**
    * This optional list has the prefix of each other dispatcher that serves the same repositories and sizes.
    * A runner registration of such a prefix with no job counts as one machine of its run that waits for a job.
-   * The dispatcher removes no registration of these prefixes.
+   * A registration with no connection counts only for the times `make` plus `register` after the first pass that saw it.
+   * The dispatcher removes no registration of these prefixes, and it adopts no machine of them.
    */
   readonly peers?: readonly string[];
   /**
@@ -171,6 +172,21 @@ export function parseMachineName(prefix: string, name: string): RunLabelParts | 
   const parts = name.split("-");
   if (parts.length !== 4 || parts[0] !== prefix || !SUFFIX.test(parts[3] ?? "")) return null;
   return parseRunLabel(`run-${parts[1]}-${parts[2]}`);
+}
+
+/**
+ * This function reads the name of a machine of a peer: a name that `machineName` gives for a prefix of the field `peers`.
+ *
+ * @param settings - The settings of the dispatcher
+ * @param name - The name of a machine or of a runner
+ * @returns The id of the run and the number of its try, or `null` when the name is not a name of a peer
+ */
+export function parsePeerName(settings: DispatchSettings, name: string): RunLabelParts | null {
+  for (const prefix of settings.peers ?? []) {
+    const parts = parseMachineName(prefix, name);
+    if (parts !== null) return parts;
+  }
+  return null;
 }
 
 /**
