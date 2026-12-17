@@ -250,6 +250,7 @@ fakeWorld: build/testing.d.ts#fakeWorld
 ## ./template (build/template.d.ts): names
 
 Argv: build/template.d.ts#Argv
+BROWSER_TEST_PACKAGES: build/template.d.ts#BROWSER_TEST_PACKAGES
 BuildInputs: build/template.d.ts#BuildInputs
 BuildResult: build/template.d.ts#BuildResult
 CHROME_CHANNEL_PATH: build/template.d.ts#CHROME_CHANNEL_PATH
@@ -1381,6 +1382,9 @@ declare function withMac(device: string, mac: string): string | null;
 
 ### build/template.d.ts#Argv
 export type Argv = readonly [string, ...string[]];
+
+### build/template.d.ts#BROWSER_TEST_PACKAGES
+export declare const BROWSER_TEST_PACKAGES: readonly string[];
 
 ### build/template.d.ts#BuildInputs
 export interface BuildInputs {

@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 import { MACHINE_LAYOUT } from "./machine.ts";
 import { MACHINE_FILES } from "./proxmox.ts";
 import {
+  BROWSER_TEST_PACKAGES,
   buildTemplate,
   CHROME_CHANNEL_PATH,
   GUEST_BROWSER,
@@ -342,6 +343,15 @@ describe("installSteps", () => {
     const check = SMOKE_CHECKS.find((entry) => entry.argv.includes(CHROME_CHANNEL_PATH));
     expect(check?.argv.slice(0, 4)).toEqual(["runuser", "-u", MACHINE_LAYOUT.user, "--"]);
     expect(check?.expect).toBe("zero");
+  });
+
+  // A job on a clone has no sudo, and the template has no package lists. Thus `playwright install-deps` finds a
+  // missing package only by name, and it cannot install the package. Each package of the browser tests is in the template.
+  it("installs the display and the fonts of the browser tests with the browser", () => {
+    expect(BROWSER_TEST_PACKAGES).toEqual(expect.arrayContaining(["xvfb", "fonts-noto-color-emoji", "fonts-freefont-ttf"]));
+    const install = steps.find((step) => step.kind === "run" && step.argv.includes("install") && step.argv.includes("chromium"));
+    expect(install?.kind === "run" ? BROWSER_TEST_PACKAGES.filter((name) => !install.argv.includes(name)) : ["no install step"]).toEqual([]);
+    expect(new Set(GUEST_PACKAGES).size).toBe(GUEST_PACKAGES.length);
   });
 
   it("installs each file of the guest to its target, before the enable of the units", () => {

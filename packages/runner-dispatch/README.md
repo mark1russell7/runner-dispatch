@@ -865,6 +865,7 @@ The build has these steps:
 3. Each install step (`installSteps`) goes through the guest agent as a command with its arguments. No step starts a shell. The steps:
    - The libraries of the runner program and the usual tools of a job.
    - A browser: the Chromium of Debian. A link at `/opt/google/chrome/chrome` gives it to a job that asks Playwright for the channel `chrome`, as on the runner images of GitHub.
+   - The display and the fonts of the browser tests (`BROWSER_TEST_PACKAGES`): the packages that `playwright install-deps chromium` adds. A job has no sudo, so the template has them.
    - The runner program of a fixed version, with a comparison of its SHA-256.
    - This package of a fixed version from npm, with a comparison of its SHA-512.
    - The units of systemd and the network file of the clones. No cloud-init and no ssh in a clone.
