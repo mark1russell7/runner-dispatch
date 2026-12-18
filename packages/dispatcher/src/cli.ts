@@ -16,7 +16,7 @@ import { createRestClient, type RestClientOptions } from "@procedures/gh";
 import { nodeProcess } from "@mark1russell7/service";
 import { nodeFolderStore } from "./folders.ts";
 import { round, ROUND_PASSES } from "./index.ts";
-import { parseProgram, prepareProgram, readSecrets, runProgram, SECRET_VARIABLES, type LogLine, type ProgramPorts } from "./program.ts";
+import { parseProgram, prepareProgram, privilegeProblems, readSecrets, runProgram, SECRET_VARIABLES, type LogLine, type ProgramPorts } from "./program.ts";
 import { proxmoxTransport } from "./transport.ts";
 
 /** This constant is the suffix of the variable that gives the path of the file of a token. */
@@ -30,7 +30,7 @@ export const USAGE: string = [
   "Usage: runner-dispatch <program.json> [--check | --round]",
   "",
   "  <program.json>  The document dispatcher-program/1 of the program",
-  "  --check         Prepare the program, write its log lines, and stop before the first pass",
+  "  --check         Prepare the program, compare the privileges of the token of Proxmox VE, and stop before the first pass",
   `  --round         Do passes until a pass is settled, at most ${ROUND_PASSES}, then stop`,
   "  -h, --help      This text",
   "",
@@ -238,7 +238,7 @@ const namesProxmox = (value: unknown): boolean =>
 /**
  * This function is the command. It reads the program and its tokens, and it prepares the program.
  *
- * - With `--check`, it stops after the preparation.
+ * - With `--check`, it compares the privileges of the token of Proxmox VE with the program, and it stops after the preparation.
  * - With `--round`, it does passes until a pass is settled, at most `ROUND_PASSES`. A signal SIGINT or SIGTERM stops the round.
  * - Else it starts the service, and it waits for its exit.
  *
@@ -298,6 +298,11 @@ export async function main(args: readonly string[], io: CliIo, over: Partial<Pro
       return 1;
     }
     if (command.mode === "check") {
+      const missing = await privilegeProblems(program.value, secrets.value, ports);
+      if (missing.length > 0) {
+        for (const problem of missing) err(problem);
+        return 1;
+      }
       out(JSON.stringify({ event: "checked" }));
       return 0;
     }

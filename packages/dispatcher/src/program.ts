@@ -1,11 +1,16 @@
 import {
+  EMPTY_ALARMS,
   EMPTY_MEASURES,
   jobSpans,
+  machineFacts,
   machineSpans,
+  noteAlarms,
   noteReport,
   parseDispatchSettings,
   parseMachineTimes,
   parseTrustRules,
+  type AlarmChange,
+  type AlarmState,
   type DispatchSettings,
   type JobMeasure,
   type JobSpans,
@@ -20,12 +25,13 @@ import {
 } from "@mark1russell7/runner-dispatch";
 import { createFolderProvider, type FolderStore } from "@mark1russell7/runner-dispatch/folder";
 import { checkRunnerGroup, createGitHubSource, type GitHubApi, type PartialJobList, type PartialRunList, type RunnerGroupCheck } from "@mark1russell7/runner-dispatch/github";
-import { createProxmoxProvider, type MachineFiles, type ProxmoxSize, type VmidRange } from "@mark1russell7/runner-dispatch/proxmox";
+import { checkPrivileges, createProxmoxProvider, type MachineFiles, type PrivilegeCheck, type ProxmoxSize, type VmidRange } from "@mark1russell7/runner-dispatch/proxmox";
 import { createProxmoxClient, isProxmoxToken, proxmoxUrlProblems, type ProxmoxTransport } from "@mark1russell7/runner-dispatch/proxmox-client";
 import { lint } from "@mark1russell7/service";
 import type { Clock, Finding, Lifecycle, ProcessPort, Scenario, ServiceBuilder, ServiceDescription } from "@mark1russell7/service";
 import { probeServer } from "@mark1russell7/service/http";
 import { declare, loopProblems, PROFILES, withDrain, type LoopTimes, type RoundParts, type RoundResult } from "./index.ts";
+import { dispatchMetrics, NO_ALARMS, type AlarmValues, type DispatchMeter } from "./telemetry.ts";
 
 const s = (value: number) => ({ value, unit: "s" });
 
@@ -350,6 +356,8 @@ export type LogLine =
   | { readonly event: "machine-measure"; readonly record: MachineMeasure; readonly spans: MachineSpans }
   | { readonly event: "job-measure"; readonly record: JobMeasure; readonly spans: JobSpans }
   | { readonly event: "peer-measure"; readonly record: PeerMeasure }
+  | { readonly event: "alarm"; readonly alarm: AlarmChange }
+  | { readonly event: "privileges"; readonly check: PrivilegeCheck }
   | { readonly event: "pass-failed"; readonly failures: number; readonly text: string }
   | { readonly event: "problem"; readonly text: string }
   | { readonly event: "partial-run-list"; readonly list: PartialRunList }
@@ -372,6 +380,8 @@ export interface ProgramPorts {
   readonly firstList: (path: string, signal: AbortSignal) => Promise<string | null>;
   /** This function writes one line of the log. */
   readonly log: (line: LogLine) => void;
+  /** This meter is for a test. The default is the meter of the one OpenTelemetry context of the process. */
+  readonly meter?: DispatchMeter | undefined;
   /** This clock is for a test. The default is the clock of the platform. */
   readonly clock?: Clock | undefined;
   /** This process is for a test. The default is the process of Node.js. */
@@ -380,7 +390,7 @@ export interface ProgramPorts {
   readonly random?: (() => number) | undefined;
   /** This function is for a test. It gives the last part of the name of a new machine. */
   readonly suffix?: (() => string) | undefined;
-  /** This signal is for a test. It stops the check of the runner group. The default is a timeout of `GROUP_CHECK_TIMEOUT_MS`. */
+  /** This signal is for a test. It stops the check of the runner group and of the privileges. The default is a timeout of `GROUP_CHECK_TIMEOUT_MS`. */
   readonly signal?: AbortSignal | undefined;
 }
 
@@ -393,6 +403,8 @@ export interface Prepared {
   readonly findings: readonly Finding[];
   /** This field is the result of the check of the runner group, or `null` without an organization. */
   readonly group: RunnerGroupCheck | null;
+  /** This function gives the value of each alarm after the last pass. The procedure `dispatcher.alarms` reads it. */
+  readonly alarms: () => AlarmValues;
 }
 
 /**
@@ -444,6 +456,9 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
   let waits = -1;
   let fault = "";
   let measures: MeasureState = EMPTY_MEASURES;
+  let alarms: AlarmState = EMPTY_ALARMS;
+  let values: AlarmValues = NO_ALARMS;
+  const recorder = dispatchMetrics(ports.meter);
   const problem = (text: string): void => ports.log({ event: "problem", text });
   try {
     let provider: MachineProvider<AbortSignal>;
@@ -482,7 +497,13 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
       onReport: (report) => {
         // Each pass goes into the measures. A record goes to the log when its machine or its job is complete.
         const note = noteReport(measures, report);
+        const facts = machineFacts(measures, note);
         measures = note.state;
+        const alarm = noteAlarms(alarms, report);
+        alarms = alarm.state;
+        values = alarm.values;
+        recorder.record(facts, alarm);
+        for (const change of alarm.changes) ports.log({ event: "alarm", alarm: change });
         for (const record of note.machines) ports.log({ event: "machine-measure", record, spans: machineSpans(record) });
         for (const record of note.jobs) ports.log({ event: "job-measure", record, spans: jobSpans(record) });
         if (note.peers !== undefined) ports.log({ event: "peer-measure", record: note.peers });
@@ -516,7 +537,26 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
   if (violated.length > 0) {
     return { ok: false, problems: violated.map((finding) => `The declaration violates the rule ${finding.rule} at ${finding.scope}.`) };
   }
-  return { ok: true, value: { builder, parts, description, findings, group } };
+  return { ok: true, value: { builder, parts, description, findings, group, alarms: () => values } };
+}
+
+/**
+ * This function checks that the token of Proxmox VE has each privilege that the program needs. It sends only reads, and it logs the result.
+ * A program with the folder provider needs no privilege.
+ *
+ * @param program - The program
+ * @param secrets - The two secrets
+ * @param ports - The ports of the program
+ * @returns The problems. The list is empty when the token can run the program.
+ * @throws Error when Proxmox VE gives no answer. The text of the error has no secret.
+ */
+export async function privilegeProblems(program: Program, secrets: Secrets, ports: ProgramPorts): Promise<readonly string[]> {
+  const { proxmox } = program;
+  if (proxmox === null || secrets.proxmox === null) return [];
+  const client = createProxmoxClient({ url: proxmox.url, token: secrets.proxmox, transport: ports.proxmox(proxmox.url) });
+  const check = await checkPrivileges(client, proxmox, ports.signal ?? AbortSignal.timeout(GROUP_CHECK_TIMEOUT_MS));
+  ports.log({ event: "privileges", check });
+  return check.problems;
 }
 
 /**
