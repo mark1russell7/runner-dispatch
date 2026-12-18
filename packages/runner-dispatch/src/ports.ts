@@ -130,6 +130,12 @@ export interface ProviderMachine {
   readonly machine: MachineRecord;
   /** This field is the status of the machine. */
   readonly status: MachineStatus;
+  /**
+   * This optional field is the time from the start of the machine to its first IPv4 address, in seconds.
+   * It is the time of the read that showed the address first, thus the address came at this time or before it.
+   * It is `null` when each read showed no address. It is absent when the provider did not read the addresses of the machine.
+   */
+  readonly address?: number | null;
 }
 
 /** This record is the request for a machine. */
