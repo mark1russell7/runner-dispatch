@@ -124,6 +124,11 @@ export interface PlannedMake {
   readonly run: RunKey;
   /** This field is the size class of the machine. */
   readonly size: string;
+  /**
+   * This optional field is the id of the queued job that the plan asks the machine for. The runner of the machine can take another job of the run.
+   * The plan gives the jobs of a run to its machines in the order of the job ids. Thus two dispatchers that see one queue give the same ids.
+   */
+  readonly jobId?: number;
 }
 
 /** This record is one runner registration that the plan removes. */
@@ -250,6 +255,8 @@ interface Wanted {
   need: number;
   /** This field is the part of `need` for the jobs that did not wait for the time `after`. */
   readonly early: number;
+  /** This list has the ids of the jobs of `need`: first the jobs that waited for the time `after`, then the others. */
+  readonly ids: readonly number[];
 }
 
 /** This record counts the free registrations of the peers for one run: by size, and those whose size the source does not give. */
@@ -461,22 +468,24 @@ export function plan(state: DispatchState, seen: Observation, config: DispatchCo
         continue;
       }
       const line = firstLineOf(seen.first ?? [], record);
-      const queued = new Map<string, number[]>();
+      const queued = new Map<string, QueuedJob[]>();
       let refused = 0;
       for (const job of jobs) {
         const size = sizeOfLabels(settings, label, job.labels);
         if (size === null) refused += 1;
         else {
           const at = firstSeen(key, job.jobId);
-          remembered.push({ run: key, jobId: job.jobId, at });
-          queued.set(size, [...(queued.get(size) ?? []), at]);
+          const sight: QueuedJob = { run: key, jobId: job.jobId, at };
+          remembered.push(sight);
+          queued.set(size, [...(queued.get(size) ?? []), sight]);
         }
       }
       if (refused > 0) waits.push({ run: key, jobs: refused, reason: "label", text: WAIT_TEXT.label });
       const peers = peersOf(place.view.runners, key, settings, late);
       for (const size of new Set([...settings.sizes, ...group.map((entry) => entry.machine.size)])) {
         const waiting = group.filter((entry) => entry.machine.size === size);
-        const starts = queued.get(size) ?? [];
+        // The jobs of a run are in the order of their ids. The machines that wait and the registrations of the peers are for the first jobs.
+        const starts = [...(queued.get(size) ?? [])].sort((a, b) => a.jobId - b.jobId);
         const short = starts.length - waiting.length;
         if (short > 0) {
           const sized = Math.min(short, peers.sized.get(size) ?? 0);
@@ -485,8 +494,11 @@ export function plan(state: DispatchState, seen: Observation, config: DispatchCo
           covered += sized + loose;
           const need = short - sized - loose;
           // The machines that wait are for the jobs that came first. Thus the jobs with no machine are the newest jobs.
-          const early = starts.filter((at) => now - at < (settings.after ?? 0) * 1000).length;
-          if (need > 0) wanted.push({ run: key, size, line, need, early: Math.min(need, early) });
+          const young = (job: QueuedJob): boolean => now - job.at < (settings.after ?? 0) * 1000;
+          const early = starts.filter(young).length;
+          const rest = starts.slice(starts.length - need);
+          const ids = [...rest.filter((job) => !young(job)), ...rest.filter(young)].map((job) => job.jobId);
+          if (need > 0) wanted.push({ run: key, size, line, need, early: Math.min(need, early), ids });
         }
         // A partial list can leave out a queued job, so its run has no machine too many.
         if (short >= 0 || run.partial === true) continue;
@@ -539,7 +551,7 @@ export function plan(state: DispatchState, seen: Observation, config: DispatchCo
       continue;
     }
     if (each.early > 0) waits.push({ run: each.run, jobs: each.early, reason: "after", text: WAIT_TEXT.after });
-    if (each.need > each.early) open.push({ ...each, need: each.need - each.early });
+    if (each.need > each.early) open.push({ ...each, need: each.need - each.early, ids: each.ids.slice(0, each.need - each.early) });
   }
   const makes: PlannedMake[] = [];
   let room = settings.capacity - [...entries.values()].filter((entry) => entry.life.state !== "destroyed").length;
@@ -549,7 +561,8 @@ export function plan(state: DispatchState, seen: Observation, config: DispatchCo
       turn = false;
       for (const each of members) {
         if (each.need === 0 || room <= 0) continue;
-        makes.push({ run: each.run, size: each.size });
+        const jobId = each.ids[each.ids.length - each.need];
+        makes.push({ run: each.run, size: each.size, ...(jobId === undefined ? {} : { jobId }) });
         each.need -= 1;
         room -= 1;
         turn = true;
