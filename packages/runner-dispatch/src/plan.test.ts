@@ -17,8 +17,8 @@ import {
 } from "./plan.ts";
 import { decide, type TrustRules } from "./policy.ts";
 import type { JobStatus, MachineStatus, ProviderMachine, SourceJob, SourceRun, SourceRunner } from "./ports.ts";
-import type { MachineRecord, RunKey, RunRecord } from "./records.ts";
-import { parseMachineName, type DispatchSettings } from "./settings.ts";
+import { runLabel, type MachineRecord, type RunKey, type RunRecord } from "./records.ts";
+import { parseMachineName, sizeOfLabels, type DispatchSettings } from "./settings.ts";
 
 const REPO = "octo/app";
 const RULES: TrustRules = { repositories: [REPO], events: ["push"], actors: ["octo"] };
@@ -88,8 +88,8 @@ describe("plan: the requests for machines", () => {
     const jobs = [job("queued", { jobId: 1 }), job("queued", { jobId: 2 }), job("in_progress", { jobId: 3, runner: "other" }), job("completed", { jobId: 4 })];
     const result = plan(EMPTY_STATE, seen({ runs: [run(jobs)] }), CONFIG);
     expect(result.makes).toEqual([
-      { run: KEY, size: "small" },
-      { run: KEY, size: "small" },
+      { run: KEY, size: "small", jobId: 1 },
+      { run: KEY, size: "small", jobId: 2 },
     ]);
     expect(result.waits).toEqual([]);
   });
@@ -100,16 +100,16 @@ describe("plan: the requests for machines", () => {
     const machines = [listed(A, "making"), listed(B), listed(C)];
     const runners = [runner(A, { runnerId: 5 }), runner(B, { runnerId: 6 }), runner(C, { online: true, busy: true })];
     const result = plan(memory(...lives), seen({ runs: [run(jobs)], machines, runners }), CONFIG);
-    expect(result.makes).toEqual([{ run: KEY, size: "small" }]);
+    expect(result.makes).toEqual([{ run: KEY, size: "small", jobId: 3 }]);
     expect(result.steps).toEqual([]);
   });
 
   it("gives each job the size that its labels name, in the sequence of the settings", () => {
     const jobs = [job("queued", { jobId: 1, labels: ["run-100-1", "large"] }), job("queued", { jobId: 2 }), job("queued", { jobId: 3, labels: ["small", "run-100-1"] })];
     expect(plan(EMPTY_STATE, seen({ runs: [run(jobs)] }), CONFIG).makes).toEqual([
-      { run: KEY, size: "small" },
-      { run: KEY, size: "large" },
-      { run: KEY, size: "small" },
+      { run: KEY, size: "small", jobId: 2 },
+      { run: KEY, size: "large", jobId: 1 },
+      { run: KEY, size: "small", jobId: 3 },
     ]);
   });
 
@@ -123,7 +123,7 @@ describe("plan: the requests for machines", () => {
   it("makes no machine for a job that names a label that the dispatcher does not serve, and tells the reason", () => {
     const jobs = [job("queued", { labels: ["run-100-1", "gpu"] }), job("queued", { jobId: 2 })];
     const result = plan(EMPTY_STATE, seen({ runs: [run(jobs)] }), CONFIG);
-    expect(result.makes).toEqual([{ run: KEY, size: "small" }]);
+    expect(result.makes).toEqual([{ run: KEY, size: "small", jobId: 2 }]);
     expect(result.waits).toEqual([{ run: KEY, jobs: 1, reason: "label", text: "The job names a label that is not the run label or a size of the settings." }]);
   });
 
@@ -158,7 +158,7 @@ describe("plan: the requests for machines", () => {
 
   it("counts a run that the view shows two times only one time", () => {
     const twice = [run([job("queued")]), run([job("queued")])];
-    expect(plan(EMPTY_STATE, seen({ runs: twice }), CONFIG).makes).toEqual([{ run: KEY, size: "small" }]);
+    expect(plan(EMPTY_STATE, seen({ runs: twice }), CONFIG).makes).toEqual([{ run: KEY, size: "small", jobId: 1 }]);
   });
 
   for (const [name, facts, reason, text] of [
@@ -197,7 +197,7 @@ describe("plan: the requests for machines", () => {
     const runs = [run([job("queued"), job("queued", { jobId: 2 }), job("in_progress", { jobId: 3, runner: B })]), run([job("queued", { runId: 300 })], 300)];
     const runners = [runner(B, { online: true, busy: true }), runner(C, { online: true })];
     const result = plan(memory(...lives), seen({ runs, machines, runners }), CONFIG);
-    expect(result.makes).toEqual([{ run: KEY, size: "small" }]);
+    expect(result.makes).toEqual([{ run: KEY, size: "small", jobId: 1 }]);
     expect(result.waits).toEqual([{ run: KEY, jobs: 1, reason: "capacity", text: "The dispatcher has its largest count of machines." }]);
   });
 
@@ -205,7 +205,7 @@ describe("plan: the requests for machines", () => {
     const settings: DispatchSettings = { ...SETTINGS, capacity: 1 };
     const result = plan(memory(life(A, "done")), seen({ runs: [run([job("queued")])], machines: [] }), { ...CONFIG, settings });
     expect(events(result)).toEqual([[A, "provider.destroyed"]]);
-    expect(result.makes).toEqual([{ run: KEY, size: "small" }]);
+    expect(result.makes).toEqual([{ run: KEY, size: "small", jobId: 1 }]);
     expect(result.state.lives).toEqual([]);
   });
 
@@ -213,7 +213,7 @@ describe("plan: the requests for machines", () => {
     const settings: DispatchSettings = { ...SETTINGS, capacity: 1 };
     const second = run([job("queued", { runAttempt: 2, labels: ["run-100-2"] })], 100, { runAttempt: 2 });
     const result = plan(EMPTY_STATE, seen({ runs: [second, run([job("queued")])] }), { ...CONFIG, settings });
-    expect(result.makes).toEqual([{ run: KEY, size: "small" }]);
+    expect(result.makes).toEqual([{ run: KEY, size: "small", jobId: 1 }]);
     expect(result.waits).toEqual([{ run: { ...KEY, runAttempt: 2 }, jobs: 1, reason: "capacity", text: "The dispatcher has its largest count of machines." }]);
   });
 
@@ -226,7 +226,7 @@ describe("plan: the requests for machines", () => {
       { repository: REPO, view: { runs: [run([job("queued")])], runners: [] } },
     ];
     const result = plan(EMPTY_STATE, { now: 0, stopped: false, views, machines: [] }, { rules, times: TIMES, settings });
-    expect(result.makes).toEqual([{ run: KEY, size: "small" }]);
+    expect(result.makes).toEqual([{ run: KEY, size: "small", jobId: 1 }]);
     expect(result.waits.map((wait) => [wait.run.repository, wait.jobs, wait.reason])).toEqual([[OTHER, 1, "capacity"]]);
   });
 
@@ -377,7 +377,7 @@ describe("plan: the events of a life", () => {
       [A, "job.completed"],
     ]);
     expect(result.destroys).toEqual([A]);
-    expect(result.makes).toEqual([{ run: KEY, size: "small" }]);
+    expect(result.makes).toEqual([{ run: KEY, size: "small", jobId: 2 }]);
   });
 
   const live = [run([job("queued")])];
@@ -600,7 +600,7 @@ describe("plan: more machines than jobs", () => {
     const lives = [life(A, "made", 0, { size: "old" })];
     const result = plan(memory(...lives), seen({ runs: [run([job("queued")])], runners: [runner(A)], machines: [listed(A, "operating", { size: "old" })] }), CONFIG);
     expect(events(result)).toEqual([[A, "job.none"]]);
-    expect(result.makes).toEqual([{ run: KEY, size: "small" }]);
+    expect(result.makes).toEqual([{ run: KEY, size: "small", jobId: 1 }]);
   });
 });
 
@@ -623,7 +623,7 @@ describe("plan: the wait after a machine that failed", () => {
       expect(early.waits).toEqual([{ run: KEY, jobs: 1, reason: "backoff", text }]);
       expect(early.state.failures).toEqual([{ run: KEY, count, at: 1000 }]);
       const late = plan(failed(count, 1000), queued(1000 + wait), CONFIG);
-      expect(late.makes).toEqual([{ run: KEY, size: "small" }]);
+      expect(late.makes).toEqual([{ run: KEY, size: "small", jobId: 1 }]);
       expect(late.waits).toEqual([]);
     });
   }
@@ -631,7 +631,7 @@ describe("plan: the wait after a machine that failed", () => {
   it("does not hold a different run", () => {
     const runs = [run([job("queued")]), run([job("queued", { runId: 101 })], 101)];
     const result = plan(failed(3, 0), seen({ now: 1000, runs }), CONFIG);
-    expect(result.makes).toEqual([{ run: { ...KEY, runId: 101 }, size: "small" }]);
+    expect(result.makes).toEqual([{ run: { ...KEY, runId: 101 }, size: "small", jobId: 1 }]);
     expect(result.waits.map((each) => [each.run.runId, each.reason])).toEqual([[100, "backoff"]]);
   });
 
@@ -925,6 +925,13 @@ describe("plan: each sequence of facts", () => {
           const shown = view?.runs.find((each) => each.run.runId === make.run.runId);
           expect(shown === undefined ? false : decide(RULES, shown.run).trusted).toBe(true);
           expect(SETTINGS.sizes).toContain(make.size);
+          // Each machine is for one queued job of its run, with the size of the machine.
+          const fits = (each: SourceJob): boolean =>
+            each.jobId === make.jobId && each.status === "queued" && sizeOfLabels(SETTINGS, runLabel(make.run), each.labels) === make.size;
+          // Two machines of one pass are not for one job. The random views can give one id to two jobs.
+          const twins = result.makes.filter((each) => each.run.runId === make.run.runId && each.jobId === make.jobId).length;
+          expect(twins).toBeLessThanOrEqual(shown?.jobs.filter(fits).length ?? 0);
+          expect(shown?.jobs.some(fits)).toBe(true);
         }
 
         // With the stop switch on, each machine that stays is in the state done.
@@ -1036,7 +1043,7 @@ describe("plan: the other dispatchers of the same repositories", () => {
       const last = at(first.state, 120_999, [runner(P1, small)]);
       expect(last.makes).toEqual([]);
       const late = at(last.state, 121_000, [runner(P1, small)]);
-      expect(late.makes).toEqual([{ run: KEY, size: "small" }]);
+      expect(late.makes).toEqual([{ run: KEY, size: "small", jobId: 1 }]);
       expect(late.covered).toBe(0);
       // The registration stays in the memory with its time. Thus it does not cover the job again, and the plan does not remove it.
       expect(late.state.peers).toEqual(sight(1000));
@@ -1137,7 +1144,7 @@ describe("plan: the time after", () => {
     expect(before.makes).toEqual([]);
     expect(before.waits.map((each) => each.reason)).toEqual(["after"]);
     const at = plan(before.state, seen({ now: 31_000, runs: one }), AFTER);
-    expect(at.makes).toEqual([{ run: KEY, size: "small" }]);
+    expect(at.makes).toEqual([{ run: KEY, size: "small", jobId: 1 }]);
     expect(at.waits).toEqual([]);
   });
 

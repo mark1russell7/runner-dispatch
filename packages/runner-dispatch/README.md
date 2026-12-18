@@ -626,6 +626,27 @@ summary.job.queue; // { count: 120, open: 3, quantiles: [{ p: 0.5, low: 41000, h
 
 A property test holds the bounds: for random times and random spans that hold them, each pair of bounds holds the true quantile.
 
+### The double starts
+
+A double start is a job that got a machine from two dispatchers or more. `countDoubleStarts` counts them in the records `machine-measure/1` of the dispatchers. It is a function with no effect.
+
+```ts
+import { countDoubleStarts, isMachineMeasure } from "@mark1russell7/runner-dispatch";
+
+const starts = countDoubleStarts([...linesOfFirst, ...linesOfSecond].filter(isMachineMeasure));
+starts.count; // 0 is the correct value
+starts.doubles; // [{ run, jobId: 7, starts: [{ dispatcher: "rda", machine: "rda-100-1-..." }, { dispatcher: "rdb", ... }] }]
+```
+
+- The plan gives each new machine the id of a queued job of its run. The field `jobId` of the record keeps this id.
+- The plan gives the jobs of a run in the order of their ids. The machines that wait and the registrations of the peers take the first jobs.
+- Thus two dispatchers that see one queue give the same id to a second machine for one job.
+- The runner of a machine can take a different job of its run. The id tells the job that the machine was for.
+- The dispatcher of a machine is the prefix of its name. Each dispatcher has its own prefix.
+- Two machines of one dispatcher for one job are not a double start: a machine that fails gets a new machine.
+- A record with no `jobId`, an adopted machine and a request that the provider did not make are not starts.
+- A record of a machine that two logs have counts one time.
+
 ### The fake world
 
 The entry `@mark1russell7/runner-dispatch/testing` has a source and a provider for tests, on one clock.

@@ -192,6 +192,7 @@ describe("noteReport: one job", () => {
         size: "small",
         run: { repository: REPO, runId: 100, runAttempt: 1 },
         asked: 0,
+        jobId: 1,
         made: { after: 0, at: 5000 },
         registered: { after: 0, at: 5000 },
         started: { after: 0, at: 5000 },

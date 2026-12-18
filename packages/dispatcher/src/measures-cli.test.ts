@@ -50,6 +50,7 @@ describe("parseMeasuresCommand", () => {
     expect(parseMeasuresCommand(["--level", "0.5", "a.log", "--level", "1", "--level", ".95", "--level", "0"])).toEqual({ kind: "summary", files: ["a.log"], levels: [0.5, 1, 0.95, 0] });
     expect(parseMeasuresCommand(["a.log", "--help", "--bad"])).toEqual({ kind: "help" });
     expect(parseMeasuresCommand(["-h"])).toEqual({ kind: "help" });
+    expect(parseMeasuresCommand(["--double-starts", "a.log", "b.log"])).toEqual({ kind: "double-starts", files: ["a.log", "b.log"] });
   });
 
   it("gives the problem of a bad command", () => {
@@ -62,6 +63,8 @@ describe("parseMeasuresCommand", () => {
       [["a.log", "--level", "-0.1"], "The level -0.1 is not a number from 0 to 1."],
       [["a.log", "--level", "half"], "The level half is not a number from 0 to 1."],
       [["a.log", "--levels", "0.5"], "The option --levels is not an option of the command."],
+      [["--double-starts"], "The command has no log file."],
+      [["a.log", "--double-starts", "--level", "0.5"], "The option --level is not an option of the count --double-starts."],
     ];
     for (const [args, problem] of cases) expect(parseMeasuresCommand(args), args.join(" ")).toEqual({ kind: "usage", problem });
   });
@@ -119,5 +122,43 @@ describe("measuresMain", () => {
     const bad = fakeIo({});
     expect(await measuresMain([], bad.io)).toBe(2);
     expect(bad.err).toEqual(["The command has no log file.", MEASURES_USAGE]);
+  });
+});
+
+describe("measuresMain --double-starts", () => {
+  /** This function gives the log line of a machine of a dispatcher that the dispatcher asked for a job. */
+  const started = (name: string, jobId: number): string => line({ event: "machine-measure", record: { ...machine(name), jobId } });
+
+  it("writes the count 1 and an alert, and ends with the exit code 3, for one job id in the logs of the two dispatchers", async () => {
+    const { io, out, err } = fakeIo({ "a.log": [started("rda-100-1-00000000", 7), started("rda-100-1-00000001", 8)].join("\n"), "b.log": started("rdb-100-1-00000000", 7) });
+    expect(await measuresMain(["--double-starts", "a.log", "b.log"], io)).toBe(3);
+    expect(JSON.parse(out.join("\n"))).toMatchObject({ format: "double-starts/1", dispatchers: ["rda", "rdb"], jobs: 2, count: 1, doubles: [{ jobId: 7 }] });
+    expect(err).toEqual(["ALERT: 1 jobs got a machine from two dispatchers or more. The correct count is 0."]);
+  });
+
+  it("writes the count 0 and ends with the exit code 0 when no job id is in the logs of the two dispatchers", async () => {
+    const { io, out, err } = fakeIo({ "a.log": started("rda-100-1-00000000", 7), "b.log": `${started("rdb-100-1-00000000", 8)}\nnot json` });
+    expect(await measuresMain(["--double-starts", "a.log", "b.log"], io)).toBe(0);
+    expect(JSON.parse(out.join("\n"))).toMatchObject({ format: "double-starts/1", jobs: 2, count: 0, doubles: [] });
+    expect(err).toEqual(["The count does not use 1 lines: each is not JSON, or it has a record with a wrong field."]);
+  });
+
+  it("ends with the exit code 4 and tells why for one log of one dispatcher, an empty log, or records with no job id", async () => {
+    const cases: [Readonly<Record<string, string>>, readonly string[], number, number][] = [
+      [{ "a.log": [started("rda-100-1-00000000", 7), started("rda-100-1-00000001", 8)].join("\n") }, ["a.log"], 1, 2],
+      [{ "a.log": started("rda-100-1-00000000", 7), "b.log": started("rda-100-1-00000001", 8) }, ["a.log", "b.log"], 1, 2],
+      [{ "a.log": "", "b.log": "\n" }, ["a.log", "b.log"], 0, 0],
+      [{ "a.log": line({ event: "machine-measure", record: machine("rda-100-1-00000000") }), "b.log": line({ event: "machine-measure", record: machine("rdb-100-1-00000000") }) }, ["a.log", "b.log"], 0, 0],
+    ];
+    for (const [files, names, dispatchers, jobs] of cases) {
+      const { io, out, err } = fakeIo(files);
+      expect(await measuresMain(["--double-starts", ...names], io), JSON.stringify(files)).toBe(4);
+      expect(JSON.parse(out.join("\n"))).toMatchObject({ format: "double-starts/1", jobs, count: 0 });
+      expect(err).toEqual([`The count sees ${dispatchers} dispatchers and ${jobs} jobs: no join. The count needs the starts of two dispatchers or more.`]);
+    }
+  });
+
+  it("tells the exit code 4 in the help", () => {
+    expect(MEASURES_USAGE).toContain("4 a count with no join");
   });
 });
