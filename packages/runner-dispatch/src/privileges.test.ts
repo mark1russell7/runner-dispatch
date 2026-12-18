@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkPrivileges, privilegeNeeds, type PrivilegeOptions } from "./proxmox.ts";
+import { checkPrivileges, privilegeNeeds, type PrivilegeOptions } from "./proxmox-client.ts";
 import { FAKE_POOL_PRIVILEGES, fakeProxmox, type FakeProxmoxOptions } from "./testing.ts";
 
 const SIGNAL = { aborted: false };

@@ -3,8 +3,6 @@ import { isObject, isRepositoryName, show } from "./policy.ts";
 import type { MachineProvider, MachineStatus, ProviderMachine, StopSignal } from "./ports.ts";
 import { isId, type MachineRecord } from "./records.ts";
 
-export { checkPrivileges, privilegeNeeds, type PrivilegeCheck, type PrivilegeNeed, type PrivilegeOptions } from "./privileges.ts";
-
 /** This type is the method of a request to the API of Proxmox VE. */
 export type ProxmoxMethod = "GET" | "POST" | "PUT" | "DELETE";
 

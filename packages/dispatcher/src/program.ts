@@ -25,8 +25,8 @@ import {
 } from "@mark1russell7/runner-dispatch";
 import { createFolderProvider, type FolderStore } from "@mark1russell7/runner-dispatch/folder";
 import { checkRunnerGroup, createGitHubSource, type GitHubApi, type PartialJobList, type PartialRunList, type RunnerGroupCheck } from "@mark1russell7/runner-dispatch/github";
-import { checkPrivileges, createProxmoxProvider, type MachineFiles, type PrivilegeCheck, type ProxmoxSize, type VmidRange } from "@mark1russell7/runner-dispatch/proxmox";
-import { createProxmoxClient, isProxmoxToken, proxmoxUrlProblems, type ProxmoxTransport } from "@mark1russell7/runner-dispatch/proxmox-client";
+import { createProxmoxProvider, type MachineFiles, type ProxmoxSize, type VmidRange } from "@mark1russell7/runner-dispatch/proxmox";
+import { checkPrivileges, createProxmoxClient, isProxmoxToken, proxmoxUrlProblems, type PrivilegeCheck, type ProxmoxTransport } from "@mark1russell7/runner-dispatch/proxmox-client";
 import { lint } from "@mark1russell7/service";
 import type { Clock, Finding, Lifecycle, ProcessPort, Scenario, ServiceBuilder, ServiceDescription } from "@mark1russell7/service";
 import { probeServer } from "@mark1russell7/service/http";
@@ -547,7 +547,7 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
  * @param program - The program
  * @param secrets - The two secrets
  * @param ports - The ports of the program
- * @returns The problems. The list is empty when the token can run the program.
+ * @returns The problems. The list is empty when the token has each privilege of the program.
  * @throws Error when Proxmox VE gives no answer. The text of the error has no secret.
  */
 export async function privilegeProblems(program: Program, secrets: Secrets, ports: ProgramPorts): Promise<readonly string[]> {

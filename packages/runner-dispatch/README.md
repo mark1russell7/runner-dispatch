@@ -605,6 +605,42 @@ A property test on the fake world holds the bounds. It has random times, slow re
 - The bounds are correct when each view shows each run that is not complete, as the port `JobSource` states.
 - The memory of the measures is only in the process. After a new start, the record of an adopted machine has no time of its request.
 
+### The first address of a machine
+
+A machine with no IPv4 address cannot connect its runner. The Proxmox provider thus reads the address of each machine that it made.
+
+- The provider asks the guest agent for the network interfaces at each list, until it finds an IPv4 address.
+- The time is the uptime of the VM at the first read that shows the address. Thus it is the true time or later, by one pass at most.
+- The loopback address, a link-local address and the address of a container bridge do not count.
+- A read that fails does not fail the list. The next list reads again.
+- The field `address` of a listed machine is the time in seconds. It is `null` while the machine has no address, and it is absent when the provider does not know it.
+- The field `addresses` of the report of a pass has each machine whose address the provider knows or did not find. The record `machine-measure/1` keeps it in its field `address`.
+
+### The alarms
+
+`noteAlarms` adds the report of one pass to the state of the alarms. It is a function with no effect.
+
+```ts
+import { ALARM_RULES, EMPTY_ALARMS, noteAlarms } from "@mark1russell7/runner-dispatch";
+
+let alarms = EMPTY_ALARMS;
+const note = noteAlarms(alarms, report, ALARM_RULES);
+alarms = note.state;
+for (const change of note.changes) log(change.text);
+```
+
+| Alarm | Value | Threshold |
+| --- | --- | --- |
+| `machines.unregistered` | The count of machines in a row that ended as `timer.register` | 3 |
+| `jobs.starved` | The time in seconds with jobs that wait, with no busy machine and with no completed job | 3600 |
+
+- `changes` has one record when an alarm starts and one when it stops. Thus an alarm of many hours gives one record, not one for each pass.
+- A runner that connects sets the count of `machines.unregistered` to 0. A machine that ends for another reason does not change the count.
+- The time of `jobs.starved` does not run while a machine does a job. Thus a job of two hours gives no alarm.
+- A job that waits because of the trust rules, its labels, the stop switch or `settings.after` does not count.
+- The state is only in the process. After a new start, each alarm starts at 0.
+- `machineFacts` gives the ended machines and the first addresses of one pass, for the metrics of a program.
+
 ### The summary of the measures
 
 `summarizeMeasures` gives the summary `measure-summary/1` of many records. It is a function with no effect.
@@ -915,6 +951,8 @@ Give these privileges to the token and to its user. A token with separate privil
 | `/storage/{storage}` | `Datastore.AllocateSpace` | The disks of the clones |
 | `/sdn/zones/{zone}/{bridge}` | `SDN.Use` | The network bridge of the clones |
 
+- `checkPrivileges` of the entry `./proxmox-client` compares the token with the first three rows. It sends only `GET /access/permissions`, and it gives one problem for each missing privilege.
+- The options name no storage and no bridge. Thus `checkPrivileges` does not examine the last two rows.
 - These privilege names are the names of Proxmox VE 9. Proxmox VE 8 has no `VM.GuestAgent.*` privileges. There, `VM.Monitor` replaces the two, and it also permits each other command of the guest agent.
 - A clone joins the pool only at the end of its task. Thus the provider keeps the task of each clone, and it reads the task with no privilege on the VM.
 - A stolen token can make, change, stop and delete the VMs of the pool, and write files into them. It cannot touch a VM outside the pool.

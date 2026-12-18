@@ -85,6 +85,36 @@ const status = await callerOf(dispatcherModule(dispatcher))([...STATUS_PATH], {}
 - `dispatcherFor` makes the dispatcher of the loop. Give it to `declare` and to `dispatcherModule`. Then the procedure reads the running loop.
 - The program does not serve the procedure over HTTP yet.
 
+The procedure `dispatcher.alarms` gives the value, the threshold and the state of each alarm. Give the prepared program to `dispatcherModule` as its second argument:
+
+```ts
+import { ALARMS_PATH } from "@runner-dispatch/dispatcher";
+
+const alarms = await callerOf(dispatcherModule(dispatcher, prepared))([...ALARMS_PATH], {});
+```
+
+## The alarms and the metrics
+
+The program follows [the two alarms](../runner-dispatch/README.md#the-alarms) at each pass. It writes a line `alarm` when an alarm starts and when it stops:
+
+```json
+{ "event": "alarm", "alarm": { "kind": "machines.unregistered", "on": true, "at": 900000, "value": 3, "threshold": 3, "text": "..." } }
+```
+
+The program also records these metrics through `@opentelemetry/api`:
+
+| Metric | Type | Attributes |
+| --- | --- | --- |
+| `runner_dispatch.machine.ends` | counter | The kind of the end, the size, and the address: `present`, `absent` or `unknown` |
+| `runner_dispatch.machine.address.duration` | histogram, in seconds | The size |
+| `runner_dispatch.machine.unregistered` | gauge | None |
+| `runner_dispatch.job.starved` | gauge, in seconds | None |
+
+- The kind of an end is the event that ended the work of the machine, for example `job.completed`, `timer.register` or `provider.failed`.
+- The metrics go to the OpenTelemetry context of the process. The program does not register one yet, thus no metric leaves the process.
+- `ALARM_QUERIES` of `src/telemetry.ts` has one PromQL query for each alarm. The query gives a value only while its alarm is on.
+- The program does not send a push. A reader of the line `alarm`, or a metric store with the queries, does that.
+
 ## The shutdown
 
 - A shutdown stops the loop, and it leaves each machine. The next start finds each machine in the list of the provider.
@@ -241,6 +271,9 @@ node src/bin.ts /etc/runner-dispatch/program.json --round
 ```
 
 - With `--check`, the command prepares the program and writes its log lines. It then writes the line `{"event":"checked"}` and stops before the first pass.
+- With `--check` and Proxmox VE, the command also compares the privileges of the token with the program. It writes the result in the line `privileges`.
+- A missing privilege gives a problem and the exit code 1. An example is `proxmox.macPrefix` with no `VM.Config.Network` on the pool.
+- The check does not examine the privileges on the storage and on the bridge, because the program does not name them.
 - With `--round`, the command does one round of passes, then it stops. Refer to [the folder provider and the rounds](#the-folder-provider-and-the-rounds).
 - Without an option, the command starts the service. A `SIGTERM` or a `SIGINT` starts the shutdown of the service.
 - The exit code 0 is a stop with no error, a check with no problem or a settled round. The exit code 1 is a problem, and 2 is a bad command.

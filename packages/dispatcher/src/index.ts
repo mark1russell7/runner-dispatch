@@ -246,7 +246,7 @@ export const declare = (options: Options): ServiceBuilder => {
   );
 };
 
-export { dispatcherModule, STATUS_PATH, statusProcedure, type StatusSource } from "./procedures.ts";
+export { ALARMS_PATH, alarmsProcedure, dispatcherModule, STATUS_PATH, statusProcedure, type AlarmSource, type AlarmStatus, type StatusSource } from "./procedures.ts";
 
 /** This constant is the default count of passes of a round, at most. */
 export const ROUND_PASSES = 30;

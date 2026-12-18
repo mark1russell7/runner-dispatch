@@ -6,8 +6,15 @@
 
 ## . (build/index.d.ts): names
 
+ALARM_KINDS: build/index.d.ts#ALARM_KINDS
+ALARM_RULES: build/index.d.ts#ALARM_RULES
 type Admission: build/index.d.ts#Admission
 type Admitted: build/index.d.ts#Admitted
+type AlarmChange: build/index.d.ts#AlarmChange
+type AlarmKind: build/index.d.ts#AlarmKind
+type AlarmNote: build/index.d.ts#AlarmNote
+type AlarmRules: build/index.d.ts#AlarmRules
+type AlarmState: build/index.d.ts#AlarmState
 CHECK_SETTINGS_FORMAT: build/ports.chunk.d.ts#CHECK_SETTINGS_FORMAT
 type CheckRefusal: build/ports.chunk.d.ts#CheckRefusal
 type CheckRule: build/ports.chunk.d.ts#CheckRule
@@ -26,6 +33,7 @@ type DispatchState: build/index.d.ts#DispatchState
 type DispatchStatus: build/index.d.ts#DispatchStatus
 type Dispatcher: build/index.d.ts#Dispatcher
 type DispatcherOptions: build/index.d.ts#DispatcherOptions
+EMPTY_ALARMS: build/index.d.ts#EMPTY_ALARMS
 EMPTY_MEASURES: build/index.d.ts#EMPTY_MEASURES
 EMPTY_STATE: build/index.d.ts#EMPTY_STATE
 type FirstEntry: build/index.d.ts#FirstEntry
@@ -55,8 +63,12 @@ MACHINE_TIMES_FORMAT: build/index.d.ts#MACHINE_TIMES_FORMAT
 MACHINE_TIME_MAX: build/index.d.ts#MACHINE_TIME_MAX
 MEASURE_SUMMARY_FORMAT: build/index.d.ts#MEASURE_SUMMARY_FORMAT
 type MachineAction: build/index.d.ts#MachineAction
+type MachineAddress: build/index.d.ts#MachineAddress
 type MachineAsk: build/index.d.ts#MachineAsk
+type MachineEnd: build/index.d.ts#MachineEnd
 type MachineEvent: build/index.d.ts#MachineEvent
+type MachineFacts: build/index.d.ts#MachineFacts
+type MachineFirstAddress: build/index.d.ts#MachineFirstAddress
 type MachineLife: build/index.d.ts#MachineLife
 type MachineMeasure: build/index.d.ts#MachineMeasure
 type MachineProvider: build/ports.chunk.d.ts#MachineProvider
@@ -139,8 +151,10 @@ isRepositoryName: build/ports.chunk.d.ts#isRepositoryName
 jobSpans: build/index.d.ts#jobSpans
 jobStarted: build/index.d.ts#jobStarted
 longestLife: build/index.d.ts#longestLife
+machineFacts: build/index.d.ts#machineFacts
 machineName: build/index.d.ts#machineName
 machineSpans: build/index.d.ts#machineSpans
+noteAlarms: build/index.d.ts#noteAlarms
 noteReport: build/index.d.ts#noteReport
 parseCheckSettings: build/ports.chunk.d.ts#parseCheckSettings
 parseDispatchSettings: build/index.d.ts#parseDispatchSettings
@@ -222,16 +236,22 @@ withMac: build/proxmox.chunk.d.ts#withMac
 
 PROXMOX_API_PATH: build/proxmox-client.d.ts#PROXMOX_API_PATH
 PROXMOX_MESSAGE_LIMIT: build/proxmox-client.d.ts#PROXMOX_MESSAGE_LIMIT
+type PrivilegeCheck: build/proxmox-client.d.ts#PrivilegeCheck
+type PrivilegeNeed: build/proxmox-client.d.ts#PrivilegeNeed
+type PrivilegeOptions: build/proxmox-client.d.ts#PrivilegeOptions
 ProxmoxClientOptions: build/proxmox-client.d.ts#ProxmoxClientOptions
 ProxmoxExchange: build/proxmox-client.d.ts#ProxmoxExchange
 ProxmoxReply: build/proxmox-client.d.ts#ProxmoxReply
 ProxmoxTransport: build/proxmox-client.d.ts#ProxmoxTransport
+checkPrivileges: build/proxmox-client.d.ts#checkPrivileges
 createProxmoxClient: build/proxmox-client.d.ts#createProxmoxClient
 isProxmoxToken: build/proxmox-client.d.ts#isProxmoxToken
+privilegeNeeds: build/proxmox-client.d.ts#privilegeNeeds
 proxmoxUrlProblems: build/proxmox-client.d.ts#proxmoxUrlProblems
 
 ## ./testing (build/testing.d.ts): names
 
+FAKE_POOL_PRIVILEGES: build/testing.d.ts#FAKE_POOL_PRIVILEGES
 type FakeFolders: build/testing.d.ts#FakeFolders
 FakeGitHub: build/testing.d.ts#FakeGitHub
 FakeGitHubOptions: build/testing.d.ts#FakeGitHubOptions
@@ -447,6 +467,12 @@ declare function judgeRunnerGroup(facts: RunnerGroupFacts, rules: RunnerGroupRul
 ### build/github.chunk.d.ts#organizationScope
 declare function organizationScope(organization: string): string;
 
+### build/index.d.ts#ALARM_KINDS
+export declare const ALARM_KINDS: readonly AlarmKind[];
+
+### build/index.d.ts#ALARM_RULES
+export declare const ALARM_RULES: AlarmRules;
+
 ### build/index.d.ts#Admission
 type Admission = Admitted | NotAdmitted;
 
@@ -457,6 +483,36 @@ interface Admitted {
   readonly event: string;
   readonly actor: string;
   readonly triggeringActor: string;
+}
+
+### build/index.d.ts#AlarmChange
+interface AlarmChange {
+  readonly kind: AlarmKind;
+  readonly on: boolean;
+  readonly at: number;
+  readonly value: number;
+  readonly threshold: number;
+  readonly text: string;
+}
+
+### build/index.d.ts#AlarmKind
+type AlarmKind = "machines.unregistered" | "jobs.starved";
+
+### build/index.d.ts#AlarmNote
+interface AlarmNote {
+  readonly state: AlarmState;
+  readonly values: Readonly<Record<AlarmKind, number>>;
+  readonly changes: readonly AlarmChange[];
+}
+
+### build/index.d.ts#AlarmRules
+type AlarmRules = Readonly<Record<AlarmKind, number>>;
+
+### build/index.d.ts#AlarmState
+interface AlarmState {
+  readonly unregistered: number;
+  readonly starvedFrom: number | null;
+  readonly on: readonly AlarmKind[];
 }
 
 ### build/index.d.ts#DISPATCH_CAPACITY_MAX
@@ -537,6 +593,9 @@ interface DispatcherOptions<Signal extends StopSignal = StopSignal> {
   readonly stopped: (signal: Signal) => boolean | Promise<boolean>;
   readonly firstList?: ((path: string, signal: Signal) => string | null | Promise<string | null>) | undefined;
 }
+
+### build/index.d.ts#EMPTY_ALARMS
+export declare const EMPTY_ALARMS: AlarmState;
 
 ### build/index.d.ts#EMPTY_MEASURES
 export declare const EMPTY_MEASURES: MeasureState;
@@ -668,14 +727,41 @@ export declare const MEASURE_SUMMARY_FORMAT = "measure-summary/1";
 ### build/index.d.ts#MachineAction
 type MachineAction = "provider.destroy";
 
+### build/index.d.ts#MachineAddress
+interface MachineAddress {
+  readonly machine: string;
+  readonly seconds: number | null;
+}
+
 ### build/index.d.ts#MachineAsk
 interface MachineAsk {
   readonly machine: string;
   readonly at: number;
 }
 
+### build/index.d.ts#MachineEnd
+interface MachineEnd {
+  readonly machine: string;
+  readonly size: string | null;
+  readonly end: MachineEvent;
+  readonly addressed: boolean | null;
+}
+
 ### build/index.d.ts#MachineEvent
 type MachineEvent = "provider.made" | "provider.failed" | "runner.registered" | "job.started" | "job.completed" | "job.none" | "stop" | "provider.destroyed" | "timer.make" | "timer.register" | "timer.idle" | "timer.job" | "timer.destroy";
+
+### build/index.d.ts#MachineFacts
+interface MachineFacts {
+  readonly ends: readonly MachineEnd[];
+  readonly addresses: readonly MachineFirstAddress[];
+}
+
+### build/index.d.ts#MachineFirstAddress
+interface MachineFirstAddress {
+  readonly machine: string;
+  readonly size: string | null;
+  readonly seconds: number;
+}
 
 ### build/index.d.ts#MachineLife
 interface MachineLife {
@@ -697,6 +783,7 @@ interface MachineMeasure {
   readonly ended: Moment | null;
   readonly end: MachineEvent | null;
   readonly destroyed: Moment | null;
+  readonly address?: number | null;
 }
 
 ### build/index.d.ts#MachineSpans
@@ -832,6 +919,7 @@ interface PassReport {
   readonly jobs: readonly JobSight[];
   readonly partial?: readonly RunKey[];
   readonly asked: readonly MachineAsk[];
+  readonly addresses?: readonly MachineAddress[];
   readonly stopped: boolean | null;
   readonly steps: readonly LifeStep[];
   readonly adopted: readonly string[];
@@ -1039,11 +1127,17 @@ export declare function jobStarted(args: readonly string[], environment: JobEnvi
 ### build/index.d.ts#longestLife
 export declare function longestLife(times: MachineTimes): LongestLife;
 
+### build/index.d.ts#machineFacts
+export declare function machineFacts(before: MeasureState, note: MeasureNote): MachineFacts;
+
 ### build/index.d.ts#machineName
 export declare function machineName(prefix: string, run: RunLabelParts, suffix: string): string;
 
 ### build/index.d.ts#machineSpans
 export declare function machineSpans(record: MachineMeasure): MachineSpans;
+
+### build/index.d.ts#noteAlarms
+export declare function noteAlarms(state: AlarmState, report: PassReport, rules?: AlarmRules): AlarmNote;
 
 ### build/index.d.ts#noteReport
 export declare function noteReport(state: MeasureState, report: PassReport): MeasureNote;
@@ -1192,6 +1286,7 @@ declare const OUTSIDE_INPUT_EVENTS: readonly string[];
 interface ProviderMachine {
   readonly machine: MachineRecord;
   readonly status: MachineStatus;
+  readonly address?: number | null;
 }
 
 ### build/ports.chunk.d.ts#Refusal
@@ -1354,6 +1449,26 @@ export declare const PROXMOX_API_PATH = "/api2/json";
 ### build/proxmox-client.d.ts#PROXMOX_MESSAGE_LIMIT
 export declare const PROXMOX_MESSAGE_LIMIT = 500;
 
+### build/proxmox-client.d.ts#PrivilegeCheck
+interface PrivilegeCheck {
+  readonly pass: boolean;
+  readonly problems: readonly string[];
+}
+
+### build/proxmox-client.d.ts#PrivilegeNeed
+interface PrivilegeNeed {
+  readonly path: string;
+  readonly anyOf: readonly string[];
+  readonly use: string;
+}
+
+### build/proxmox-client.d.ts#PrivilegeOptions
+interface PrivilegeOptions {
+  readonly pool: string;
+  readonly sizes: Readonly<Record<string, ProxmoxSize>>;
+  readonly macPrefix?: string | null;
+}
+
 ### build/proxmox-client.d.ts#ProxmoxClientOptions
 export interface ProxmoxClientOptions<Signal extends StopSignal = StopSignal> {
   readonly url: string;
@@ -1379,11 +1494,17 @@ export interface ProxmoxReply {
 ### build/proxmox-client.d.ts#ProxmoxTransport
 export type ProxmoxTransport<Signal extends StopSignal = StopSignal> = (exchange: ProxmoxExchange, signal: Signal) => Promise<ProxmoxReply>;
 
+### build/proxmox-client.d.ts#checkPrivileges
+export declare function checkPrivileges<Signal extends StopSignal>(api: ProxmoxApi<Signal>, options: PrivilegeOptions, signal: Signal): Promise<PrivilegeCheck>;
+
 ### build/proxmox-client.d.ts#createProxmoxClient
 export declare function createProxmoxClient<Signal extends StopSignal = StopSignal>(options: ProxmoxClientOptions<Signal>): ProxmoxApi<Signal>;
 
 ### build/proxmox-client.d.ts#isProxmoxToken
 export declare function isProxmoxToken(value: unknown): value is string;
+
+### build/proxmox-client.d.ts#privilegeNeeds
+export declare function privilegeNeeds(options: PrivilegeOptions): readonly PrivilegeNeed[];
 
 ### build/proxmox-client.d.ts#proxmoxUrlProblems
 export declare function proxmoxUrlProblems(value: unknown): string[];
@@ -1690,6 +1811,9 @@ export declare function userData(files?: readonly GuestFile[]): string;
 ### build/template.d.ts#waitForAgent
 export declare function waitForAgent(host: TemplateHost, vmid: number, limit: number, pause?: number): Promise<boolean>;
 
+### build/testing.d.ts#FAKE_POOL_PRIVILEGES
+export declare const FAKE_POOL_PRIVILEGES: readonly string[];
+
 ### build/testing.d.ts#FakeFolders
 interface FakeFolders {
   readonly store: FolderStore;
@@ -1737,6 +1861,8 @@ interface FakeProxmoxOptions {
     readonly tags?: readonly string[];
   }[];
   readonly ticks?: Partial<Readonly<Record<FakeTaskKind | "boot", number>>>;
+  readonly address?: (vmid: number) => string | null;
+  readonly permissions?: Readonly<Record<string, Readonly<Record<string, 0 | 1>>>>;
 }
 
 ### build/testing.d.ts#FakeTaskKind
@@ -1757,6 +1883,8 @@ interface FakeVm {
   cores: number;
   memory: number;
   boot: number;
+  uptime: number;
+  address: string | null;
   net0: string;
   readonly files: Map<string, string>;
 }

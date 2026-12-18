@@ -10,10 +10,10 @@ import type { MachineRecord } from "./records.ts";
 const RUN = { repository: "octo/app", runId: 100, runAttempt: 1 };
 const MINUTE = 60_000;
 
-const recordOf = (name: string): MachineRecord => ({ name, size: "small", ...RUN });
+const measureOf = (name: string): MachineRecord => ({ name, size: "small", ...RUN });
 const step = (machine: string, from: MachineState, on: MachineEvent, to: MachineState, at = 0): LifeStep => ({ machine, run: RUN, from, on, to, transition: on, at });
 const unregistered = (machine = "rd-1"): LifeStep => step(machine, "made", "timer.register", "done");
-const lifeOf = (name: string, state: MachineState) => ({ machine: recordOf(name), life: { state, at: 0, tries: 0 } }) as unknown as PassReport["lives"][number];
+const lifeOf = (name: string, state: MachineState) => ({ machine: measureOf(name), life: { state, at: 0, tries: 0 } }) as unknown as PassReport["lives"][number];
 const wait = (reason: WaitReason): PassReport["waits"][number] => ({ run: RUN, jobs: 1, reason, text: "" });
 
 const reportOf = (over: Partial<PassReport> = {}): PassReport => ({
@@ -146,7 +146,7 @@ describe("noteAlarms", () => {
 
 describe("machineFacts", () => {
   it("gives each end and each first address in one pass only", () => {
-    const made = recordOf("rd-1");
+    const made = measureOf("rd-1");
     const reports = [
       reportOf({ at: 0, made: [made], asked: [{ machine: "rd-1", at: 0 }], lives: [lifeOf("rd-1", "asked")] }),
       reportOf({ at: 1, addresses: [{ machine: "rd-1", seconds: null }], lives: [lifeOf("rd-1", "made")] }),
