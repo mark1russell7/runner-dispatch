@@ -322,6 +322,30 @@ node src/measures-bin.ts dispatch.log --level 0.5 --level 0.95 > summary.json
 - The summary goes to stdout as JSON. The levels are 0.5, 0.9 and 0.99 when the command has no option `--level`.
 - The exit code 0 is a summary. The exit code 1 is a file that the command cannot read, and 2 is a bad command.
 
+### The count of the double starts
+
+With `--double-starts`, the command counts the jobs that got a machine from two dispatchers. Give it the logs of each dispatcher:
+
+```sh
+node src/measures-bin.ts --double-starts first.log second.log > double-starts.json
+```
+
+- The count `double-starts/1` of `countDoubleStarts` goes to stdout as JSON, in place of the summary.
+- The count 0 is the correct value, and the exit code is 0.
+- A count over 0 is an alert. The command writes a line `ALERT` on stderr, and the exit code is 3.
+- A timer of the host can start the command and send the alert from the exit code.
+
+The procedure `measures.doubleStarts` gives the same count in one typed call of `@procedures/client`. Its input is the texts of the logs.
+
+```ts
+import { callerOf } from "@procedures/client";
+import { DOUBLE_STARTS_PATH, measuresModule } from "./src/double-starts.ts";
+
+const { starts } = await callerOf(measuresModule())([...DOUBLE_STARTS_PATH], { logs: [firstLog, secondLog] });
+```
+
+`observeDoubleStarts` adds the metric `runner_dispatch.double_starts` to a meter of OpenTelemetry. The gauge gives the last count at each collection.
+
 ## The probe of a credential
 
 The entry `src/probe-bin.ts` sends the requests of the dispatcher to GitHub with one real token. It measures four facts:
