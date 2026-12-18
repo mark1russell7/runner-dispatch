@@ -12,7 +12,7 @@ import { CLOSE_BOUND_RULE, daemon, lint, localDev, PROGRESS_RULE, UNIT_BOUND_RUL
 import type { Lifecycle, Scenario } from "@mark1russell7/service";
 import { fakeClock, fakeProcess, type FakeClock, type FakeProcess } from "@mark1russell7/service/testing";
 import { describe, expect, it } from "vitest";
-import { declare, DRAIN_PHASE, LOOP_NAME, longestGap, loopProblems, PROFILES, PROGRESS_NAME, randomSuffix, withDrain, type LoopTimes, type Options } from "./index.ts";
+import { declare, dispatcherFor, DRAIN_PHASE, LOOP_NAME, longestGap, loopProblems, PROFILES, PROGRESS_NAME, randomSuffix, withDrain, type LoopTimes, type Options } from "./index.ts";
 
 const s = (value: number) => ({ value, unit: "s" });
 
@@ -256,6 +256,19 @@ describe("randomSuffix", () => {
 });
 
 describe("the service on a fake world", () => {
+  it("runs its passes on the dispatcher of the options, thus a host reads the status of the running loop", async () => {
+    const at = stage();
+    at.world.addRun(runRecord(), [own(60_000)]);
+    const dispatcher = dispatcherFor(at.options());
+    const life = await at.start({ dispatcher });
+    await at.run(10_000);
+    expect(at.reports.length).toBeGreaterThan(0);
+    const status = dispatcher.status();
+    expect(status.at).toBe(at.reports.at(-1)?.at);
+    expect(status.runners.map((runner) => [runner.machine, runner.job?.status])).toEqual([[M0, "in_progress"]]);
+    expect(await at.end(life)).toBe(0);
+  });
+
   it("does a job, and each pass starts one sleep after the end of the pass before", async () => {
     const at = stage();
     at.world.addRun(runRecord(), [own(4000)]);

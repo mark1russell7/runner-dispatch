@@ -65,6 +65,26 @@ The check `passes-progress` fails when no pass ended in the time `pass`. It gate
 - The check passes before the first pass. The startup of the service has its own time.
 - The service has no listener. Thus no check gates its readiness.
 
+## The status procedure
+
+The procedure `dispatcher.status` of `@procedures/client` gives the status record `dispatch-status/1` of the dispatcher. Its input is an empty object.
+
+```ts
+import { callerOf } from "@procedures/client";
+import { declare, dispatcherFor, dispatcherModule, STATUS_PATH } from "@runner-dispatch/dispatcher";
+
+const dispatcher = dispatcherFor(options);
+const builder = declare({ ...options, dispatcher });
+const status = await callerOf(dispatcherModule(dispatcher))([...STATUS_PATH], {});
+```
+
+- The record has each runner machine, its job and the trust rule of its run, and the jobs that wait or are held.
+- The procedure reads the memory of the dispatcher. It sends no request and changes nothing. Its effects declare no write.
+- The procedure refuses an input with a field. It examines its output with the schema of the record.
+- A host makes one span for each call with `tracingInterceptor`, and it counts the calls with `metricsInterceptor`.
+- `dispatcherFor` makes the dispatcher of the loop. Give it to `declare` and to `dispatcherModule`. Then the procedure reads the running loop.
+- The program does not serve the procedure over HTTP yet.
+
 ## The shutdown
 
 - A shutdown stops the loop, and it leaves each machine. The next start finds each machine in the list of the provider.

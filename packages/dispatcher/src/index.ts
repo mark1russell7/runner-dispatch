@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { delay, platformClock } from "@mark1russell7/algebra/clock";
 import {
   createDispatcher,
+  type Dispatcher,
   type DispatchSettings,
   type JobSource,
   type MachineProvider,
@@ -123,6 +124,11 @@ export interface Options {
   readonly random?: (() => number) | undefined;
   /** This function gives the last part of the name of a new machine. The default is `randomSuffix`. */
   readonly suffix?: (() => string) | undefined;
+  /**
+   * This optional field is the dispatcher of the loop, from `dispatcherFor` with the same options.
+   * A host gives it when it also serves the procedures of the dispatcher. The default is a new dispatcher.
+   */
+  readonly dispatcher?: Dispatcher<AbortSignal> | undefined;
 }
 
 /**
@@ -143,6 +149,31 @@ const failureText = (failures: readonly PassFailure[]): string => {
 };
 
 /**
+ * This function makes the dispatcher of the service from its options, on the clock of the options.
+ * A host that serves the procedures of the dispatcher makes it first, and gives it to `declare` and to `dispatcherModule`.
+ *
+ * @param options - The parts of a dispatcher and its clock
+ * @returns The dispatcher
+ * @throws RangeError when the trust rules, the times of a machine or the settings are not valid
+ */
+export const dispatcherFor = (
+  options: Pick<Options, "rules" | "times" | "settings" | "source" | "provider" | "stopped" | "firstList" | "clock" | "suffix">,
+): Dispatcher<AbortSignal> => {
+  const clock = options.clock ?? realClock;
+  return createDispatcher<AbortSignal>({
+    rules: options.rules,
+    times: options.times,
+    settings: options.settings,
+    source: options.source,
+    provider: options.provider,
+    now: () => clock.now(),
+    suffix: options.suffix ?? randomSuffix,
+    stopped: options.stopped,
+    firstList: options.firstList,
+  });
+};
+
+/**
  * This function declares the dispatcher as one service. It starts nothing: `describe()` gives the declaration as data.
  * The loop of the passes is a worker of the service, with one lane.
  *
@@ -156,17 +187,7 @@ const failureText = (failures: readonly PassFailure[]): string => {
  */
 export const declare = (options: Options): ServiceBuilder => {
   const clock = options.clock ?? realClock;
-  const dispatcher = createDispatcher<AbortSignal>({
-    rules: options.rules,
-    times: options.times,
-    settings: options.settings,
-    source: options.source,
-    provider: options.provider,
-    now: () => clock.now(),
-    suffix: options.suffix ?? randomSuffix,
-    stopped: options.stopped,
-    firstList: options.firstList,
-  });
+  const dispatcher = options.dispatcher ?? dispatcherFor(options);
   const problems = loopProblems(options.loop, options.times.pass);
   if (problems.length > 0) throw new RangeError(`The times of the loop are not valid. ${problems.join(" ")}`);
 
@@ -224,6 +245,8 @@ export const declare = (options: Options): ServiceBuilder => {
       .profile(options.profile)
   );
 };
+
+export { dispatcherModule, STATUS_PATH, statusProcedure, type StatusSource } from "./procedures.ts";
 
 /** This constant is the default count of passes of a round, at most. */
 export const ROUND_PASSES = 30;

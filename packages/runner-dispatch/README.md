@@ -557,6 +557,23 @@ The tests found these limits. They are properties of the run label, not defects 
 - A run from a fork can write the run label of a trusted run. Its job can take the runner of that run.
 - The check on the machine then refuses the job, and no step starts. The trusted job waits for the next machine.
 
+### The status
+
+```ts
+const status = dispatcher.status();
+```
+
+The method `status()` gives the record `dispatch-status/1`. It reads the memory and the last pass that ended. It sends no request and changes nothing.
+
+- The list `runners` has each machine of the memory: its state, the time of its last transition, its run and the job of its runner.
+- The field `trust` of a runner tells why the policy trusts its run. It gives the entries of the trust rules that admit the repository, the event and the two actors.
+- The list `queue` has the queued jobs of the last pass that got no machine, by run, with the reason.
+- A run is held when its reason is in `HELD_REASONS`: `trust`, `label` or `stop`. A person must change a rule, a label or the switch.
+- A run with another reason waits. A later pass can give it a machine with no change.
+- A held run of the reason `trust` has the rules that refuse it in its field `trust`.
+- The field `trust` is `null` when the last pass did not see the record of the run.
+- `statusOf` makes the same record from the trust rules, a memory and a last pass. `admissionOf` gives the answer for one run.
+
 ### The measures
 
 `noteReport` adds the report of one pass to the measures. It is a function with no effect. It gives the record of each machine at the end of its life, and of each job at its end.
