@@ -142,4 +142,23 @@ describe("measuresMain --double-starts", () => {
     expect(JSON.parse(out.join("\n"))).toMatchObject({ format: "double-starts/1", jobs: 2, count: 0, doubles: [] });
     expect(err).toEqual(["The count does not use 1 lines: each is not JSON, or it has a record with a wrong field."]);
   });
+
+  it("ends with the exit code 4 and tells why for one log of one dispatcher, an empty log, or records with no job id", async () => {
+    const cases: [Readonly<Record<string, string>>, readonly string[], number, number][] = [
+      [{ "a.log": [started("rda-100-1-00000000", 7), started("rda-100-1-00000001", 8)].join("\n") }, ["a.log"], 1, 2],
+      [{ "a.log": started("rda-100-1-00000000", 7), "b.log": started("rda-100-1-00000001", 8) }, ["a.log", "b.log"], 1, 2],
+      [{ "a.log": "", "b.log": "\n" }, ["a.log", "b.log"], 0, 0],
+      [{ "a.log": line({ event: "machine-measure", record: machine("rda-100-1-00000000") }), "b.log": line({ event: "machine-measure", record: machine("rdb-100-1-00000000") }) }, ["a.log", "b.log"], 0, 0],
+    ];
+    for (const [files, names, dispatchers, jobs] of cases) {
+      const { io, out, err } = fakeIo(files);
+      expect(await measuresMain(["--double-starts", ...names], io), JSON.stringify(files)).toBe(4);
+      expect(JSON.parse(out.join("\n"))).toMatchObject({ format: "double-starts/1", jobs, count: 0 });
+      expect(err).toEqual([`The count sees ${dispatchers} dispatchers and ${jobs} jobs: no join. The count needs the starts of two dispatchers or more.`]);
+    }
+  });
+
+  it("tells the exit code 4 in the help", () => {
+    expect(MEASURES_USAGE).toContain("4 a count with no join");
+  });
 });

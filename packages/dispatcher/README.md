@@ -353,6 +353,8 @@ node src/measures-bin.ts --double-starts first.log second.log > double-starts.js
 - The count `double-starts/1` of `countDoubleStarts` goes to stdout as JSON, in place of the summary.
 - The count 0 is the correct value, and the exit code is 0.
 - A count over 0 is an alert. The command writes a line `ALERT` on stderr, and the exit code is 3.
+- A count with no join has no data, and the exit code is 4. The command tells the count of the dispatchers and the jobs on stderr.
+- These logs give a count with no join: one log of one dispatcher, an empty or rotated log, and old lines with no job id.
 - A timer of the host can start the command and send the alert from the exit code.
 
 The procedure `measures.doubleStarts` gives the same count in one typed call of `@procedures/client`. Its input is the texts of the logs.
@@ -364,7 +366,12 @@ import { DOUBLE_STARTS_PATH, measuresModule } from "./src/double-starts.ts";
 const { starts } = await callerOf(measuresModule())([...DOUBLE_STARTS_PATH], { logs: [firstLog, secondLog] });
 ```
 
-`observeDoubleStarts` adds the metric `runner_dispatch.double_starts` to a meter of OpenTelemetry. The gauge gives the last count at each collection.
+The output of the procedure has the field `joined`. Its value is `false` for a count with no join.
+
+`observeDoubleStarts` adds two metrics to a meter of OpenTelemetry. The gauges give the last count at each collection.
+
+- The gauge `runner_dispatch.double_starts` gives the count. It gives no value for a count with no join.
+- The gauge `runner_dispatch.double_starts.dispatchers` gives the count of the dispatchers with a start. An alert on a value under 2 finds a count with no data.
 
 ## The probe of a credential
 

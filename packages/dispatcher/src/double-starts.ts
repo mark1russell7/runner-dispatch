@@ -3,17 +3,21 @@
  *
  * A double start is a job that got a machine from two dispatchers or more. The count comes from the records `machine-measure/1`
  * in the logs of the dispatchers. The value 0 is the correct value. A count over 0 is an alert.
+ * A count with no join has no data: the logs have the starts of fewer than two dispatchers. The gauge of the count then gives no value.
  */
 import { countDoubleStarts, DOUBLE_STARTS_FORMAT, type DoubleStarts } from "@mark1russell7/runner-dispatch";
 import { defineProcedure, type AnyProcedure, type ProcedureModule } from "@procedures/client";
 import * as z from "zod";
-import { recordsOfLogs } from "./measures-cli.ts";
+import { isJoined, recordsOfLogs } from "./measures-cli.ts";
 
 /** This constant is the path of the procedure of the count. */
 export const DOUBLE_STARTS_PATH: readonly ["measures", "doubleStarts"] = Object.freeze(["measures", "doubleStarts"] as const);
 
 /** This constant is the name of the metric of the count, in the names of the OpenTelemetry semantic conventions. */
 export const DOUBLE_STARTS_METRIC = "runner_dispatch.double_starts";
+
+/** This constant is the name of the metric of the count of the dispatchers with a start in the logs. */
+export const DOUBLE_STARTS_DISPATCHERS_METRIC = "runner_dispatch.double_starts.dispatchers";
 
 /** This constant is the most log texts of one call. */
 export const DOUBLE_STARTS_LOGS_MAX = 64;
@@ -22,6 +26,8 @@ export const DOUBLE_STARTS_LOGS_MAX = 64;
 export interface LogDoubleStarts {
   /** This field is the count of the double starts. */
   readonly starts: DoubleStarts;
+  /** This field is `true` when the count joins the starts of two dispatchers or more. When it is `false`, the count has no data. */
+  readonly joined: boolean;
   /** This field is the count of the lines that are not JSON, and of the records with a wrong field. */
   readonly bad: number;
   /** This field is the count of the records that are in the logs two times or more, after the first one. */
@@ -37,7 +43,8 @@ export interface LogDoubleStarts {
  */
 export function doubleStartsOfLogs(texts: readonly string[]): LogDoubleStarts {
   const records = recordsOfLogs(texts);
-  return { starts: countDoubleStarts(records.machines), bad: records.bad, repeated: records.repeated };
+  const starts = countDoubleStarts(records.machines);
+  return { starts, joined: isJoined(starts), bad: records.bad, repeated: records.repeated };
 }
 
 const runKey = z.object({ repository: z.string(), runId: z.number().int().min(1), runAttempt: z.number().int().min(1) }).readonly();
@@ -64,6 +71,7 @@ const outputSchema = z
           .readonly(),
       })
       .readonly(),
+    joined: z.boolean(),
     bad: z.number().int().min(0),
     repeated: z.number().int().min(0),
   })
@@ -118,8 +126,11 @@ export interface GaugeMeter {
 }
 
 /**
- * This function adds the metric of the count to a meter: an observable gauge with the unit `{job}`.
- * At each collection, the gauge reads the last count. It records no value before the first count.
+ * This function adds the metrics of the count to a meter: two observable gauges.
+ * The gauge of the count has the unit `{job}`. It records no value for a count with no join.
+ * The gauge of the dispatchers with a start has the unit `{dispatcher}`. An alert on a value under 2 finds a count with no data.
+ *
+ * At each collection, the gauges read the last count. They record no value before the first count.
  *
  * @param meter - The meter, for example the meter of the one OpenTelemetry context of the process
  * @param read - This function gives the last count, or `null` when there is no count
@@ -132,6 +143,15 @@ export function observeDoubleStarts(meter: GaugeMeter, read: () => DoubleStarts 
     })
     .addCallback((result) => {
       const last = read();
-      if (last !== null) result.observe(last.count);
+      if (last !== null && isJoined(last)) result.observe(last.count);
+    });
+  meter
+    .createObservableGauge(DOUBLE_STARTS_DISPATCHERS_METRIC, {
+      description: "The count of the dispatchers with a start in the logs of the count. A value under 2 is a count with no data.",
+      unit: "{dispatcher}",
+    })
+    .addCallback((result) => {
+      const last = read();
+      if (last !== null) result.observe(last.dispatchers.length);
     });
 }

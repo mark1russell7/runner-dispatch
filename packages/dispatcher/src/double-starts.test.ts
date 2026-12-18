@@ -2,6 +2,7 @@ import { DOUBLE_STARTS_FORMAT, MACHINE_MEASURE_FORMAT, type DoubleStarts, type M
 import { callerOf, metricsInterceptor, tracingInterceptor, type InvocationSpan } from "@procedures/client";
 import { describe, expect, it } from "vitest";
 import {
+  DOUBLE_STARTS_DISPATCHERS_METRIC,
   DOUBLE_STARTS_LOGS_MAX,
   DOUBLE_STARTS_METRIC,
   DOUBLE_STARTS_PATH,
@@ -37,10 +38,24 @@ const started = (machine: string, jobId: number): string => {
 const ONE = [[started("rda-100-1-00000000", 7), started("rda-100-1-00000001", 8)].join("\n"), started("rdb-100-1-00000000", 7)];
 const NONE = [started("rda-100-1-00000000", 7), started("rdb-100-1-00000000", 8)];
 
+/** The fixtures with no join: one log of one dispatcher, an empty log, and records with no job id. */
+const NO_JOIN: readonly (readonly string[])[] = [
+  [[started("rda-100-1-00000000", 7), started("rda-100-1-00000001", 8)].join("\n")],
+  ["", "\n"],
+  [started("rda-100-1-00000000", 7).replace(',"jobId":7', ""), started("rdb-100-1-00000000", 8).replace(',"jobId":8', "")],
+];
+
 describe("doubleStartsOfLogs", () => {
   it("gives the count 1 for one job id in the logs of the two dispatchers, and 0 for none", () => {
     expect(doubleStartsOfLogs(ONE).starts.count).toBe(1);
     expect(doubleStartsOfLogs(NONE).starts.count).toBe(0);
+  });
+
+  it("tells a join for the logs of two dispatchers, and no join for one log, an empty log or records with no job id", () => {
+    expect(doubleStartsOfLogs(ONE).joined).toBe(true);
+    expect(doubleStartsOfLogs(NONE).joined).toBe(true);
+    for (const logs of NO_JOIN) expect(doubleStartsOfLogs(logs), JSON.stringify(logs).slice(0, 60)).toMatchObject({ joined: false, starts: { count: 0 } });
+    expect(doubleStartsOfLogs(NO_JOIN[2] as readonly string[]).starts).toMatchObject({ dispatchers: [], jobs: 0 });
   });
 
   it("counts a log that the input has two times one time, and tells the copies", () => {
@@ -55,6 +70,12 @@ describe("the procedure measures.doubleStarts", () => {
     expect(one).toEqual(doubleStartsOfLogs(ONE));
     expect(one.starts).toMatchObject({ format: DOUBLE_STARTS_FORMAT, count: 1, doubles: [{ jobId: 7 }] });
     expect((await call<LogDoubleStarts>([...DOUBLE_STARTS_PATH], { logs: NONE })).starts.count).toBe(0);
+  });
+
+  it("gives no join in the typed call for one log, an empty log or records with no job id", async () => {
+    const call = callerOf(measuresModule());
+    expect((await call<LogDoubleStarts>([...DOUBLE_STARTS_PATH], { logs: ONE })).joined).toBe(true);
+    for (const logs of NO_JOIN) expect(await call<LogDoubleStarts>([...DOUBLE_STARTS_PATH], { logs })).toMatchObject({ joined: false, starts: { count: 0 } });
   });
 
   it("declares that it reads and writes nothing", () => {
@@ -108,11 +129,38 @@ describe("the telemetry of the count", () => {
       for (const callback of callbacks) callback({ observe: (value) => values.push(value) });
       return values;
     };
-    expect(made).toEqual([{ name: DOUBLE_STARTS_METRIC, unit: "{job}" }]);
+    expect(made).toEqual([
+      { name: DOUBLE_STARTS_METRIC, unit: "{job}" },
+      { name: DOUBLE_STARTS_DISPATCHERS_METRIC, unit: "{dispatcher}" },
+    ]);
     expect(collect()).toEqual([]);
     last = doubleStartsOfLogs(ONE).starts;
-    expect(collect()).toEqual([1]);
+    expect(collect()).toEqual([1, 2]);
     last = doubleStartsOfLogs(NONE).starts;
-    expect(collect()).toEqual([0]);
+    expect(collect()).toEqual([0, 2]);
+  });
+
+  it("gives no count to the gauge for one log, an empty log or records with no job id, and gives the dispatchers that it sees", () => {
+    const values = new Map<string, number[]>();
+    const meter: GaugeMeter = {
+      createObservableGauge: (name) => ({
+        addCallback: (callback) => {
+          const list: number[] = [];
+          values.set(name, list);
+          callback({ observe: (value) => list.push(value) });
+        },
+      }),
+    };
+    const seen: [readonly string[], number][] = [
+      [NO_JOIN[0] as readonly string[], 1],
+      [NO_JOIN[1] as readonly string[], 0],
+      [NO_JOIN[2] as readonly string[], 0],
+    ];
+    for (const [logs, dispatchers] of seen) {
+      values.clear();
+      observeDoubleStarts(meter, () => doubleStartsOfLogs(logs).starts);
+      expect(values.get(DOUBLE_STARTS_METRIC), JSON.stringify(logs).slice(0, 60)).toEqual([]);
+      expect(values.get(DOUBLE_STARTS_DISPATCHERS_METRIC)).toEqual([dispatchers]);
+    }
   });
 });

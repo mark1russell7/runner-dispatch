@@ -4,6 +4,7 @@
  * The command reads the log lines of the program and takes each record `machine-measure/1` and `job-measure/1`. It writes
  * the summary `measure-summary/1` to stdout as JSON, and each problem to stderr.
  * With `--double-starts`, it writes the count `double-starts/1` of the logs of the dispatchers, and a count over 0 gives the exit code 3.
+ * A count with no join gives the exit code 4: the logs have the starts of fewer than two dispatchers.
  */
 import {
   countDoubleStarts,
@@ -12,6 +13,7 @@ import {
   isMachineMeasure,
   summarizeMeasures,
   SUMMARY_LEVELS,
+  type DoubleStarts,
   type JobMeasure,
   type MachineMeasure,
 } from "@mark1russell7/runner-dispatch";
@@ -29,8 +31,23 @@ export const MEASURES_USAGE: string = [
   "",
   "The summary measure-summary/1 goes to stdout as JSON. It has the bounds of each quantile of each time.",
   "With --double-starts, the count double-starts/1 goes to stdout as JSON in place of the summary.",
-  "Exit codes: 0 a summary or a count of 0, 1 a file that the command cannot read, 2 a bad command, 3 a count over 0.",
+  "Exit codes: 0 a summary or a count of 0, 1 a file that the command cannot read, 2 a bad command, 3 a count over 0,",
+  "4 a count with no join: the logs have the starts of fewer than two dispatchers, or no start.",
 ].join("\n");
+
+/** This constant is the least count of dispatchers with a start that a count joins. */
+export const DOUBLE_STARTS_DISPATCHERS_MIN = 2;
+
+/**
+ * This function tells if a count joins the starts of two dispatchers or more. A count with no join has no data.
+ * One log of one dispatcher, an empty log and records with no job id give a count with no join.
+ *
+ * @param starts - The count of the double starts
+ * @returns `true` when the count sees two dispatchers or more and one job or more
+ */
+export function isJoined(starts: DoubleStarts): boolean {
+  return starts.dispatchers.length >= DOUBLE_STARTS_DISPATCHERS_MIN && starts.jobs > 0;
+}
 
 /** This record is a command: a summary of files, the help, or a bad command with its problem. */
 export type MeasuresCommand =
@@ -172,6 +189,12 @@ export async function measuresMain(args: readonly string[], io: CliIo): Promise<
     if (records.bad > 0) io.err(`The count does not use ${records.bad} lines: each is not JSON, or it has a record with a wrong field.`);
     const starts = countDoubleStarts(records.machines);
     io.out(JSON.stringify(starts, null, 2));
+    if (!isJoined(starts)) {
+      io.err(
+        `The count sees ${starts.dispatchers.length} dispatchers and ${starts.jobs} jobs: no join. The count needs the starts of two dispatchers or more.`,
+      );
+      return 4;
+    }
     if (starts.count === 0) return 0;
     io.err(`ALERT: ${starts.count} jobs got a machine from two dispatchers or more. The correct count is 0.`);
     return 3;
