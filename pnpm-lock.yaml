@@ -239,6 +239,9 @@ importers:
       '@mark1russell7/text':
         specifier: ^0.0.37
         version: 0.0.37
+      '@opentelemetry/api':
+        specifier: ^1.10.0
+        version: 1.10.0
       '@procedures/client':
         specifier: ^0.68.19
         version: 0.68.19

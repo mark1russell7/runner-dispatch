@@ -46,6 +46,7 @@ interface SetupOptions {
   readonly ticks?: FakeProxmoxOptions["ticks"];
   readonly agent?: boolean;
   readonly templateTags?: readonly string[];
+  readonly address?: FakeProxmoxOptions["address"];
 }
 
 function setup(options: SetupOptions = {}): Setup {
@@ -53,6 +54,7 @@ function setup(options: SetupOptions = {}): Setup {
     pool: POOL,
     templates: [{ vmid: TEMPLATE, node: NODE, agent: options.agent ?? true, tags: options.templateTags ?? [] }],
     ...(options.ticks === undefined ? {} : { ticks: options.ticks }),
+    ...(options.address === undefined ? {} : { address: options.address }),
   });
   return { fake, ...providerOn(fake) };
 }
@@ -657,5 +659,58 @@ describe("the property of the provider", () => {
       }),
       { numRuns: 150 },
     );
+  });
+});
+
+describe("the first address of a machine", () => {
+  const listed = async (s: Setup): Promise<unknown> => (await s.provider.machines(SIGNAL)).find((each) => each.machine.name === NAME);
+  const reads = (s: Setup): number => s.fake.requests.filter((request) => request.path.endsWith("/agent/network-get-interfaces")).length;
+
+  it("is null while the guest agent shows only the loopback address and a bridge of containers", async () => {
+    const s = setup({ address: () => null });
+    await make(s, record(NAME));
+    await until(s, NAME, "operating");
+    expect(await listed(s)).toMatchObject({ status: "operating", address: null });
+    const vm = vmNamed(s.fake, NAME);
+    if (vm === undefined) throw new Error("The machine is not there.");
+    vm.address = "169.254.7.9";
+    expect(await listed(s)).toMatchObject({ address: null });
+  });
+
+  it("is the uptime of the read that shows the address first, and the provider does not read it again", async () => {
+    const s = setup({ address: () => null });
+    await make(s, record(NAME));
+    await until(s, NAME, "operating");
+    const vm = vmNamed(s.fake, NAME);
+    if (vm === undefined) throw new Error("The machine is not there.");
+    s.fake.tick(7);
+    vm.address = "192.0.2.7";
+    const uptime = vm.uptime;
+    expect(await listed(s)).toMatchObject({ address: uptime });
+    const before = reads(s);
+    s.fake.tick(20);
+    expect(await listed(s)).toMatchObject({ address: uptime });
+    expect(reads(s)).toBe(before);
+  });
+
+  it("is absent when the read fails or the uptime is not there, and the list does not fail", async () => {
+    const s = setup();
+    const refused = { status: 500, message: "error", data: null };
+    s.fake.answerNext((request) => request.path.endsWith("/agent/network-get-interfaces"), refused);
+    s.fake.answerNext((request) => request.path.endsWith("/status/current"), refused);
+    await make(s, record(NAME));
+    await until(s, NAME, "operating");
+    expect(await listed(s)).toEqual({ machine: record(NAME), status: "operating" });
+    expect(await listed(s)).toMatchObject({ address: expect.any(Number) });
+  });
+
+  it("is absent for a machine that another provider made, because its uptime does not tell the time of the address", async () => {
+    const s = setup();
+    await make(s, record(NAME));
+    await until(s, NAME, "operating");
+    const next: Setup = { fake: s.fake, ...providerOn(s.fake) };
+    const before = reads(s);
+    expect(await listed(next)).toEqual({ machine: record(NAME), status: "operating" });
+    expect(reads(s)).toBe(before);
   });
 });

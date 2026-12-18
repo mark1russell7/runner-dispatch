@@ -28,6 +28,10 @@ export interface FakeVm {
   memory: number;
   /** This field is the count of the ticks until the guest agent answers. */
   boot: number;
+  /** This field is the count of the ticks from the start of the QEMU process. One tick is one second of its uptime. */
+  uptime: number;
+  /** This field is the IPv4 address that the guest agent shows, or `null` when the DHCP server gave none. */
+  address: string | null;
   /**
    * This field is the first network device, as Proxmox VE writes it, for example `virtio=BC:24:11:00:23:29,bridge=vmbr0`.
    * Each new VM gets a new MAC address, as on Proxmox VE. A clone with the VMID of an old VM also gets a new one.
@@ -48,7 +52,28 @@ export interface FakeProxmoxOptions {
   readonly templates: readonly { readonly vmid: number; readonly node: string; readonly agent?: boolean; readonly tags?: readonly string[] }[];
   /** This field has the count of the ticks of each kind of task, and of the boot of a guest. The default of each is 1. */
   readonly ticks?: Partial<Readonly<Record<FakeTaskKind | "boot", number>>>;
+  /** This function gives the IPv4 address of each new machine, or `null` for no address. The default gives an address to each machine. */
+  readonly address?: (vmid: number) => string | null;
+  /**
+   * This field has the privileges of the token on each path, as `GET /access/permissions` gives them. Without it, the token has each privilege
+   * of the provider on the pool and on each template. The fake does not compare a request with this field.
+   */
+  readonly permissions?: Readonly<Record<string, Readonly<Record<string, 0 | 1>>>>;
 }
+
+/** This constant has the privileges of a token on the pool of its machines, for a program with each option of the provider. */
+export const FAKE_POOL_PRIVILEGES: readonly string[] = Object.freeze([
+  "Pool.Audit",
+  "VM.Allocate",
+  "VM.Audit",
+  "VM.Config.CPU",
+  "VM.Config.Memory",
+  "VM.Config.Network",
+  "VM.Config.Options",
+  "VM.GuestAgent.Audit",
+  "VM.GuestAgent.FileWrite",
+  "VM.PowerMgmt",
+]);
 
 /** This function gives the MAC address of the VM with a count. Proxmox VE gives each new VM a random one with its prefix BC:24:11. */
 function fakeMac(count: number): string {
@@ -98,6 +123,8 @@ interface FakeTask {
  * - The token reads and changes only the VMs of its pool. A request on another VM gets the status 403.
  * - A start, a stop and a delete are tasks. A VM with a lock refuses a start and a delete, and a running VM refuses a delete.
  * - The guest agent answers only some ticks after the start, and only with the option `agent: 1`.
+ * - The guest agent shows the loopback address, the address of a bridge of containers, and the address of the machine when it has one.
+ * - The token reads its own privileges on a path. A path with no privilege has an empty record.
  *
  * @param options - The pool of the token, the templates and the counts of the ticks
  * @returns The fake
@@ -109,6 +136,11 @@ export function fakeProxmox(options: FakeProxmoxOptions): FakeProxmox {
   const failures = new Map<FakeTaskKind, string[]>();
   const canned: { readonly match: (request: ProxmoxRequest) => boolean; readonly answer: ProxmoxAnswer }[] = [];
   const requests: ProxmoxRequest[] = [];
+  const held = (privileges: readonly string[]): Readonly<Record<string, 0 | 1>> => Object.fromEntries(privileges.map((privilege) => [privilege, 1]));
+  const permissions = options.permissions ?? {
+    [`/pool/${options.pool}`]: held(FAKE_POOL_PRIVILEGES),
+    ...Object.fromEntries(options.templates.map((template) => [`/vms/${template.vmid}`, held(["VM.Audit", "VM.Clone"])])),
+  };
   let count = 0;
 
   let macs = 0;
@@ -126,6 +158,8 @@ export function fakeProxmox(options: FakeProxmoxOptions): FakeProxmox {
     cores: 1,
     memory: 1024,
     boot: 0,
+    uptime: 0,
+    address: options.address === undefined ? `192.0.2.${vmid % 256}` : options.address(vmid),
     net0: `virtio=${fakeMac((macs += 1))},bridge=vmbr0,firewall=1`,
     files: new Map(),
   });
@@ -146,7 +180,11 @@ export function fakeProxmox(options: FakeProxmoxOptions): FakeProxmox {
   };
 
   const tick = (): void => {
-    for (const vm of vms.values()) if (vm.status === "running" && vm.boot > 0) vm.boot -= 1;
+    for (const vm of vms.values()) {
+      if (vm.status !== "running") continue;
+      vm.uptime += 1;
+      if (vm.boot > 0) vm.boot -= 1;
+    }
     for (const task of tasks.values()) {
       if (task.exit !== null) continue;
       task.left -= 1;
@@ -260,6 +298,7 @@ export function fakeProxmox(options: FakeProxmoxOptions): FakeProxmox {
           startTask("start", vm, () => {
             vm.status = "running";
             vm.boot = ticks.boot;
+            vm.uptime = 0;
           }),
         );
       case "POST status/stop":
@@ -287,6 +326,18 @@ export function fakeProxmox(options: FakeProxmoxOptions): FakeProxmox {
             },
           ),
         );
+      case "GET status/current":
+        return answer(200, { vmid: vm.vmid, name: vm.name, status: vm.status, uptime: vm.status === "running" ? vm.uptime : 0 });
+      case "GET agent/network-get-interfaces": {
+        const device = (name: string, address: string, prefix: number) => ({
+          name,
+          "ip-addresses": [{ "ip-address": address, "ip-address-type": "ipv4", prefix }],
+        });
+        return (
+          agentProblem(vm) ??
+          answer(200, { result: [device("lo", "127.0.0.1", 8), device("docker0", "172.17.0.1", 16), vm.address === null ? { name: "eth0" } : device("eth0", vm.address, 24)] })
+        );
+      }
       case "POST agent/ping":
         return agentProblem(vm) ?? answer(200, { result: {} });
       case "POST agent/file-write": {
@@ -306,6 +357,10 @@ export function fakeProxmox(options: FakeProxmoxOptions): FakeProxmox {
     const { method, path, parameters } = request;
     if (method === "GET" && path === "/cluster/resources") return resources();
     if (method === "GET" && path === "/cluster/nextid") return nextId(parameters);
+    if (method === "GET" && path === "/access/permissions") {
+      const asked = String(parameters["path"]);
+      return answer(200, { [asked]: permissions[asked] ?? {} });
+    }
     const parts = path.split("/").slice(1);
     if (parts[0] === "nodes" && parts[2] === "tasks" && parts[4] === "status" && parts.length === 5 && method === "GET") {
       const task = tasks.get(parts[3] ?? "");

@@ -2,6 +2,8 @@ import { isObject, show } from "./policy.ts";
 import type { StopSignal } from "./ports.ts";
 import type { ProxmoxAnswer, ProxmoxApi, ProxmoxMethod, ProxmoxRequest } from "./proxmox.ts";
 
+export { checkPrivileges, privilegeNeeds, type PrivilegeCheck, type PrivilegeNeed, type PrivilegeOptions } from "./privileges.ts";
+
 /** This record is one HTTP exchange that the transport of a Proxmox client sends. */
 export interface ProxmoxExchange {
   /** This field is the method of the exchange. */

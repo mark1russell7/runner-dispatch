@@ -123,6 +123,7 @@ const SIZE_NAME = /^[a-z][a-z0-9-]{0,31}$/;
 const TASK = /^UPID:[A-Za-z0-9-]+:[^\s/?#%]+:$/;
 const TAKEN = /already exists/i;
 const GONE = /does not exist/i;
+const OWN_DEVICE = /^(?:lo$|docker\d|podman\d|cni\d|virbr\d|br-|veth)/;
 const NO_AGENT = /no qemu guest agent configured/i;
 const RECORD_KEYS: readonly string[] = ["format", "name", "size", "repository", "runId", "runAttempt"];
 
@@ -326,6 +327,26 @@ function rowsOf(data: unknown, pool: string, range: VmidRange | undefined): Row[
   return rows;
 }
 
+/**
+ * This function tells if the answer of the guest agent has an IPv4 address that a DHCP server or an operator gave.
+ * A loopback address and a link-local address (169.254.0.0/16) are not such addresses.
+ * The address of a bridge of containers is also not such an address: the machine gives it to itself.
+ * It gives `null` when the answer is not readable.
+ */
+function hasAddress(data: unknown): boolean | null {
+  const result = isObject(data) ? data["result"] : undefined;
+  if (!Array.isArray(result)) return null;
+  return result.some((device) => {
+    if (!isObject(device) || OWN_DEVICE.test(text(device["name"]))) return false;
+    const addresses = device["ip-addresses"];
+    if (!Array.isArray(addresses)) return false;
+    return addresses.some((each) => {
+      const address = isObject(each) && each["ip-address-type"] === "ipv4" ? text(each["ip-address"]) : "";
+      return address !== "" && !address.startsWith("127.") && !address.startsWith("169.254.");
+    });
+  });
+}
+
 /** This type is the state of a task of Proxmox VE. */
 type TaskState =
   | { readonly kind: "running" }
@@ -369,6 +390,8 @@ interface Ending {
  * - The provider stops and deletes only a VM of the pool with the record of the machine.
  * - With the option `vmids`, each machine gets a VMID of the range, and the provider does not see a VM outside the range.
  * - With the option `macPrefix`, each machine gets the MAC address of its VMID before its start.
+ * - The method `machines` also reads the addresses of each operating machine that this provider made, until it has an IPv4 address.
+ *   A read that fails does not stop the list.
  *
  * @param options - The client of the API, the pool, the sizes, the range of the VMIDs, the paths of the files and the receiver of the problems
  * @returns The provider
@@ -384,6 +407,8 @@ export function createProxmoxProvider<Signal extends StopSignal = StopSignal>(op
   const ending = new Map<string, Ending>();
   const picking = new Set<number>();
   const records = new Map<number, { readonly name: string; readonly machine: MachineRecord | null }>();
+  /** This map has the time to the first address of each machine that this provider made. A machine with no read has the value `undefined`. */
+  const addresses = new Map<string, number | null | undefined>();
 
   const tell = (problem: string): void => {
     try {
@@ -581,6 +606,27 @@ export function createProxmoxProvider<Signal extends StopSignal = StopSignal>(op
     return row.status === "running" && row.tags.includes(DELIVERED_TAG) ? "operating" : "stopped";
   };
 
+  /**
+   * This function reads the addresses of an operating machine, until the machine has an IPv4 address.
+   * The uptime of the machine at that read is the time to the first address. A read that fails changes nothing.
+   */
+  const readAddress = async (name: string, row: Row, signal: Signal): Promise<void> => {
+    if (!addresses.has(name) || typeof addresses.get(name) === "number") return;
+    try {
+      const answer = await call("GET", `${vmPath(row.node, row.vmid)}/agent/network-get-interfaces`, {}, signal);
+      const found = answer.status === 200 ? hasAddress(answer.data) : null;
+      if (found === false) addresses.set(name, null);
+      if (found !== true) return;
+      const current = await call("GET", `${vmPath(row.node, row.vmid)}/status/current`, {}, signal);
+      const uptime = current.status === 200 && isObject(current.data) ? current.data["uptime"] : undefined;
+      if (typeof uptime === "number" && Number.isFinite(uptime) && uptime >= 0) addresses.set(name, uptime);
+      // The machine has an address, thus the records do not tell that it has none.
+      else addresses.set(name, undefined);
+    } catch {
+      // The address is only a measure. The next list reads it again.
+    }
+  };
+
   /** This function tells if a VMID is taken by a machine of this provider that the list does not show yet. */
   const claimed = (vmid: number): boolean =>
     picking.has(vmid) || [...making.values()].some((each) => each.vmid === vmid) || [...ending.values()].some((each) => each.vmid === vmid);
@@ -639,6 +685,7 @@ export function createProxmoxProvider<Signal extends StopSignal = StopSignal>(op
         }
         if (answer.status === 200 && isTask(answer.data)) {
           making.set(machine.name, { machine, size, vmid, check, configuration, stage: { kind: "cloning", task: answer.data }, noted: false });
+          addresses.set(machine.name, undefined);
           return;
         }
         // Two clones can get the same free VMID. The clone that comes second fails, and it tries a new VMID.
@@ -672,14 +719,23 @@ export function createProxmoxProvider<Signal extends StopSignal = StopSignal>(op
         if (!seen.has(each.machine.name) && !unseen.some((other) => other.name === each.machine.name)) unseen.push(each.machine);
       }
       const steps: { readonly row: Row | null; readonly machine: MachineRecord }[] = [...listed, ...unseen.map((machine) => ({ row: null, machine }))];
-      const statuses = await Promise.all(steps.map((each) => advance(each.machine, each.row, signal)));
+      const statuses = await Promise.all(
+        steps.map(async (each) => {
+          const status = await advance(each.machine, each.row, signal);
+          if (status === "operating" && each.row !== null) await readAddress(each.machine.name, each.row, signal);
+          return status;
+        }),
+      );
       const vmids = new Set(rows.map((row) => row.vmid));
       for (const vmid of records.keys()) if (!vmids.has(vmid)) records.delete(vmid);
       const shown: ProviderMachine[] = [];
       steps.forEach((each, index) => {
         const status = statuses[index];
-        if (status !== null && status !== undefined) shown.push({ machine: each.machine, status });
+        if (status === null || status === undefined) return;
+        const address = addresses.get(each.machine.name);
+        shown.push({ machine: each.machine, status, ...(address === undefined ? {} : { address }) });
       });
+      for (const name of addresses.keys()) if (!shown.some((each) => each.machine.name === name) && !making.has(name)) addresses.delete(name);
       return shown;
     },
 

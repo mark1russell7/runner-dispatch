@@ -2,12 +2,12 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { GitHubApi } from "@mark1russell7/runner-dispatch/github";
-import { countingSuffix, fakeFolders, fakeGitHubApi, fakeProxmox, fakeWorld, type FakeFolders, type FakeWorld } from "@mark1russell7/runner-dispatch/testing";
+import { countingSuffix, FAKE_POOL_PRIVILEGES, fakeFolders, fakeGitHubApi, fakeProxmox, fakeWorld, type FakeFolders, type FakeWorld } from "@mark1russell7/runner-dispatch/testing";
 import { fakeClock, fakeProcess } from "@mark1russell7/service/testing";
 import type { RestExchange, RestReply } from "@procedures/gh";
 import { describe, expect, it } from "vitest";
 import { FILE_SUFFIX, fileExists, main, nodePorts, parseCommand, readFirstList, readSecretFiles, restGitHubApi, ROUND_UNSETTLED, USAGE, USER_AGENT, type CliIo } from "./cli.ts";
-import { doc, GITHUB_TOKEN, groupApi, noProxmox, ORGANIZATION, PROXMOX_TOKEN, REPO, settle, wireOf } from "./fixtures.ts";
+import { doc, GITHUB_TOKEN, groupApi, ORGANIZATION, PROXMOX_TOKEN, REPO, settle, wireOf } from "./fixtures.ts";
 import { ROUND_PASSES } from "./index.ts";
 import { GITHUB_API_URL, SECRET_VARIABLES, type ProgramPorts } from "./program.ts";
 
@@ -32,13 +32,17 @@ const memoryIo = (files: Readonly<Record<string, string>>, env: Readonly<Record<
   return { io, out, err, read };
 };
 
-/** This function gives the ports of a check: a GitHub API, no Proxmox VE, and a signal that does not stop. */
+/** This function gives the transport of a fake Proxmox VE whose token has the privileges of a test. The default is each privilege. */
+const pveWith = (permissions?: Readonly<Record<string, Readonly<Record<string, 0 | 1>>>>) =>
+  wireOf(fakeProxmox({ pool: "runners", templates: [{ vmid: 9000, node: "pve1" }], ...(permissions === undefined ? {} : { permissions }) }).api);
+
+/** This function gives the ports of a check: a GitHub API, a fake Proxmox VE, and a signal that does not stop. */
 const checkPorts = (api: GitHubApi<AbortSignal>, opened: { url: string; token: string }[] = []): Partial<ProgramPorts> => ({
   github: (options) => {
     opened.push(options);
     return api;
   },
-  proxmox: () => noProxmox,
+  proxmox: () => pveWith(),
   exists: () => Promise.resolve(false),
   signal: new AbortController().signal,
 });
@@ -119,10 +123,26 @@ describe("main", () => {
     const at = memoryIo({ [FILE]: JSON.stringify(doc(ORGANIZATION)) });
     expect(await main([FILE, "--check"], at.io, checkPorts(github.api, opened))).toBe(0);
     expect(at.err).toEqual([]);
-    expect(at.out.map((line) => (JSON.parse(line) as { event: string }).event)).toEqual(["runner-group", "declaration", "checked"]);
+    expect(at.out.map((line) => (JSON.parse(line) as { event: string }).event)).toEqual(["runner-group", "declaration", "privileges", "checked"]);
     expect(opened).toEqual([{ url: GITHUB_API_URL, token: GITHUB_TOKEN }]);
     expect(github.requests.length).toBe(2);
     for (const secret of SECRET_TEXTS) expect(at.out.join("\n")).not.toContain(secret);
+  });
+
+  it("refuses a program with --check when the token has no privilege for the field macPrefix, and passes it without the field", async () => {
+    const pool = Object.fromEntries(FAKE_POOL_PRIVILEGES.filter((each) => each !== "VM.Config.Network").map((each) => [each, 1 as const]));
+    const pve = pveWith({ "/pool/runners": pool, "/vms/9000": { "VM.Audit": 1, "VM.Clone": 1 } });
+    const check = async (over: Record<string, unknown>) => {
+      const at = memoryIo({ [FILE]: JSON.stringify(doc({ proxmox: { ...(doc()["proxmox"] as object), ...over } })) });
+      const code = await main([FILE, "--check"], at.io, { ...checkPorts(groupApi().api), proxmox: () => pve });
+      return { code, err: at.err, last: (JSON.parse(at.out.at(-1) ?? "null") as { event: string }).event };
+    };
+    expect(await check({ macPrefix: "02:72:64" })).toEqual({
+      code: 1,
+      err: ["The token does not have the privilege VM.Config.Network on /pool/runners. The provider sets the MAC address of the field macPrefix with it."],
+      last: "privileges",
+    });
+    expect(await check({})).toEqual({ code: 0, err: [], last: "checked" });
   });
 
   it("refuses a runner group that admits a repository that the program does not serve", async () => {
