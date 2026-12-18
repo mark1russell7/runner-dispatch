@@ -122,6 +122,21 @@ export {
   type PeerReport,
 } from "./dispatcher.ts";
 export {
+  admissionOf,
+  DISPATCH_STATUS_FORMAT,
+  HELD_REASONS,
+  statusOf,
+  type Admission,
+  type Admitted,
+  type DispatchStatus,
+  type LastPass,
+  type NotAdmitted,
+  type QueueStatus,
+  type RunnerJob,
+  type RunnerStatus,
+  type StatusInput,
+} from "./status.ts";
+export {
   EMPTY_MEASURES,
   JOB_MEASURE_FORMAT,
   MACHINE_MEASURE_FORMAT,
