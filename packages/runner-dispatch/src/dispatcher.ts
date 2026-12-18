@@ -16,8 +16,9 @@ import {
 } from "./plan.ts";
 import { parseTrustRules, show, TRUST_RULES_FORMAT, type TrustRules } from "./policy.ts";
 import type { JobSource, JobStatus, MachineProvider, ProviderMachine, StopSignal, ViewAnswer, ViewRequest } from "./ports.ts";
-import { runLabel, sameName, sameRun, type MachineRecord, type RunKey } from "./records.ts";
+import { runLabel, sameName, sameRun, type MachineRecord, type RunKey, type RunRecord } from "./records.ts";
 import { machineName, parsePeerName, runnerLabels, settingsProblems, type DispatchSettings } from "./settings.ts";
+import { statusOf, type DispatchStatus, type LastPass } from "./status.ts";
 
 /** This record has the parts of a dispatcher: its documents, its two ports, its clock and its stop switch. */
 export interface DispatcherOptions<Signal extends StopSignal = StopSignal> {
@@ -161,6 +162,12 @@ export interface Dispatcher<Signal extends StopSignal = StopSignal> {
   pass(signal: Signal): Promise<PassReport>;
   /** This method gives the memory of the dispatcher. */
   state(): DispatchState;
+  /**
+   * This method gives the status of the dispatcher: each runner machine, its job and the trust rule of its run.
+   * The status also has the jobs that wait or are held.
+   * It reads the memory and the last pass that ended. It sends no request and changes nothing.
+   */
+  status(): DispatchStatus;
 }
 
 const REDACTED = "[configuration]";
@@ -231,6 +238,7 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
   waitOf("asked", times);
 
   let state: DispatchState = EMPTY_STATE;
+  let last: LastPass | null = null;
   let running = false;
   let firstTotal = 0;
 
@@ -295,6 +303,7 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
     const first = await firstOf(signal);
 
     const read = options.now();
+    const seen: RunRecord[] = views.flatMap((each) => (each.view?.runs ?? []).map(({ run }) => run));
     const viewed = views.flatMap((each) => (each.view === null ? [] : [each.repository]));
     const jobs: JobSight[] = views.flatMap((each) =>
       (each.view?.runs ?? []).flatMap((run) =>
@@ -398,7 +407,7 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
     for (const wait of planned.waits) if (wait.reason === "after") early += wait.jobs;
     const alone = settings.peers === undefined && settings.after === undefined;
 
-    return {
+    const report: PassReport = {
       at,
       read,
       listed: machines !== null,
@@ -420,6 +429,8 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
       lives: state.lives,
       cut,
     };
+    last = { at, stopped, jobs, waits: planned.waits, runs: seen };
+    return report;
   };
 
   return {
@@ -433,5 +444,6 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
       }
     },
     state: (): DispatchState => state,
+    status: (): DispatchStatus => statusOf({ rules, state, last }),
   };
 }

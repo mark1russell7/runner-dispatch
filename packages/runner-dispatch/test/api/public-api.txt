@@ -6,6 +6,8 @@
 
 ## . (build/index.d.ts): names
 
+type Admission: build/index.d.ts#Admission
+type Admitted: build/index.d.ts#Admitted
 CHECK_SETTINGS_FORMAT: build/ports.chunk.d.ts#CHECK_SETTINGS_FORMAT
 type CheckRefusal: build/ports.chunk.d.ts#CheckRefusal
 type CheckRule: build/ports.chunk.d.ts#CheckRule
@@ -14,12 +16,14 @@ type CheckSettingsDocument: build/ports.chunk.d.ts#CheckSettingsDocument
 type CheckSettingsResult: build/ports.chunk.d.ts#CheckSettingsResult
 DISPATCH_CAPACITY_MAX: build/index.d.ts#DISPATCH_CAPACITY_MAX
 DISPATCH_SETTINGS_FORMAT: build/index.d.ts#DISPATCH_SETTINGS_FORMAT
+DISPATCH_STATUS_FORMAT: build/index.d.ts#DISPATCH_STATUS_FORMAT
 type Decision: build/ports.chunk.d.ts#Decision
 type DispatchConfig: build/index.d.ts#DispatchConfig
 type DispatchLife: build/index.d.ts#DispatchLife
 type DispatchSettings: build/index.d.ts#DispatchSettings
 type DispatchSettingsResult: build/index.d.ts#DispatchSettingsResult
 type DispatchState: build/index.d.ts#DispatchState
+type DispatchStatus: build/index.d.ts#DispatchStatus
 type Dispatcher: build/index.d.ts#Dispatcher
 type DispatcherOptions: build/index.d.ts#DispatcherOptions
 EMPTY_MEASURES: build/index.d.ts#EMPTY_MEASURES
@@ -27,6 +31,7 @@ EMPTY_STATE: build/index.d.ts#EMPTY_STATE
 type FirstEntry: build/index.d.ts#FirstEntry
 type FirstList: build/index.d.ts#FirstList
 type FirstReport: build/index.d.ts#FirstReport
+HELD_REASONS: build/index.d.ts#HELD_REASONS
 JOB_MEASURE_FORMAT: build/index.d.ts#JOB_MEASURE_FORMAT
 type JobCheck: build/ports.chunk.d.ts#JobCheck
 type JobEnvironment: build/ports.chunk.d.ts#JobEnvironment
@@ -38,6 +43,7 @@ type JobSpans: build/index.d.ts#JobSpans
 type JobStartedResult: build/index.d.ts#JobStartedResult
 type JobStatus: build/ports.chunk.d.ts#JobStatus
 type JobSummary: build/index.d.ts#JobSummary
+type LastPass: build/index.d.ts#LastPass
 type LifeStep: build/index.d.ts#LifeStep
 type LongestLife: build/index.d.ts#LongestLife
 MACHINE_ACTIONS: build/index.d.ts#MACHINE_ACTIONS
@@ -69,6 +75,7 @@ type MeasureRecords: build/index.d.ts#MeasureRecords
 type MeasureState: build/index.d.ts#MeasureState
 type MeasureSummary: build/index.d.ts#MeasureSummary
 type Moment: build/index.d.ts#Moment
+type NotAdmitted: build/index.d.ts#NotAdmitted
 OUTSIDE_INPUT_EVENTS: build/ports.chunk.d.ts#OUTSIDE_INPUT_EVENTS
 type Observation: build/index.d.ts#Observation
 PEER_MEASURE_FORMAT: build/index.d.ts#PEER_MEASURE_FORMAT
@@ -85,6 +92,7 @@ type PlannedRemoval: build/index.d.ts#PlannedRemoval
 type PlannedWait: build/index.d.ts#PlannedWait
 type ProviderMachine: build/ports.chunk.d.ts#ProviderMachine
 type QuantileBounds: build/index.d.ts#QuantileBounds
+type QueueStatus: build/index.d.ts#QueueStatus
 type QueuedJob: build/index.d.ts#QueuedJob
 type Refusal: build/ports.chunk.d.ts#Refusal
 type RefusalRule: build/ports.chunk.d.ts#RefusalRule
@@ -94,14 +102,17 @@ type RunFailures: build/index.d.ts#RunFailures
 type RunKey: build/ports.chunk.d.ts#RunKey
 type RunLabelParts: build/ports.chunk.d.ts#RunLabelParts
 type RunRecord: build/ports.chunk.d.ts#RunRecord
+type RunnerJob: build/index.d.ts#RunnerJob
 type RunnerRegistration: build/ports.chunk.d.ts#RunnerRegistration
 type RunnerRequest: build/ports.chunk.d.ts#RunnerRequest
+type RunnerStatus: build/index.d.ts#RunnerStatus
 SUMMARY_LEVELS: build/index.d.ts#SUMMARY_LEVELS
 type SourceJob: build/ports.chunk.d.ts#SourceJob
 type SourceRun: build/ports.chunk.d.ts#SourceRun
 type SourceRunner: build/ports.chunk.d.ts#SourceRunner
 type Span: build/index.d.ts#Span
 type SpanSummary: build/index.d.ts#SpanSummary
+type StatusInput: build/index.d.ts#StatusInput
 type StopSignal: build/ports.chunk.d.ts#StopSignal
 type SummaryOptions: build/index.d.ts#SummaryOptions
 TRUST_RULES_FORMAT: build/ports.chunk.d.ts#TRUST_RULES_FORMAT
@@ -112,6 +123,7 @@ type ViewRead: build/index.d.ts#ViewRead
 type ViewRequest: build/ports.chunk.d.ts#ViewRequest
 type WaitReason: build/index.d.ts#WaitReason
 type WantedRun: build/index.d.ts#WantedRun
+admissionOf: build/index.d.ts#admissionOf
 advance: build/index.d.ts#advance
 checkJob: build/ports.chunk.d.ts#checkJob
 checkSettingsDocument: build/ports.chunk.d.ts#checkSettingsDocument
@@ -146,6 +158,7 @@ sameRun: build/ports.chunk.d.ts#sameRun
 sizeOfLabels: build/index.d.ts#sizeOfLabels
 spanOf: build/index.d.ts#spanOf
 startLife: build/index.d.ts#startLife
+statusOf: build/index.d.ts#statusOf
 summarizeMeasures: build/index.d.ts#summarizeMeasures
 summarizeSpans: build/index.d.ts#summarizeSpans
 waitOf: build/index.d.ts#waitOf
@@ -434,11 +447,26 @@ declare function judgeRunnerGroup(facts: RunnerGroupFacts, rules: RunnerGroupRul
 ### build/github.chunk.d.ts#organizationScope
 declare function organizationScope(organization: string): string;
 
+### build/index.d.ts#Admission
+type Admission = Admitted | NotAdmitted;
+
+### build/index.d.ts#Admitted
+interface Admitted {
+  readonly trusted: true;
+  readonly repository: string;
+  readonly event: string;
+  readonly actor: string;
+  readonly triggeringActor: string;
+}
+
 ### build/index.d.ts#DISPATCH_CAPACITY_MAX
 export declare const DISPATCH_CAPACITY_MAX = 1e3;
 
 ### build/index.d.ts#DISPATCH_SETTINGS_FORMAT
 export declare const DISPATCH_SETTINGS_FORMAT = "dispatch-settings/1";
+
+### build/index.d.ts#DISPATCH_STATUS_FORMAT
+export declare const DISPATCH_STATUS_FORMAT = "dispatch-status/1";
 
 ### build/index.d.ts#DispatchConfig
 interface DispatchConfig {
@@ -481,10 +509,20 @@ interface DispatchState {
   readonly peers?: readonly PeerSight[];
 }
 
+### build/index.d.ts#DispatchStatus
+interface DispatchStatus {
+  readonly format: typeof DISPATCH_STATUS_FORMAT;
+  readonly at: number | null;
+  readonly stopped: boolean | null;
+  readonly runners: readonly RunnerStatus[];
+  readonly queue: readonly QueueStatus[];
+}
+
 ### build/index.d.ts#Dispatcher
 interface Dispatcher<Signal extends StopSignal = StopSignal> {
   pass(signal: Signal): Promise<PassReport>;
   state(): DispatchState;
+  status(): DispatchStatus;
 }
 
 ### build/index.d.ts#DispatcherOptions
@@ -529,6 +567,9 @@ interface FirstReport {
   readonly error: string | null;
 }
 
+### build/index.d.ts#HELD_REASONS
+export declare const HELD_REASONS: readonly WaitReason[];
+
 ### build/index.d.ts#JOB_MEASURE_FORMAT
 export declare const JOB_MEASURE_FORMAT = "job-measure/1";
 
@@ -572,6 +613,15 @@ interface JobStartedResult {
 interface JobSummary {
   readonly queue: SpanSummary | null;
   readonly run: SpanSummary | null;
+}
+
+### build/index.d.ts#LastPass
+interface LastPass {
+  readonly at: number;
+  readonly stopped: boolean | null;
+  readonly jobs: readonly Pick<SourceJob, "repository" | "runId" | "runAttempt" | "jobId" | "status" | "runner">[];
+  readonly waits: readonly PlannedWait[];
+  readonly runs: readonly RunRecord[];
 }
 
 ### build/index.d.ts#LifeStep
@@ -748,6 +798,12 @@ interface Moment {
   readonly at: number;
 }
 
+### build/index.d.ts#NotAdmitted
+interface NotAdmitted {
+  readonly trusted: false;
+  readonly refusals: readonly Refusal[];
+}
+
 ### build/index.d.ts#Observation
 interface Observation {
   readonly now: number;
@@ -860,6 +916,17 @@ interface QuantileBounds {
   readonly high: number | null;
 }
 
+### build/index.d.ts#QueueStatus
+interface QueueStatus {
+  readonly run: RunKey;
+  readonly jobs: number;
+  readonly queued: readonly number[];
+  readonly reason: WaitReason;
+  readonly held: boolean;
+  readonly text: string;
+  readonly trust: Admission | null;
+}
+
 ### build/index.d.ts#QueuedJob
 interface QueuedJob {
   readonly run: RunKey;
@@ -880,6 +947,23 @@ interface RunFailures {
   readonly at: number;
 }
 
+### build/index.d.ts#RunnerJob
+interface RunnerJob {
+  readonly jobId: number;
+  readonly status: JobStatus;
+}
+
+### build/index.d.ts#RunnerStatus
+interface RunnerStatus {
+  readonly machine: string;
+  readonly size: string;
+  readonly state: MachineState;
+  readonly since: number;
+  readonly run: RunKey;
+  readonly job: RunnerJob | null;
+  readonly trust: Admission | null;
+}
+
 ### build/index.d.ts#SUMMARY_LEVELS
 export declare const SUMMARY_LEVELS: readonly number[];
 
@@ -894,6 +978,13 @@ interface SpanSummary {
   readonly count: number;
   readonly open: number;
   readonly quantiles: readonly QuantileBounds[];
+}
+
+### build/index.d.ts#StatusInput
+interface StatusInput {
+  readonly rules: TrustRules;
+  readonly state: DispatchState;
+  readonly last: LastPass | null;
 }
 
 ### build/index.d.ts#SummaryOptions
@@ -917,6 +1008,9 @@ interface WantedRun {
   readonly jobs: number;
   readonly line: number | null;
 }
+
+### build/index.d.ts#admissionOf
+export declare function admissionOf(rules: TrustRules, run: RunRecord): Admission;
 
 ### build/index.d.ts#advance
 export declare function advance(life: MachineLife, event: MachineEvent, at: number): MachineStep | null;
@@ -980,6 +1074,9 @@ export declare function spanOf(from: Moment | number | null, to: Moment | null):
 
 ### build/index.d.ts#startLife
 export declare function startLife(at: number): MachineLife;
+
+### build/index.d.ts#statusOf
+export declare function statusOf(input: StatusInput): DispatchStatus;
 
 ### build/index.d.ts#summarizeMeasures
 export declare function summarizeMeasures(records: MeasureRecords, options?: SummaryOptions): MeasureSummary;
