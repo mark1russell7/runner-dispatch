@@ -37,6 +37,8 @@ export interface MachineMeasure {
   readonly run: RunKey;
   /** This field is the time of the request for the machine. It is `null` for a machine that a dispatcher adopted after a new start. */
   readonly asked: number | null;
+  /** This optional field is the id of the queued job that the dispatcher asked the machine for. An adopted machine does not have it. */
+  readonly jobId?: number;
   /** This field is the time that the machine operated. */
   readonly made: Moment | null;
   /** This field is the time that the runner of the machine connected. */
@@ -218,6 +220,7 @@ export function noteReport(state: MeasureState, report: PassReport): MeasureNote
       size: record.size,
       run: { repository: record.repository, runId: record.runId, runAttempt: record.runAttempt },
       asked: ask.at,
+      ...(ask.jobId === undefined ? {} : { jobId: ask.jobId }),
       made: null,
       registered: null,
       started: null,
@@ -454,6 +457,7 @@ export function isMachineMeasure(value: unknown): value is MachineMeasure {
   const run = fieldsOf<MachineMeasure["run"]>(record.run);
   if (run === null || !isRepositoryName(run.repository) || !isId(run.runId) || !isId(run.runAttempt)) return false;
   if (record.asked !== null && !isTime(record.asked)) return false;
+  if (record.jobId !== undefined && !isId(record.jobId)) return false;
   if (record.end !== null && !(MACHINE_EVENTS as readonly unknown[]).includes(record.end)) return false;
   return [record.made, record.registered, record.started, record.ended, record.destroyed].every(isMomentOrNull);
 }

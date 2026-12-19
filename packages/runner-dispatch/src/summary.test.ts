@@ -129,6 +129,7 @@ describe("summarizeMeasures", () => {
 describe("the guards of the records", () => {
   it("accepts the records that the dispatcher writes, and a JSON copy of them", () => {
     expect(isMachineMeasure(machine())).toBe(true);
+    expect(isMachineMeasure(machine({ jobId: 7 }))).toBe(true);
     expect(isMachineMeasure(JSON.parse(JSON.stringify(machine({ size: null, asked: null, end: null, destroyed: null }))))).toBe(true);
     expect(isJobMeasure(job())).toBe(true);
     expect(isJobMeasure(JSON.parse(JSON.stringify(job({ runner: null, started: null, completed: null, last: "in_progress" }))))).toBe(true);
@@ -145,6 +146,8 @@ describe("the guards of the records", () => {
       { ...machine(), run: { ...RUN, repository: "app" } },
       { ...machine(), run: { ...RUN, runId: 0 } },
       { ...machine(), asked: "1000" },
+      { ...machine(), jobId: 0 },
+      { ...machine(), jobId: "7" },
       { ...machine(), end: "job.lost-forever" },
       { ...machine(), made: { after: 5, at: 4 } },
       { ...machine(), destroyed: { at: Number.POSITIVE_INFINITY, after: null } },

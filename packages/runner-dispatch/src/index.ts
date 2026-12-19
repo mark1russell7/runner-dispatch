@@ -173,3 +173,12 @@ export {
   type SpanSummary,
   type SummaryOptions,
 } from "./summary.ts";
+export {
+  countDoubleStarts,
+  dispatcherOf,
+  DOUBLE_STARTS_FORMAT,
+  isJobStart,
+  type DoubleStart,
+  type DoubleStarts,
+  type JobStart,
+} from "./double-starts.ts";

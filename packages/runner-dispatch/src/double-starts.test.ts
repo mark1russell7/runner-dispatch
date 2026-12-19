@@ -1,0 +1,130 @@
+import { seedOf } from "@mark1russell7/rigor-generators";
+import fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { countDoubleStarts, dispatcherOf, DOUBLE_STARTS_FORMAT, isJobStart } from "./double-starts.ts";
+import { MACHINE_MEASURE_FORMAT, type MachineMeasure } from "./measures.ts";
+
+const REPO = "octo/app";
+const SEED = seedOf("runner-dispatch/double-starts");
+
+/** This function gives the record of a machine that a dispatcher asked for a job and that the provider made. */
+const start = (machine: string, jobId: number | undefined, over: Partial<MachineMeasure> = {}): MachineMeasure => ({
+  format: MACHINE_MEASURE_FORMAT,
+  machine,
+  size: "small",
+  run: { repository: REPO, runId: 100, runAttempt: 1 },
+  asked: 1_000,
+  ...(jobId === undefined ? {} : { jobId }),
+  made: { after: 1_000, at: 31_000 },
+  registered: { after: 31_000, at: 41_000 },
+  started: null,
+  ended: { after: 41_000, at: 51_000 },
+  end: "job.none",
+  destroyed: { after: 51_000, at: 61_000 },
+  ...over,
+});
+
+describe("countDoubleStarts: the fixtures", () => {
+  it("gives the count 1 for one job id in the records of the two dispatchers", () => {
+    const records = [start("rda-100-1-00000000", 7), start("rdb-100-1-00000000", 7), start("rda-100-1-00000001", 8)];
+    expect(countDoubleStarts(records)).toEqual({
+      format: DOUBLE_STARTS_FORMAT,
+      dispatchers: ["rda", "rdb"],
+      jobs: 2,
+      count: 1,
+      doubles: [
+        {
+          run: { repository: REPO, runId: 100, runAttempt: 1 },
+          jobId: 7,
+          starts: [
+            { dispatcher: "rda", machine: "rda-100-1-00000000" },
+            { dispatcher: "rdb", machine: "rdb-100-1-00000000" },
+          ],
+        },
+      ],
+    });
+  });
+
+  it("gives the count 0 when no job id is in the records of the two dispatchers", () => {
+    const records = [start("rda-100-1-00000000", 7), start("rdb-100-1-00000000", 8), start("rda-100-1-00000001", 9)];
+    expect(countDoubleStarts(records)).toEqual({ format: DOUBLE_STARTS_FORMAT, dispatchers: ["rda", "rdb"], jobs: 3, count: 0, doubles: [] });
+    expect(countDoubleStarts([]).count).toBe(0);
+  });
+
+  it("counts a job one time for three dispatchers, and a machine one time when two logs have its record", () => {
+    const records = [start("rda-100-1-00000000", 7), start("rdb-100-1-00000000", 7), start("rdc-100-1-00000000", 7), start("rdb-100-1-00000000", 7)];
+    const count = countDoubleStarts(records);
+    expect(count.count).toBe(1);
+    expect(count.doubles[0]?.starts.map((each) => each.dispatcher)).toEqual(["rda", "rdb", "rdc"]);
+  });
+
+  it("does not count two machines of one dispatcher for one job: a failed machine gets a new machine", () => {
+    expect(countDoubleStarts([start("rda-100-1-00000000", 7), start("rda-100-1-00000001", 7)]).count).toBe(0);
+  });
+
+  it("keeps the jobs of two repositories apart, and compares the names of a repository with no case", () => {
+    const other = { repository: "octo/lib", runId: 100, runAttempt: 1 };
+    expect(countDoubleStarts([start("rda-100-1-00000000", 7), start("rdb-100-1-00000000", 7, { run: other })]).count).toBe(0);
+    const upper = { repository: "Octo/App", runId: 100, runAttempt: 1 };
+    expect(countDoubleStarts([start("rda-100-1-00000000", 7), start("rdb-100-1-00000000", 7, { run: upper })]).count).toBe(1);
+  });
+
+  it("does not count a record with no job, an adopted machine, or a request that the provider did not make", () => {
+    const rows: [string, MachineMeasure, boolean][] = [
+      ["no job id", start("rdb-100-1-00000000", undefined), false],
+      ["adopted", start("rdb-100-1-00000000", 7, { asked: null }), false],
+      ["failed request", start("rdb-100-1-00000000", 7, { made: null, registered: null, end: "provider.failed" }), false],
+      ["stopped after it was made", start("rdb-100-1-00000000", 7, { end: "provider.failed" }), true],
+      ["a job", start("rdb-100-1-00000000", 7, { end: "job.completed" }), true],
+    ];
+    for (const [name, record, counted] of rows) {
+      expect([name, isJobStart(record)]).toEqual([name, counted]);
+      expect([name, countDoubleStarts([start("rda-100-1-00000000", 7), record]).count]).toEqual([name, counted ? 1 : 0]);
+    }
+  });
+
+  it("gives the prefix of a machine name as its dispatcher", () => {
+    expect(dispatcherOf("rda-100-1-00000000")).toBe("rda");
+    expect(dispatcherOf("rda")).toBe("rda");
+  });
+});
+
+describe("countDoubleStarts: properties", () => {
+  const prefixes = ["rda", "rdb", "rdc"] as const;
+  const records = fc.array(
+    fc.record({ prefix: fc.constantFrom(...prefixes), suffix: fc.integer({ min: 0, max: 5 }), jobId: fc.integer({ min: 1, max: 6 }) }),
+    { maxLength: 30 },
+  );
+  // The machine name gives the job, so that one name has one job, as in the logs.
+  const toRecords = (rows: readonly { prefix: string; suffix: number; jobId: number }[]): MachineMeasure[] =>
+    rows.map((row) => start(`${row.prefix}-100-1-${String(row.jobId).padStart(4, "0")}${String(row.suffix).padStart(4, "0")}`, row.jobId));
+
+  it("counts each job id whose machines come from two prefixes or more, in each order of the records and with copies", () => {
+    fc.assert(
+      fc.property(records, fc.infiniteStream(fc.nat()), (rows, picks) => {
+        const list = toRecords(rows);
+        const prefixesOf = new Map<number, Set<string>>();
+        for (const row of rows) prefixesOf.set(row.jobId, (prefixesOf.get(row.jobId) ?? new Set()).add(row.prefix));
+        const expected = [...prefixesOf.values()].filter((each) => each.size >= 2).length;
+        const count = countDoubleStarts(list);
+        expect(count.count).toBe(expected);
+        expect(count.count).toBe(count.doubles.length);
+        expect(count.jobs).toBe(prefixesOf.size);
+        // A shuffled list with a copy of each record gives the same record.
+        const iterator = picks[Symbol.iterator]();
+        const shuffled = [...list, ...list].map((record) => ({ record, key: iterator.next().value as number })).sort((a, b) => a.key - b.key);
+        expect(countDoubleStarts(shuffled.map((each) => each.record))).toEqual(count);
+      }),
+      { seed: SEED, numRuns: 500 },
+    );
+  });
+
+  it("gives the count 0 for the records of one dispatcher", () => {
+    fc.assert(
+      fc.property(records, (rows) => {
+        expect(countDoubleStarts(toRecords(rows.map((row) => ({ ...row, prefix: "rda" })))).count).toBe(0);
+      }),
+      { seed: SEED, numRuns: 200 },
+    );
+  });
+});

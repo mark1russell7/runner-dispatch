@@ -17,6 +17,7 @@ type CheckSettingsResult: build/ports.chunk.d.ts#CheckSettingsResult
 DISPATCH_CAPACITY_MAX: build/index.d.ts#DISPATCH_CAPACITY_MAX
 DISPATCH_SETTINGS_FORMAT: build/index.d.ts#DISPATCH_SETTINGS_FORMAT
 DISPATCH_STATUS_FORMAT: build/index.d.ts#DISPATCH_STATUS_FORMAT
+DOUBLE_STARTS_FORMAT: build/index.d.ts#DOUBLE_STARTS_FORMAT
 type Decision: build/ports.chunk.d.ts#Decision
 type DispatchConfig: build/index.d.ts#DispatchConfig
 type DispatchLife: build/index.d.ts#DispatchLife
@@ -26,6 +27,8 @@ type DispatchState: build/index.d.ts#DispatchState
 type DispatchStatus: build/index.d.ts#DispatchStatus
 type Dispatcher: build/index.d.ts#Dispatcher
 type DispatcherOptions: build/index.d.ts#DispatcherOptions
+type DoubleStart: build/index.d.ts#DoubleStart
+type DoubleStarts: build/index.d.ts#DoubleStarts
 EMPTY_MEASURES: build/index.d.ts#EMPTY_MEASURES
 EMPTY_STATE: build/index.d.ts#EMPTY_STATE
 type FirstEntry: build/index.d.ts#FirstEntry
@@ -40,6 +43,7 @@ type JobRecord: build/ports.chunk.d.ts#JobRecord
 type JobSight: build/index.d.ts#JobSight
 type JobSource: build/ports.chunk.d.ts#JobSource
 type JobSpans: build/index.d.ts#JobSpans
+type JobStart: build/index.d.ts#JobStart
 type JobStartedResult: build/index.d.ts#JobStartedResult
 type JobStatus: build/ports.chunk.d.ts#JobStatus
 type JobSummary: build/index.d.ts#JobSummary
@@ -127,12 +131,15 @@ admissionOf: build/index.d.ts#admissionOf
 advance: build/index.d.ts#advance
 checkJob: build/ports.chunk.d.ts#checkJob
 checkSettingsDocument: build/ports.chunk.d.ts#checkSettingsDocument
+countDoubleStarts: build/index.d.ts#countDoubleStarts
 createDispatcher: build/index.d.ts#createDispatcher
 decide: build/ports.chunk.d.ts#decide
+dispatcherOf: build/index.d.ts#dispatcherOf
 due: build/index.d.ts#due
 foldName: build/ports.chunk.d.ts#foldName
 isId: build/ports.chunk.d.ts#isId
 isJobMeasure: build/index.d.ts#isJobMeasure
+isJobStart: build/index.d.ts#isJobStart
 isMachineMeasure: build/index.d.ts#isMachineMeasure
 isMoment: build/index.d.ts#isMoment
 isRepositoryName: build/ports.chunk.d.ts#isRepositoryName
@@ -468,6 +475,9 @@ export declare const DISPATCH_SETTINGS_FORMAT = "dispatch-settings/1";
 ### build/index.d.ts#DISPATCH_STATUS_FORMAT
 export declare const DISPATCH_STATUS_FORMAT = "dispatch-status/1";
 
+### build/index.d.ts#DOUBLE_STARTS_FORMAT
+export declare const DOUBLE_STARTS_FORMAT = "double-starts/1";
+
 ### build/index.d.ts#DispatchConfig
 interface DispatchConfig {
   readonly rules: TrustRules;
@@ -538,6 +548,22 @@ interface DispatcherOptions<Signal extends StopSignal = StopSignal> {
   readonly firstList?: ((path: string, signal: Signal) => string | null | Promise<string | null>) | undefined;
 }
 
+### build/index.d.ts#DoubleStart
+interface DoubleStart {
+  readonly run: RunKey;
+  readonly jobId: number;
+  readonly starts: readonly JobStart[];
+}
+
+### build/index.d.ts#DoubleStarts
+interface DoubleStarts {
+  readonly format: typeof DOUBLE_STARTS_FORMAT;
+  readonly dispatchers: readonly string[];
+  readonly jobs: number;
+  readonly count: number;
+  readonly doubles: readonly DoubleStart[];
+}
+
 ### build/index.d.ts#EMPTY_MEASURES
 export declare const EMPTY_MEASURES: MeasureState;
 
@@ -601,6 +627,12 @@ interface JobSight {
 interface JobSpans {
   readonly queue: Span | null;
   readonly run: Span | null;
+}
+
+### build/index.d.ts#JobStart
+interface JobStart {
+  readonly dispatcher: string;
+  readonly machine: string;
 }
 
 ### build/index.d.ts#JobStartedResult
@@ -672,6 +704,7 @@ type MachineAction = "provider.destroy";
 interface MachineAsk {
   readonly machine: string;
   readonly at: number;
+  readonly jobId?: number;
 }
 
 ### build/index.d.ts#MachineEvent
@@ -691,6 +724,7 @@ interface MachineMeasure {
   readonly size: string | null;
   readonly run: RunKey;
   readonly asked: number | null;
+  readonly jobId?: number;
   readonly made: Moment | null;
   readonly registered: Moment | null;
   readonly started: Moment | null;
@@ -892,6 +926,7 @@ interface Plan {
 interface PlannedMake {
   readonly run: RunKey;
   readonly size: string;
+  readonly jobId?: number;
 }
 
 ### build/index.d.ts#PlannedRemoval
@@ -1015,14 +1050,25 @@ export declare function admissionOf(rules: TrustRules, run: RunRecord): Admissio
 ### build/index.d.ts#advance
 export declare function advance(life: MachineLife, event: MachineEvent, at: number): MachineStep | null;
 
+### build/index.d.ts#countDoubleStarts
+export declare function countDoubleStarts(records: readonly MachineMeasure[]): DoubleStarts;
+
 ### build/index.d.ts#createDispatcher
 export declare function createDispatcher<Signal extends StopSignal = StopSignal>(options: DispatcherOptions<Signal>): Dispatcher<Signal>;
+
+### build/index.d.ts#dispatcherOf
+export declare function dispatcherOf(machine: string): string;
 
 ### build/index.d.ts#due
 export declare function due(life: MachineLife, now: number, times: MachineTimes): MachineEvent | null;
 
 ### build/index.d.ts#isJobMeasure
 export declare function isJobMeasure(value: unknown): value is JobMeasure;
+
+### build/index.d.ts#isJobStart
+export declare function isJobStart(record: MachineMeasure): record is MachineMeasure & {
+  readonly jobId: number;
+};
 
 ### build/index.d.ts#isMachineMeasure
 export declare function isMachineMeasure(value: unknown): value is MachineMeasure;

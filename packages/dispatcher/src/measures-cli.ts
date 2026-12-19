@@ -1,28 +1,58 @@
 /**
- * The command line of the summary of the measures: `runner-dispatch-measures <log file>... [--level <p>]...`.
+ * The command line of the summary of the measures: `runner-dispatch-measures <log file>... [--level <p>]... [--double-starts]`.
  *
  * The command reads the log lines of the program and takes each record `machine-measure/1` and `job-measure/1`. It writes
  * the summary `measure-summary/1` to stdout as JSON, and each problem to stderr.
+ * With `--double-starts`, it writes the count `double-starts/1` of the logs of the dispatchers, and a count over 0 gives the exit code 3.
+ * A count with no join gives the exit code 4: the logs have the starts of fewer than two dispatchers.
  */
-import { foldName, isJobMeasure, isMachineMeasure, summarizeMeasures, SUMMARY_LEVELS, type JobMeasure, type MachineMeasure } from "@mark1russell7/runner-dispatch";
+import {
+  countDoubleStarts,
+  foldName,
+  isJobMeasure,
+  isMachineMeasure,
+  summarizeMeasures,
+  SUMMARY_LEVELS,
+  type DoubleStarts,
+  type JobMeasure,
+  type MachineMeasure,
+} from "@mark1russell7/runner-dispatch";
 import { errorMessage } from "@mark1russell7/text";
 import type { CliIo } from "./cli.ts";
 
 /** This text tells how to use the command. */
 export const MEASURES_USAGE: string = [
-  "Usage: runner-dispatch-measures <log file>... [--level <p>]...",
+  "Usage: runner-dispatch-measures <log file>... [--level <p>]... [--double-starts]",
   "",
-  "  <log file>  A file of the log lines of the dispatcher, with one JSON value on each line",
-  `  --level     The level of a quantile, from 0 to 1. The default levels are ${SUMMARY_LEVELS.join(", ")}`,
-  "  -h, --help  This text",
+  "  <log file>        A file of the log lines of the dispatcher, with one JSON value on each line",
+  `  --level           The level of a quantile, from 0 to 1. The default levels are ${SUMMARY_LEVELS.join(", ")}`,
+  "  --double-starts   Count the jobs that got a machine from two dispatchers. Give the logs of each dispatcher.",
+  "  -h, --help        This text",
   "",
   "The summary measure-summary/1 goes to stdout as JSON. It has the bounds of each quantile of each time.",
-  "Exit codes: 0 a summary, 1 a file that the command cannot read, 2 a bad command.",
+  "With --double-starts, the count double-starts/1 goes to stdout as JSON in place of the summary.",
+  "Exit codes: 0 a summary or a count of 0, 1 a file that the command cannot read, 2 a bad command, 3 a count over 0,",
+  "4 a count with no join: the logs have the starts of fewer than two dispatchers, or no start.",
 ].join("\n");
+
+/** This constant is the least count of dispatchers with a start that a count joins. */
+export const DOUBLE_STARTS_DISPATCHERS_MIN = 2;
+
+/**
+ * This function tells if a count joins the starts of two dispatchers or more. A count with no join has no data.
+ * One log of one dispatcher, an empty log and records with no job id give a count with no join.
+ *
+ * @param starts - The count of the double starts
+ * @returns `true` when the count sees two dispatchers or more and one job or more
+ */
+export function isJoined(starts: DoubleStarts): boolean {
+  return starts.dispatchers.length >= DOUBLE_STARTS_DISPATCHERS_MIN && starts.jobs > 0;
+}
 
 /** This record is a command: a summary of files, the help, or a bad command with its problem. */
 export type MeasuresCommand =
   | { readonly kind: "summary"; readonly files: readonly string[]; readonly levels: readonly number[] | null }
+  | { readonly kind: "double-starts"; readonly files: readonly string[] }
   | { readonly kind: "help" }
   | { readonly kind: "usage"; readonly problem: string };
 
@@ -39,8 +69,13 @@ export function parseMeasuresCommand(args: readonly string[]): MeasuresCommand {
   if (args.includes("-h") || args.includes("--help")) return { kind: "help" };
   const files: string[] = [];
   const levels: number[] = [];
+  let doubleStarts = false;
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index] as string;
+    if (arg === "--double-starts") {
+      doubleStarts = true;
+      continue;
+    }
     if (arg === "--level") {
       const value = args[index + 1];
       if (value === undefined || value.startsWith("--")) return { kind: "usage", problem: "The option --level has no value." };
@@ -53,6 +88,8 @@ export function parseMeasuresCommand(args: readonly string[]): MeasuresCommand {
     files.push(arg);
   }
   if (files.length === 0) return { kind: "usage", problem: "The command has no log file." };
+  if (doubleStarts && levels.length > 0) return { kind: "usage", problem: "The option --level is not an option of the count --double-starts." };
+  if (doubleStarts) return { kind: "double-starts", files };
   return { kind: "summary", files, levels: levels.length === 0 ? null : levels };
 }
 
@@ -148,6 +185,20 @@ export async function measuresMain(args: readonly string[], io: CliIo): Promise<
     }
   }
   const records = recordsOfLogs(texts);
+  if (command.kind === "double-starts") {
+    if (records.bad > 0) io.err(`The count does not use ${records.bad} lines: each is not JSON, or it has a record with a wrong field.`);
+    const starts = countDoubleStarts(records.machines);
+    io.out(JSON.stringify(starts, null, 2));
+    if (!isJoined(starts)) {
+      io.err(
+        `The count sees ${starts.dispatchers.length} dispatchers and ${starts.jobs} jobs: no join. The count needs the starts of two dispatchers or more.`,
+      );
+      return 4;
+    }
+    if (starts.count === 0) return 0;
+    io.err(`ALERT: ${starts.count} jobs got a machine from two dispatchers or more. The correct count is 0.`);
+    return 3;
+  }
   if (records.bad > 0) io.err(`The summary does not use ${records.bad} lines: each is not JSON, or it has a record with a wrong field.`);
   if (records.repeated > 0) io.err(`The summary uses the first copy of ${records.repeated} records that are in the logs two times or more.`);
   const summary = summarizeMeasures(records, command.levels === null ? {} : { levels: command.levels });
