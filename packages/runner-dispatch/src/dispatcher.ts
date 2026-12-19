@@ -74,6 +74,14 @@ export interface JobSight {
   readonly runner: string | null;
 }
 
+/** This record tells what the provider knows of the first address of one machine. */
+export interface MachineAddress {
+  /** This field is the name of the machine. */
+  readonly machine: string;
+  /** This field is the time from the start of the machine to its first IPv4 address, in seconds. It is `null` when the machine has no address. */
+  readonly seconds: number | null;
+}
+
 /** This record is the time of the request for one machine. */
 export interface MachineAsk {
   /** This field is the name of the machine. */
@@ -125,6 +133,8 @@ export interface PassReport {
   readonly partial?: readonly RunKey[];
   /** This list has the time of the request for each machine of `made`. */
   readonly asked: readonly MachineAsk[];
+  /** This optional list has the address of each machine that the provider read. It is there only when the provider read one. */
+  readonly addresses?: readonly MachineAddress[];
   /** This field is `true` when the stop switch was on. It is `null` when the pass could not read the switch. */
   readonly stopped: boolean | null;
   /** This list has each transition of the pass, in its sequence. */
@@ -318,6 +328,10 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
       ),
     );
 
+    const addresses = (machines ?? []).flatMap(({ machine, address }): MachineAddress[] =>
+      address === undefined ? [] : [{ machine: machine.name, seconds: address }],
+    );
+
     const planned = plan(state, { now: at, stopped, views, machines, first: first.entries }, { rules, times, settings });
     state = planned.state;
     const steps: LifeStep[] = [...planned.steps];
@@ -417,6 +431,7 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
       jobs,
       ...(partial.length === 0 ? {} : { partial }),
       asked,
+      ...(addresses.length === 0 ? {} : { addresses }),
       stopped,
       steps,
       adopted: planned.adopted,

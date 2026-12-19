@@ -1,0 +1,296 @@
+import { createDispatcher, type AlarmNote } from "@mark1russell7/runner-dispatch";
+import type { GitHubApi } from "@mark1russell7/runner-dispatch/github";
+import { countingSuffix, fakeGitHubApi, fakeProxmox, fakeWorld } from "@mark1russell7/runner-dispatch/testing";
+import { startScriptedServer, type ScriptedReply } from "@mark1russell7/rigor-testkit/http";
+import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
+import { fakeClock } from "@mark1russell7/service/testing";
+import type { Attributes, ObservableCallback, ObservableGauge } from "@opentelemetry/api";
+import { callerOf, metricsInterceptor, tracingInterceptor, type InvocationSpan } from "@procedures/client";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { doc, REPO, SECRETS, wireOf } from "./fixtures.ts";
+import { ALARMS_PATH, dispatcherModule, type AlarmStatus } from "./procedures.ts";
+import { parseProgram, prepareProgram, readSecrets, SECRET_VARIABLES, telemetryEnvironment, type LogLine, type Secrets } from "./program.ts";
+import { PUSH_RETRY_MS } from "./push.ts";
+import { ALARM_EVENT_NAME, ALARM_METRICS, ALARM_QUERIES, ATTRIBUTES, dispatchMetrics, MACHINE_ADDRESS_METRIC, MACHINE_ENDS_METRIC, type DispatchMeter } from "./telemetry.ts";
+
+/** This record is one value of a counter or of a histogram. */
+interface Point {
+  readonly name: string;
+  readonly value: number;
+  readonly attributes: Attributes | undefined;
+}
+
+/** This function makes a meter that keeps each value. The method `gauges` does one collection. */
+const memoryMeter = () => {
+  const points: Point[] = [];
+  const callbacks = new Map<string, ObservableCallback>();
+  const units = new Map<string, string | undefined>();
+  const keep = (name: string, unit: string | undefined) => {
+    units.set(name, unit);
+    return (value: number, attributes?: Attributes): void => void points.push({ name, value, attributes });
+  };
+  const meter: DispatchMeter = {
+    createCounter: (name, options) => ({ add: keep(name, options?.unit) }),
+    createHistogram: (name, options) => ({ record: keep(name, options?.unit) }),
+    createObservableGauge: (name, options) => {
+      units.set(name, options?.unit);
+      return { addCallback: (callback: ObservableCallback) => void callbacks.set(name, callback), removeCallback: () => {} } as ObservableGauge;
+    },
+  };
+  const gauges = (): Record<string, number> => {
+    const values: Record<string, number> = {};
+    for (const [name, callback] of callbacks) void callback({ observe: (value) => void (values[name] = value) });
+    return values;
+  };
+  return { meter, points, units, gauges };
+};
+
+/** This function runs a program on a fake Proxmox VE whose machines get the address of a test. The fake starts no runner. */
+const programWith = async (
+  address: string | null,
+  { over = {}, secrets = SECRETS, ownMeter = true }: { over?: Record<string, unknown>; secrets?: Secrets; ownMeter?: boolean } = {},
+) => {
+  const clock = fakeClock(0);
+  const world = fakeWorld({ clock, times: { boot: 2000, connect: 1000, destroy: 500 } });
+  const pve = fakeProxmox({ pool: "runners", templates: [{ vmid: 9000, node: "pve1" }], address: () => address });
+  const lines: LogLine[] = [];
+  const memory = memoryMeter();
+  const read = parseProgram(doc(over));
+  if (!read.ok) throw new Error(read.problems.join(" "));
+  const prepared = await prepareProgram(read.value, secrets, {
+    github: () => fakeGitHubApi(world).api as GitHubApi<AbortSignal>,
+    proxmox: () => wireOf(pve.api),
+    folders: () => {
+      throw new Error("The test has no folders.");
+    },
+    exists: () => Promise.resolve(false),
+    firstList: () => Promise.resolve(null),
+    log: (line) => lines.push(line),
+    ...(ownMeter ? { meter: memory.meter } : {}),
+    clock,
+  });
+  if (!prepared.ok) throw new Error(prepared.problems.join(" "));
+  const { parts } = prepared.value;
+  const dispatcher = createDispatcher<AbortSignal>({ ...parts, now: () => clock.now(), suffix: countingSuffix() });
+  world.addRun({ repository: REPO, runId: 100, runAttempt: 1, event: "push", headRepository: REPO, actor: "octo", triggeringActor: "octo" }, [
+    { labels: ["run-100-1"], duration: 4000 },
+  ]);
+  const signal = new AbortController().signal;
+  /** This function does one pass each 5 seconds. One tick of the fake Proxmox VE is one second. */
+  const run = async (seconds: number): Promise<void> => {
+    for (let at = 0; at < seconds; at += 5) {
+      parts.onReport(await dispatcher.pass(signal));
+      await prepared.value.pushes();
+      await clock.advance(5000);
+      pve.tick(5);
+    }
+  };
+  const alarms = () => lines.flatMap((line) => (line.event === "alarm" ? [line.alarm] : []));
+  return { run, alarms, lines, memory, dispatcher, prepared: prepared.value };
+};
+
+describe("a program whose machines get no address", () => {
+  it("counts each end as timer.register with no address, and gives one alarm at the third end", async () => {
+    const at = await programWith(null);
+    await at.run(120);
+    expect(at.alarms()).toEqual([]);
+    expect(at.memory.gauges()[ALARM_METRICS["machines.unregistered"]]).toBeLessThan(3);
+    await at.run(240);
+    const ends = at.memory.points.filter((point) => point.name === MACHINE_ENDS_METRIC);
+    expect(ends.length).toBeGreaterThanOrEqual(3);
+    for (const end of ends) {
+      expect(end).toEqual({
+        name: MACHINE_ENDS_METRIC,
+        value: 1,
+        attributes: { [ATTRIBUTES.end]: "timer.register", [ATTRIBUTES.size]: "small", [ATTRIBUTES.address]: "absent" },
+      });
+    }
+    expect(at.memory.points.filter((point) => point.name === MACHINE_ADDRESS_METRIC)).toEqual([]);
+    expect(at.alarms()).toMatchObject([{ kind: "machines.unregistered", on: true, value: 3, threshold: 3 }]);
+    expect(at.memory.gauges()[ALARM_METRICS["machines.unregistered"]]).toBe(ends.length);
+  });
+});
+
+describe("a program whose machines get an address", () => {
+  it("records the time to the first address one time for each machine, and the end tells that the address was there", async () => {
+    const at = await programWith("192.0.2.7");
+    await at.run(100);
+    const ends = at.memory.points.filter((point) => point.name === MACHINE_ENDS_METRIC);
+    const times = at.memory.points.filter((point) => point.name === MACHINE_ADDRESS_METRIC);
+    expect(ends[0]?.attributes).toMatchObject({ [ATTRIBUTES.end]: "timer.register", [ATTRIBUTES.address]: "present" });
+    expect(times.length).toBeGreaterThanOrEqual(1);
+    expect(times.length).toBeLessThanOrEqual(ends.length + 1);
+    for (const time of times) {
+      expect(time.attributes).toEqual({ [ATTRIBUTES.size]: "small" });
+      expect(time.value).toBeGreaterThan(0);
+      expect(time.value).toBeLessThan(30);
+    }
+  });
+});
+
+describe("dispatchMetrics", () => {
+  const note = (unregistered: number, starved: number): AlarmNote => ({
+    state: { unregistered, starvedFrom: null, on: [] },
+    values: { "machines.unregistered": unregistered, "jobs.starved": starved },
+    changes: [],
+  });
+
+  it("gives the kind of each end, and the last values to the gauges", () => {
+    const memory = memoryMeter();
+    const recorder = dispatchMetrics(memory.meter);
+    expect(memory.gauges()).toEqual({ [ALARM_METRICS["machines.unregistered"]]: 0, [ALARM_METRICS["jobs.starved"]]: 0 });
+    const ends = (["job.completed", "timer.register", "provider.failed"] as const).map((end) => ({ machine: "rd-1", size: null, end, addressed: null }));
+    recorder.record({ ends, addresses: [] }, note(2, 60));
+    expect(memory.points.map((point) => point.attributes?.[ATTRIBUTES.end])).toEqual(["job.completed", "timer.register", "provider.failed"]);
+    expect(memory.points.map((point) => point.attributes?.[ATTRIBUTES.address])).toEqual(["unknown", "unknown", "unknown"]);
+    expect(memory.gauges()).toEqual({ [ALARM_METRICS["machines.unregistered"]]: 2, [ALARM_METRICS["jobs.starved"]]: 60 });
+    expect(Object.fromEntries(memory.units)).toEqual({
+      [MACHINE_ENDS_METRIC]: "{machine}",
+      [MACHINE_ADDRESS_METRIC]: "s",
+      [ALARM_METRICS["machines.unregistered"]]: "{machine}",
+      [ALARM_METRICS["jobs.starved"]]: "s",
+    });
+  });
+
+  it("uses the meter of the process when there is no other meter, and does nothing without an OpenTelemetry SDK", () => {
+    expect(() => dispatchMetrics().record({ ends: [{ machine: "a", size: "small", end: "job.completed", addressed: true }], addresses: [] }, note(0, 0))).not.toThrow();
+  });
+
+  it("has a saved query with the threshold of each alarm", () => {
+    expect(ALARM_QUERIES).toEqual([
+      { kind: "machines.unregistered", query: "max(runner_dispatch_machine_unregistered) >= 3" },
+      { kind: "jobs.starved", query: "max(runner_dispatch_job_starved) >= 3600" },
+    ]);
+  });
+});
+
+describe("the procedure dispatcher.alarms", () => {
+  it("gives the state of each alarm of a program in one typed call, with one span and one count", async () => {
+    const at = await programWith(null);
+    await at.run(360);
+    const call = callerOf(dispatcherModule(at.dispatcher, at.prepared));
+    const spans: InvocationSpan[] = [];
+    const metrics = metricsInterceptor();
+    const interceptors = [tracingInterceptor({ onSpan: (span: InvocationSpan) => spans.push(span) }), metrics.interceptor];
+    const alarms = await call<readonly AlarmStatus[]>([...ALARMS_PATH], {}, { interceptors });
+    expect(alarms).toMatchObject([
+      { kind: "machines.unregistered", on: true, threshold: 3 },
+      { kind: "jobs.starved", on: false, threshold: 3600 },
+    ]);
+    expect(spans.map((span) => [span.key, span.status])).toEqual([["dispatcher.alarms", "ok"]]);
+    expect(metrics.snapshot()["dispatcher.alarms"]).toMatchObject({ calls: 1, errors: 0 });
+    await expect(call([...ALARMS_PATH], { at: 1 })).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+  });
+
+  it("is not in the module without a source of the alarms", async () => {
+    const at = await programWith(null);
+    expect(dispatcherModule(at.dispatcher).procedures.map((each) => each.path.join("."))).toEqual(["dispatcher.status"]);
+  });
+});
+
+const TOPIC = "topic-of-the-owner-7f3a";
+
+/** This function starts a stand-in of an ntfy server with a list of replies. The last reply stays for each later request. */
+const ntfy = (...replies: ScriptedReply[]) => startScriptedServer({ routes: [{ method: "POST", path: `/${TOPIC}`, replies }] });
+
+describe("a program with a push, whose machines get no address", () => {
+  const capture = captureTelemetry();
+  let unregister = (): void => {};
+  beforeEach(async () => {
+    await capture.reset();
+    unregister = capture.register();
+  });
+  afterEach(() => unregister());
+  afterAll(() => capture.shutdown());
+
+  const start = (server: string) => programWith(null, { over: { push: { server } }, secrets: { ...SECRETS, ntfy: TOPIC }, ownMeter: false });
+
+  it("gives the metric of the end kind, the event of the alarm and one push with a span", async () => {
+    const server = await ntfy({ status: 200 });
+    try {
+      const at = await start(server.url);
+      await at.run(360);
+
+      const ends = (await capture.metricPoints()).filter((point) => point.name === MACHINE_ENDS_METRIC);
+      expect(ends.map((point) => point.attributes)).toEqual([{ [ATTRIBUTES.end]: "timer.register", [ATTRIBUTES.size]: "small", [ATTRIBUTES.address]: "absent" }]);
+
+      expect(server.requests.map((request) => [request.method, request.target, request.fields["title"], request.fields["priority"]])).toEqual([
+        ["POST", `/${TOPIC}`, "runner-dispatch rd: machines.unregistered", "high"],
+      ]);
+      expect(server.requests[0]?.body).toContain("The last 3 machines ended with no registration");
+
+      const records = await capture.logRecords();
+      const events = records.filter((record) => record.eventName === ALARM_EVENT_NAME);
+      expect(events.map((record) => [record.severityText, record.attributes["runner_dispatch.alarm.kind"], record.attributes["runner_dispatch.alarm.on"]])).toEqual([
+        ["WARN", "machines.unregistered", true],
+      ]);
+
+      const spans = await capture.spans();
+      expect(spans.filter((span) => span.name.includes("notify.send"))).toHaveLength(1);
+      const seen = JSON.stringify([spans.map((span) => [span.name, span.attributes, span.events]), records.map((record) => [record.body, record.attributes]), at.lines]);
+      expect(seen).not.toContain(TOPIC);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("tries a push that failed again after the wait, and it stops after the push that a server takes", async () => {
+    const server = await ntfy({ status: 500 }, { status: 200 });
+    try {
+      const at = await start(server.url);
+      let tries: number[] = [];
+      for (let second = 0; second < 600; second += 5) {
+        await at.run(5);
+        if (server.requests.length > tries.length) tries = [...tries, second];
+      }
+      expect(server.requests.map((request) => request.reply)).toEqual([0, 1]);
+      expect((tries[1] ?? 0) - (tries[0] ?? 0)).toBe(PUSH_RETRY_MS / 1000);
+
+      const failed = "The push of the alarm machines.unregistered failed: The ntfy server gave HTTP 500";
+      expect(at.lines.flatMap((line) => (line.event === "problem" ? [line.text] : []))).toEqual([failed]);
+      const errors = (await capture.logRecords()).filter((record) => record.body === failed);
+      expect(errors.map((record) => [record.severityText, record.attributes["exception.message"]])).toEqual([["ERROR", "The ntfy server gave HTTP 500"]]);
+    } finally {
+      await server.close();
+    }
+  });
+});
+
+describe("the push of a program", () => {
+  const problemsOf = (push: unknown): readonly string[] => {
+    const read = parseProgram(doc({ push }));
+    return read.ok ? [] : read.problems;
+  };
+
+  it("is off without the field push, and takes a server of http or https", () => {
+    const read = parseProgram(doc());
+    expect(read.ok && read.value.push).toBe(null);
+    for (const push of [{}, { server: "http://ntfy.lan:8080" }, { server: "https://ntfy.example/base/" }]) expect(problemsOf(push)).toEqual([]);
+  });
+
+  it("refuses a bad server and an unknown field, such as the topic", () => {
+    for (const server of ["ftp://ntfy.example", "https://user@ntfy.example", "https://ntfy.example/?auth=1", 5]) {
+      expect(problemsOf({ server })).toEqual(["The field push.server is not an http or https URL with no query and no user."]);
+    }
+    expect(problemsOf({ topic: "x" })).toEqual(['The field push has the unknown field "topic".']);
+    expect(problemsOf("yes")).toEqual(["The field push is not an object."]);
+  });
+
+  it("needs the topic as a secret, and no problem text has the topic", () => {
+    const env = { [SECRET_VARIABLES.github]: SECRETS.github };
+    expect(readSecrets(env, { proxmox: false, ntfy: true })).toEqual({ ok: false, problems: ["The variable RUNNER_DISPATCH_NTFY_TOPIC is not set."] });
+    expect(readSecrets({ ...env, [SECRET_VARIABLES.ntfy]: "a topic/with a path" }, { proxmox: false, ntfy: true })).toEqual({
+      ok: false,
+      problems: ['The variable RUNNER_DISPATCH_NTFY_TOPIC is not a topic of ntfy: 1 to 64 letters, digits, "_" or "-".'],
+    });
+    expect(readSecrets({ ...env, [SECRET_VARIABLES.ntfy]: TOPIC }, { proxmox: false, ntfy: true })).toEqual({ ok: true, value: { github: SECRETS.github, proxmox: null, ntfy: TOPIC } });
+  });
+});
+
+describe("telemetryEnvironment", () => {
+  it("gives the protocol of JSON, and keeps a protocol of the environment", () => {
+    expect(telemetryEnvironment({ A: "1" })).toEqual({ A: "1", OTEL_EXPORTER_OTLP_PROTOCOL: "http/json" });
+    expect(telemetryEnvironment({ OTEL_EXPORTER_OTLP_PROTOCOL: " " })["OTEL_EXPORTER_OTLP_PROTOCOL"]).toBe("http/json");
+    expect(telemetryEnvironment({ OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf" })["OTEL_EXPORTER_OTLP_PROTOCOL"]).toBe("http/protobuf");
+  });
+});

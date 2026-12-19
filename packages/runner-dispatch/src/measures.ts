@@ -51,6 +51,11 @@ export interface MachineMeasure {
   readonly end: MachineEvent | null;
   /** This field is the time that the provider showed the machine as not there. */
   readonly destroyed: Moment | null;
+  /**
+   * This optional field is the time from the start of the machine to its first IPv4 address, in seconds.
+   * It is `null` when each read showed no address. It is absent when the provider did not read the addresses.
+   */
+  readonly address?: number | null;
 }
 
 /** This record has the times of one job, as the views of the dispatcher show it. Each time is in milliseconds of the clock of the dispatcher. */
@@ -266,6 +271,11 @@ export function noteReport(state: MeasureState, report: PassReport): MeasureNote
     machines.set(step.machine, slot === "ended" ? { ...record, ended: moment, end: step.on } : { ...record, [slot]: moment });
   }
 
+  for (const { machine, seconds } of report.addresses ?? []) {
+    const record = machines.get(machine);
+    if (record !== undefined && typeof record.address !== "number") machines.set(machine, { ...record, address: seconds });
+  }
+
   const finishedMachines: MachineMeasure[] = [];
   const openMachines: MachineMeasure[] = [];
   for (const record of machines.values()) {
@@ -459,6 +469,7 @@ export function isMachineMeasure(value: unknown): value is MachineMeasure {
   if (record.asked !== null && !isTime(record.asked)) return false;
   if (record.jobId !== undefined && !isId(record.jobId)) return false;
   if (record.end !== null && !(MACHINE_EVENTS as readonly unknown[]).includes(record.end)) return false;
+  if (record.address !== undefined && record.address !== null && !(isTime(record.address) && record.address >= 0)) return false;
   return [record.made, record.registered, record.started, record.ended, record.destroyed].every(isMomentOrNull);
 }
 

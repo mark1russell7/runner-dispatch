@@ -2,11 +2,13 @@
  * The procedures of the dispatcher service. Each procedure is one typed call of `@procedures/client`: in process, over HTTP, WebSocket, the CLI and MCP.
  *
  * The procedure `dispatcher.status` gives each runner machine, its job and the trust rule of its run, and the jobs that wait or are held.
- * It reads the memory of the dispatcher, and it changes nothing.
+ * The procedure `dispatcher.alarms` gives the value, the threshold and the state of each alarm.
+ * Each of them reads the memory of the dispatcher, and it changes nothing.
  */
-import { DISPATCH_STATUS_FORMAT, MACHINE_STATES, type DispatchStatus } from "@mark1russell7/runner-dispatch";
+import { ALARM_KINDS, ALARM_RULES, DISPATCH_STATUS_FORMAT, MACHINE_STATES, type AlarmKind, type DispatchStatus } from "@mark1russell7/runner-dispatch";
 import { defineProcedure, type AnyProcedure, type ProcedureModule } from "@procedures/client";
 import * as z from "zod";
+import type { AlarmValues } from "./telemetry.ts";
 
 /** This constant is the path of the status procedure. */
 export const STATUS_PATH: readonly ["dispatcher", "status"] = Object.freeze(["dispatcher", "status"] as const);
@@ -91,12 +93,63 @@ export function statusProcedure(source: StatusSource): AnyProcedure {
   }) as AnyProcedure;
 }
 
+/** This constant is the path of the procedure of the alarms. */
+export const ALARMS_PATH: readonly ["dispatcher", "alarms"] = Object.freeze(["dispatcher", "alarms"] as const);
+
+/** This type is a source of the values of the alarms. A prepared program has this shape. */
+export interface AlarmSource {
+  /** This method gives the value of each alarm after the last pass. It must change nothing. */
+  alarms(): AlarmValues;
+}
+
+/** This record is the state of one alarm. */
+export interface AlarmStatus {
+  /** This field names the alarm. */
+  readonly kind: AlarmKind;
+  /** This field is `true` while the value is the threshold or more. */
+  readonly on: boolean;
+  /** This field is the value of the alarm: a count of machines, or a time in seconds. */
+  readonly value: number;
+  /** This field is the threshold of the alarm. */
+  readonly threshold: number;
+}
+
+const alarmsSchema = z
+  .array(z.object({ kind: z.enum(ALARM_KINDS as readonly [AlarmKind, ...AlarmKind[]]), on: z.boolean(), value: z.number().min(0), threshold: z.number().min(0) }).readonly())
+  .readonly();
+
+/**
+ * This function makes the procedure of the alarms. It reads only the source.
+ *
+ * @param source - The prepared program, or another source of the values
+ * @returns The procedure `dispatcher.alarms`
+ */
+export function alarmsProcedure(source: AlarmSource): AnyProcedure {
+  return defineProcedure({
+    path: [...ALARMS_PATH],
+    input: statusInputSchema,
+    output: alarmsSchema,
+    metadata: {
+      title: "Dispatcher alarms",
+      description:
+        "This procedure gives the value, the threshold and the state of each alarm: machines with no registration, and jobs that wait with no completed job. It changes nothing.",
+      tags: ["runner-dispatch", "alarms"],
+      effects: { reads: ["runner-dispatch"], writes: [], idempotent: true, destructive: false },
+    },
+    handler: () => {
+      const values = source.alarms();
+      return ALARM_KINDS.map((kind): AlarmStatus => ({ kind, on: values[kind] >= ALARM_RULES[kind], value: values[kind], threshold: ALARM_RULES[kind] }));
+    },
+  }) as AnyProcedure;
+}
+
 /**
  * This function makes the procedure module of a dispatcher. A host, for example `callerOf` or a peer, registers it.
  *
  * @param source - The dispatcher, or another source of its status
- * @returns The module `dispatcher`, with the procedure `dispatcher.status`
+ * @param alarms - The source of the alarms. Without it, the module does not have the procedure `dispatcher.alarms`.
+ * @returns The module `dispatcher`, with the procedure `dispatcher.status` and the procedure `dispatcher.alarms`
  */
-export function dispatcherModule(source: StatusSource): ProcedureModule {
-  return { name: "dispatcher", procedures: [statusProcedure(source)] };
+export function dispatcherModule(source: StatusSource, alarms?: AlarmSource): ProcedureModule {
+  return { name: "dispatcher", procedures: [statusProcedure(source), ...(alarms === undefined ? [] : [alarmsProcedure(alarms)])] };
 }

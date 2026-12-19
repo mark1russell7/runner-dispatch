@@ -115,6 +115,7 @@ export {
   type DispatcherOptions,
   type FirstReport,
   type JobSight,
+  type MachineAddress,
   type MachineAsk,
   type PassFailure,
   type PassReport,
@@ -159,6 +160,21 @@ export {
   type Span,
   type ViewRead,
 } from "./measures.ts";
+export {
+  ALARM_KINDS,
+  ALARM_RULES,
+  EMPTY_ALARMS,
+  machineFacts,
+  noteAlarms,
+  type AlarmChange,
+  type AlarmKind,
+  type AlarmNote,
+  type AlarmRules,
+  type AlarmState,
+  type MachineEnd,
+  type MachineFacts,
+  type MachineFirstAddress,
+} from "./alarm.ts";
 export {
   MEASURE_SUMMARY_FORMAT,
   SUMMARY_LEVELS,

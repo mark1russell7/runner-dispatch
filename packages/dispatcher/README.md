@@ -85,6 +85,70 @@ const status = await callerOf(dispatcherModule(dispatcher))([...STATUS_PATH], {}
 - `dispatcherFor` makes the dispatcher of the loop. Give it to `declare` and to `dispatcherModule`. Then the procedure reads the running loop.
 - The program does not serve the procedure over HTTP yet.
 
+The procedure `dispatcher.alarms` gives the value, the threshold and the state of each alarm. Give the prepared program to `dispatcherModule` as its second argument:
+
+```ts
+import { ALARMS_PATH } from "@runner-dispatch/dispatcher";
+
+const alarms = await callerOf(dispatcherModule(dispatcher, prepared))([...ALARMS_PATH], {});
+```
+
+## The alarms and the metrics
+
+The program follows [the two alarms](../runner-dispatch/README.md#the-alarms) at each pass. It writes a line `alarm` when an alarm starts and when it stops:
+
+```json
+{ "event": "alarm", "alarm": { "kind": "machines.unregistered", "on": true, "at": 900000, "value": 3, "threshold": 3, "text": "..." } }
+```
+
+The program also records these metrics through `@opentelemetry/api`:
+
+| Metric | Type | Attributes |
+| --- | --- | --- |
+| `runner_dispatch.machine.ends` | counter | The kind of the end, the size, and the address: `present`, `absent` or `unknown` |
+| `runner_dispatch.machine.address.duration` | histogram, in seconds | The size |
+| `runner_dispatch.machine.unregistered` | gauge | None |
+| `runner_dispatch.job.starved` | gauge, in seconds | None |
+
+- The kind of an end is the event that ended the work of the machine, for example `job.completed`, `timer.register` or `provider.failed`.
+- Each alarm that starts or stops is also an event: a log record with the event name `runner_dispatch.alarm`.
+- `ALARM_QUERIES` of `src/telemetry.ts` has one PromQL query for each alarm. The query gives a value only while its alarm is on.
+
+### The export of the telemetry
+
+The service starts the context of OpenTelemetry with `run()` of `@mark1russell7/service`. The program registers no SDK of its own.
+
+- With `OTEL_EXPORTER_OTLP_ENDPOINT`, the service sends its spans, metrics and log records to that address. Without it, nothing leaves the process.
+- The default protocol is `http/json`. Set `OTEL_EXPORTER_OTLP_PROTOCOL` for another protocol. Only the packages of `http/json` come with the program.
+- The modes `--check` and `--round` export nothing.
+
+```ini
+Environment=OTEL_EXPORTER_OTLP_ENDPOINT=http://sink.example:4318
+```
+
+Then `GET /api/events?name=runner_dispatch.alarm` of the sink gives the alarms.
+
+### The push of an alarm
+
+With the field `push`, the program sends a notification through [ntfy](https://ntfy.sh) when an alarm starts:
+
+```json
+{ "push": { "server": "https://ntfy.example" } }
+```
+
+- The field `push.server` is optional. The default is the public server.
+- The topic is a secret, thus it is not in the document. Give it in `RUNNER_DISPATCH_NTFY_TOPIC`, or give its file in `RUNNER_DISPATCH_NTFY_TOPIC_FILE`.
+- A person who knows a topic of the public server can read it. Use a long random topic.
+- The program starts the procedure `notify.send` of `@procedures/notify`. The title has the prefix of the dispatcher and the name of the alarm.
+- A push that fails goes out again after 60 s, while the alarm is on. Each failure gives a line `problem` and an error record.
+- The program sends no push when an alarm stops.
+- A protected topic with an access token is not possible yet.
+
+```ini
+LoadCredential=ntfy.topic:/etc/runner-dispatch/ntfy.topic
+Environment=RUNNER_DISPATCH_NTFY_TOPIC_FILE=%d/ntfy.topic
+```
+
 ## The shutdown
 
 - A shutdown stops the loop, and it leaves each machine. The next start finds each machine in the list of the provider.
@@ -130,10 +194,11 @@ The entry `src/program.ts` joins the parts into one program. A program is one do
 - Each size of the settings has a template in `proxmox.sizes`. The field `proxmox.files` changes the two paths in the machine.
 - The field `proxmox.vmids` is optional, for example `{ "low": 9001, "high": 9099 }`. Each machine then gets a VMID of the range, and the provider does not touch a VM outside the range.
 - The field `proxmox.macPrefix` is optional, for example `"02:72:64"`. Each machine then gets a fixed MAC address from its VMID, and a DHCP server gives the same VMID the same lease. Use it with `proxmox.vmids`. The token then also needs the privilege `VM.Config.Network` on the pool.
+- The field `push` is optional. Refer to [the push of an alarm](#the-push-of-an-alarm).
 - The field `probes` is optional. It starts a probe server of `@mark1russell7/service/http` on its port, with the default host `127.0.0.1`.
 
-The two secrets come from the environment: `RUNNER_DISPATCH_GITHUB_TOKEN` and `RUNNER_DISPATCH_PROXMOX_TOKEN`. `readSecrets` names a variable in a problem, but not its value.
-A program with the folder provider needs only `RUNNER_DISPATCH_GITHUB_TOKEN`.
+The secrets come from the environment: `RUNNER_DISPATCH_GITHUB_TOKEN` and `RUNNER_DISPATCH_PROXMOX_TOKEN`. `readSecrets` names a variable in a problem, but not its value.
+A program with the folder provider needs no token of Proxmox VE. A program with the field `push` also needs `RUNNER_DISPATCH_NTFY_TOPIC`.
 
 The command can also read each token from a file. The variable with the suffix `_FILE` gives the path of the file, for example `RUNNER_DISPATCH_GITHUB_TOKEN_FILE`:
 
@@ -241,6 +306,9 @@ node src/bin.ts /etc/runner-dispatch/program.json --round
 ```
 
 - With `--check`, the command prepares the program and writes its log lines. It then writes the line `{"event":"checked"}` and stops before the first pass.
+- With `--check` and Proxmox VE, the command also compares the privileges of the token with the program. It writes the result in the line `privileges`.
+- A missing privilege gives a problem and the exit code 1. An example is `proxmox.macPrefix` with no `VM.Config.Network` on the pool.
+- The check does not examine the privileges on the storage and on the bridge, because the program does not name them.
 - With `--round`, the command does one round of passes, then it stops. Refer to [the folder provider and the rounds](#the-folder-provider-and-the-rounds).
 - Without an option, the command starts the service. A `SIGTERM` or a `SIGINT` starts the shutdown of the service.
 - The exit code 0 is a stop with no error, a check with no problem or a settled round. The exit code 1 is a problem, and 2 is a bad command.

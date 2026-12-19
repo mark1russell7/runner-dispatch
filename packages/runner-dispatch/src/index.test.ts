@@ -4,11 +4,14 @@ import * as entry from "./index.ts";
 describe("the entry", () => {
   it("exports the functions and the constants of the records, of the policy, of the check, of the life of a machine and of the dispatcher", () => {
     expect(Object.keys(entry).sort()).toEqual([
+      "ALARM_KINDS",
+      "ALARM_RULES",
       "CHECK_SETTINGS_FORMAT",
       "DISPATCH_CAPACITY_MAX",
       "DISPATCH_SETTINGS_FORMAT",
       "DISPATCH_STATUS_FORMAT",
       "DOUBLE_STARTS_FORMAT",
+      "EMPTY_ALARMS",
       "EMPTY_MEASURES",
       "EMPTY_STATE",
       "HELD_REASONS",
@@ -44,8 +47,10 @@ describe("the entry", () => {
       "jobSpans",
       "jobStarted",
       "longestLife",
+      "machineFacts",
       "machineName",
       "machineSpans",
+      "noteAlarms",
       "noteReport",
       "parseCheckSettings",
       "parseDispatchSettings",
