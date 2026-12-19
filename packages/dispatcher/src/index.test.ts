@@ -361,7 +361,7 @@ describe("the service on a fake world", () => {
       [3000, []],
       [8000, []],
     ]);
-    expect(at.errors).toEqual([["the unit did not end in its unit_processing_time of 2000 ms", 1]]);
+    expect(at.errors).toEqual([["The deadline of the scope \"lane 0\" passed.", 1]]);
     expect(await at.end(life)).toBe(0);
     expect(life.errors).toEqual([]);
   });
@@ -390,7 +390,7 @@ describe("the service on a fake world", () => {
       [0, true, 0, 0],
       [3000, false, 0, 1],
     ]);
-    expect(at.errors).toEqual([["the unit did not end in its unit_processing_time of 2000 ms", 1]]);
+    expect(at.errors).toEqual([["The deadline of the scope \"lane 0\" passed.", 1]]);
     expect(await at.end(life)).toBe(0);
   });
 
@@ -449,7 +449,7 @@ describe("the service on a fake world", () => {
     await at.run(1000);
     expect(await at.end(life)).toBe(0);
     expect(at.reports).toHaveLength(1);
-    expect(at.errors).toEqual([["the unit did not end in its unit_processing_time of 2000 ms", 1]]);
+    expect(at.errors).toEqual([["The deadline of the scope \"lane 0\" passed.", 1]]);
     expect(life.errors).toEqual([]);
   });
 

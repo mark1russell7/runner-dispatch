@@ -31,7 +31,8 @@ import { lint } from "@mark1russell7/service";
 import type { Clock, Finding, Lifecycle, ProcessPort, Scenario, ServiceBuilder, ServiceDescription } from "@mark1russell7/service";
 import { probeServer } from "@mark1russell7/service/http";
 import { declare, loopProblems, PROFILES, withDrain, type LoopTimes, type RoundParts, type RoundResult } from "./index.ts";
-import { dispatchMetrics, NO_ALARMS, type AlarmValues, type DispatchMeter } from "./telemetry.ts";
+import { createAlarmPush, type AlarmPush } from "./push.ts";
+import { dispatchMetrics, emitAlarmEvent, NO_ALARMS, type AlarmValues, type DispatchMeter, type DispatchMetrics } from "./telemetry.ts";
 
 const s = (value: number) => ({ value, unit: "s" });
 
@@ -42,12 +43,17 @@ export const PROGRAM_FORMAT = "dispatcher-program/1";
 export const GITHUB_API_URL = "https://api.github.com";
 
 /**
- * These constants are the names of the environment variables of the two secrets. No document has a secret.
- * A program with the folder provider needs only the token of GitHub.
+ * These constants are the names of the environment variables of the secrets. No document has a secret.
+ * A program with the folder provider needs no token of Proxmox VE. Only a program with the field `push` needs the topic of ntfy.
  */
-export const SECRET_VARIABLES: { readonly github: "RUNNER_DISPATCH_GITHUB_TOKEN"; readonly proxmox: "RUNNER_DISPATCH_PROXMOX_TOKEN" } = Object.freeze({
+export const SECRET_VARIABLES: {
+  readonly github: "RUNNER_DISPATCH_GITHUB_TOKEN";
+  readonly proxmox: "RUNNER_DISPATCH_PROXMOX_TOKEN";
+  readonly ntfy: "RUNNER_DISPATCH_NTFY_TOPIC";
+} = Object.freeze({
   github: "RUNNER_DISPATCH_GITHUB_TOKEN",
   proxmox: "RUNNER_DISPATCH_PROXMOX_TOKEN",
+  ntfy: "RUNNER_DISPATCH_NTFY_TOPIC",
 });
 
 /**
@@ -123,6 +129,14 @@ export interface Program {
   readonly folder: ProgramFolder | null;
   /** This field is the address of the server of the probes, or `null` for no server. */
   readonly probes: ProgramProbes | null;
+  /** This field tells where the push of an alarm goes, or `null` for no push. */
+  readonly push: ProgramPush | null;
+}
+
+/** This record tells where the push of an alarm goes. The topic of ntfy is a secret, thus it is not in the document. */
+export interface ProgramPush {
+  /** This field is the URL of the ntfy server, or `null` for the public server. */
+  readonly server: string | null;
 }
 
 /** This type is the result of a reader: the value, or the list of the problems. */
@@ -134,9 +148,11 @@ export interface Secrets {
   readonly github: string;
   /** This field is the API token of Proxmox VE, as `USER@REALM!TOKENID=SECRET`. It is `null` for a program with the folder provider. */
   readonly proxmox: string | null;
+  /** This field is the topic of ntfy. It is absent or `null` for a program with no field `push`. */
+  readonly ntfy?: string | null;
 }
 
-const PROGRAM_KEYS: readonly string[] = ["format", "rules", "times", "settings", "loop", "profile", "drain", "stop", "github", "proxmox", "folder", "probes"];
+const PROGRAM_KEYS: readonly string[] = ["format", "rules", "times", "settings", "loop", "profile", "drain", "stop", "github", "proxmox", "folder", "probes", "push"];
 
 /**
  * This constant is the longest drain of a program, in seconds.
@@ -147,6 +163,9 @@ const FOLDER_KEYS: readonly string[] = ["root"];
 const GITHUB_KEYS: readonly string[] = ["url", "organization", "runnerGroup", "publicRepositories"];
 const PROXMOX_KEYS: readonly string[] = ["url", "pool", "sizes", "files", "vmids", "macPrefix"];
 const PROBES_KEYS: readonly string[] = ["host", "port"];
+const PUSH_KEYS: readonly string[] = ["server"];
+/** These are the characters of a topic of ntfy that the procedure `notify.send` takes. */
+const NTFY_TOPIC = /^[A-Za-z0-9_-]{1,64}$/;
 const LOOP_KEYS: readonly string[] = ["sleep", "bound", "retry", "retryMax", "close"];
 const GITHUB_TOKEN = /^[!-~]{1,1024}$/;
 
@@ -245,6 +264,20 @@ function readProbes(value: unknown, problems: string[]): ProgramProbes | null {
   return { host: String(host), port: Number(value["port"]) };
 }
 
+function readPush(value: unknown, problems: string[]): ProgramPush | null {
+  if (value === undefined || value === null) return null;
+  if (!isRecord(value)) {
+    problems.push("The field push is not an object.");
+    return null;
+  }
+  problems.push(...unknownKeys(value, PUSH_KEYS, "field push"));
+  const server = value["server"] ?? null;
+  if (server !== null && (typeof server !== "string" || !/^https?:\/\/[^\s/?#@]+(\/[^\s?#]*)?$/.test(server))) {
+    problems.push("The field push.server is not an http or https URL with no query and no user.");
+  }
+  return { server: typeof server === "string" ? server.replace(/\/+$/, "") : null };
+}
+
 function readLoop(value: unknown, problems: string[]): LoopTimes | null {
   if (!isRecord(value)) {
     problems.push("The field loop is not an object.");
@@ -298,6 +331,7 @@ export function parseProgram(value: unknown): Result<Program> {
   const proxmox = hasProxmox ? readProxmox(value["proxmox"], problems) : null;
   const folder = hasFolder ? readFolder(value["folder"], problems) : null;
   const probes = readProbes(value["probes"], problems);
+  const push = readPush(value["push"], problems);
   if (settings.ok && proxmox !== null) {
     for (const size of settings.settings.sizes) {
       if (!Object.hasOwn(proxmox.sizes, size)) problems.push(`The size ${size} of the settings has no template in the field proxmox.sizes.`);
@@ -321,6 +355,7 @@ export function parseProgram(value: unknown): Result<Program> {
       proxmox,
       folder,
       probes,
+      push,
     },
   };
 }
@@ -329,6 +364,8 @@ export function parseProgram(value: unknown): Result<Program> {
 export interface SecretNeeds {
   /** This field is `true` when the program needs the token of Proxmox VE. */
   readonly proxmox: boolean;
+  /** This field is `true` when the program needs the topic of ntfy. */
+  readonly ntfy?: boolean;
 }
 
 /**
@@ -347,7 +384,11 @@ export function readSecrets(env: Readonly<Record<string, string | undefined>>, n
   else if (!isGitHubToken(github)) problems.push(`The variable ${SECRET_VARIABLES.github} is not a token: it has a space, a line break or a character that is not ASCII.`);
   if (proxmox === undefined || proxmox === "") problems.push(`The variable ${SECRET_VARIABLES.proxmox} is not set.`);
   else if (proxmox !== null && !isProxmoxToken(proxmox)) problems.push(`The variable ${SECRET_VARIABLES.proxmox} is not of the form USER@REALM!TOKENID=SECRET.`);
-  return problems.length > 0 || github === undefined || proxmox === undefined ? { ok: false, problems } : { ok: true, value: { github, proxmox } };
+  const ntfy = needs.ntfy === true ? env[SECRET_VARIABLES.ntfy] : null;
+  if (ntfy === undefined || ntfy === "") problems.push(`The variable ${SECRET_VARIABLES.ntfy} is not set.`);
+  else if (ntfy !== null && !NTFY_TOPIC.test(ntfy)) problems.push(`The variable ${SECRET_VARIABLES.ntfy} is not a topic of ntfy: 1 to 64 letters, digits, "_" or "-".`);
+  if (problems.length > 0 || github === undefined || proxmox === undefined || ntfy === undefined) return { ok: false, problems };
+  return { ok: true, value: { github, proxmox, ...(ntfy === null ? {} : { ntfy }) } };
 }
 
 /** This record is one line of the log of a program. No line has a secret or a one-job configuration. */
@@ -405,6 +446,8 @@ export interface Prepared {
   readonly group: RunnerGroupCheck | null;
   /** This function gives the value of each alarm after the last pass. The procedure `dispatcher.alarms` reads it. */
   readonly alarms: () => AlarmValues;
+  /** This function waits until each push of an alarm that started has its end. */
+  readonly pushes: () => Promise<void>;
 }
 
 /**
@@ -458,8 +501,16 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
   let measures: MeasureState = EMPTY_MEASURES;
   let alarms: AlarmState = EMPTY_ALARMS;
   let values: AlarmValues = NO_ALARMS;
-  const recorder = dispatchMetrics(ports.meter);
+  // The first pass makes the instruments: `run()` sets the meter provider after this function. The API of the metrics
+  // gives a meter with no effect before that, and such a meter stays with no effect.
+  let recorder: DispatchMetrics | null = null;
   const problem = (text: string): void => ports.log({ event: "problem", text });
+  let push: AlarmPush | null = null;
+  if (program.push !== null) {
+    const topic = secrets.ntfy ?? null;
+    if (topic === null) return { ok: false, problems: [`The variable ${SECRET_VARIABLES.ntfy} is not set.`] };
+    push = createAlarmPush({ topic, server: program.push.server, prefix: program.settings.prefix, onFailure: problem });
+  }
   try {
     let provider: MachineProvider<AbortSignal>;
     if (program.proxmox !== null) {
@@ -502,8 +553,13 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
         const alarm = noteAlarms(alarms, report);
         alarms = alarm.state;
         values = alarm.values;
+        recorder ??= dispatchMetrics(ports.meter);
         recorder.record(facts, alarm);
-        for (const change of alarm.changes) ports.log({ event: "alarm", alarm: change });
+        for (const change of alarm.changes) {
+          ports.log({ event: "alarm", alarm: change });
+          emitAlarmEvent(change, program.settings.prefix);
+        }
+        push?.note(alarm, report.at);
         for (const record of note.machines) ports.log({ event: "machine-measure", record, spans: machineSpans(record) });
         for (const record of note.jobs) ports.log({ event: "job-measure", record, spans: jobSpans(record) });
         if (note.peers !== undefined) ports.log({ event: "peer-measure", record: note.peers });
@@ -537,7 +593,7 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
   if (violated.length > 0) {
     return { ok: false, problems: violated.map((finding) => `The declaration violates the rule ${finding.rule} at ${finding.scope}.`) };
   }
-  return { ok: true, value: { builder, parts, description, findings, group, alarms: () => values } };
+  return { ok: true, value: { builder, parts, description, findings, group, alarms: () => values, pushes: async () => push?.settled() } };
 }
 
 /**
@@ -566,8 +622,27 @@ export async function privilegeProblems(program: Program, secrets: Secrets, port
  * @param ports - The ports of the program. Give the clock of `prepareProgram` again.
  * @returns The lifecycle of the service. Its promise `done` gives the exit code.
  */
-export function runProgram(prepared: Prepared, ports: Pick<ProgramPorts, "clock" | "process">): Promise<Lifecycle> {
-  return prepared.builder.run({ ...(ports.clock === undefined ? {} : { clock: ports.clock }), ...(ports.process === undefined ? {} : { process: ports.process }) });
+export function runProgram(
+  prepared: Prepared,
+  ports: Pick<ProgramPorts, "clock" | "process">,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): Promise<Lifecycle> {
+  return prepared.builder.run({
+    ...(ports.clock === undefined ? {} : { clock: ports.clock }),
+    ...(ports.process === undefined ? {} : { process: ports.process }),
+    telemetry: { env: telemetryEnvironment(env) },
+  });
+}
+
+/**
+ * This function gives the environment of the telemetry of the service. The default protocol of OTLP is `http/json`,
+ * because the sink reads only JSON. A protocol of the environment stays.
+ *
+ * @param env - The environment of the process
+ * @returns The environment with a protocol
+ */
+export function telemetryEnvironment(env: Readonly<Record<string, string | undefined>>): Readonly<Record<string, string | undefined>> {
+  return env["OTEL_EXPORTER_OTLP_PROTOCOL"]?.trim() ? env : { ...env, OTEL_EXPORTER_OTLP_PROTOCOL: "http/json" };
 }
 
 /**

@@ -1,14 +1,17 @@
 import { createDispatcher, type AlarmNote } from "@mark1russell7/runner-dispatch";
 import type { GitHubApi } from "@mark1russell7/runner-dispatch/github";
 import { countingSuffix, fakeGitHubApi, fakeProxmox, fakeWorld } from "@mark1russell7/runner-dispatch/testing";
+import { startScriptedServer, type ScriptedReply } from "@mark1russell7/rigor-testkit/http";
+import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
 import { fakeClock } from "@mark1russell7/service/testing";
 import type { Attributes, ObservableCallback, ObservableGauge } from "@opentelemetry/api";
 import { callerOf, metricsInterceptor, tracingInterceptor, type InvocationSpan } from "@procedures/client";
-import { describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { doc, REPO, SECRETS, wireOf } from "./fixtures.ts";
 import { ALARMS_PATH, dispatcherModule, type AlarmStatus } from "./procedures.ts";
-import { parseProgram, prepareProgram, type LogLine } from "./program.ts";
-import { ALARM_METRICS, ALARM_QUERIES, ATTRIBUTES, dispatchMetrics, MACHINE_ADDRESS_METRIC, MACHINE_ENDS_METRIC, type DispatchMeter } from "./telemetry.ts";
+import { parseProgram, prepareProgram, readSecrets, SECRET_VARIABLES, telemetryEnvironment, type LogLine, type Secrets } from "./program.ts";
+import { PUSH_RETRY_MS } from "./push.ts";
+import { ALARM_EVENT_NAME, ALARM_METRICS, ALARM_QUERIES, ATTRIBUTES, dispatchMetrics, MACHINE_ADDRESS_METRIC, MACHINE_ENDS_METRIC, type DispatchMeter } from "./telemetry.ts";
 
 /** This record is one value of a counter or of a histogram. */
 interface Point {
@@ -43,15 +46,18 @@ const memoryMeter = () => {
 };
 
 /** This function runs a program on a fake Proxmox VE whose machines get the address of a test. The fake starts no runner. */
-const programWith = async (address: string | null) => {
+const programWith = async (
+  address: string | null,
+  { over = {}, secrets = SECRETS, ownMeter = true }: { over?: Record<string, unknown>; secrets?: Secrets; ownMeter?: boolean } = {},
+) => {
   const clock = fakeClock(0);
   const world = fakeWorld({ clock, times: { boot: 2000, connect: 1000, destroy: 500 } });
   const pve = fakeProxmox({ pool: "runners", templates: [{ vmid: 9000, node: "pve1" }], address: () => address });
   const lines: LogLine[] = [];
   const memory = memoryMeter();
-  const read = parseProgram(doc());
+  const read = parseProgram(doc(over));
   if (!read.ok) throw new Error(read.problems.join(" "));
-  const prepared = await prepareProgram(read.value, SECRETS, {
+  const prepared = await prepareProgram(read.value, secrets, {
     github: () => fakeGitHubApi(world).api as GitHubApi<AbortSignal>,
     proxmox: () => wireOf(pve.api),
     folders: () => {
@@ -60,7 +66,7 @@ const programWith = async (address: string | null) => {
     exists: () => Promise.resolve(false),
     firstList: () => Promise.resolve(null),
     log: (line) => lines.push(line),
-    meter: memory.meter,
+    ...(ownMeter ? { meter: memory.meter } : {}),
     clock,
   });
   if (!prepared.ok) throw new Error(prepared.problems.join(" "));
@@ -74,6 +80,7 @@ const programWith = async (address: string | null) => {
   const run = async (seconds: number): Promise<void> => {
     for (let at = 0; at < seconds; at += 5) {
       parts.onReport(await dispatcher.pass(signal));
+      await prepared.value.pushes();
       await clock.advance(5000);
       pve.tick(5);
     }
@@ -178,5 +185,112 @@ describe("the procedure dispatcher.alarms", () => {
   it("is not in the module without a source of the alarms", async () => {
     const at = await programWith(null);
     expect(dispatcherModule(at.dispatcher).procedures.map((each) => each.path.join("."))).toEqual(["dispatcher.status"]);
+  });
+});
+
+const TOPIC = "topic-of-the-owner-7f3a";
+
+/** This function starts a stand-in of an ntfy server with a list of replies. The last reply stays for each later request. */
+const ntfy = (...replies: ScriptedReply[]) => startScriptedServer({ routes: [{ method: "POST", path: `/${TOPIC}`, replies }] });
+
+describe("a program with a push, whose machines get no address", () => {
+  const capture = captureTelemetry();
+  let unregister = (): void => {};
+  beforeEach(async () => {
+    await capture.reset();
+    unregister = capture.register();
+  });
+  afterEach(() => unregister());
+  afterAll(() => capture.shutdown());
+
+  const start = (server: string) => programWith(null, { over: { push: { server } }, secrets: { ...SECRETS, ntfy: TOPIC }, ownMeter: false });
+
+  it("gives the metric of the end kind, the event of the alarm and one push with a span", async () => {
+    const server = await ntfy({ status: 200 });
+    try {
+      const at = await start(server.url);
+      await at.run(360);
+
+      const ends = (await capture.metricPoints()).filter((point) => point.name === MACHINE_ENDS_METRIC);
+      expect(ends.map((point) => point.attributes)).toEqual([{ [ATTRIBUTES.end]: "timer.register", [ATTRIBUTES.size]: "small", [ATTRIBUTES.address]: "absent" }]);
+
+      expect(server.requests.map((request) => [request.method, request.target, request.fields["title"], request.fields["priority"]])).toEqual([
+        ["POST", `/${TOPIC}`, "runner-dispatch rd: machines.unregistered", "high"],
+      ]);
+      expect(server.requests[0]?.body).toContain("The last 3 machines ended with no registration");
+
+      const records = await capture.logRecords();
+      const events = records.filter((record) => record.eventName === ALARM_EVENT_NAME);
+      expect(events.map((record) => [record.severityText, record.attributes["runner_dispatch.alarm.kind"], record.attributes["runner_dispatch.alarm.on"]])).toEqual([
+        ["WARN", "machines.unregistered", true],
+      ]);
+
+      const spans = await capture.spans();
+      expect(spans.filter((span) => span.name.includes("notify.send"))).toHaveLength(1);
+      const seen = JSON.stringify([spans.map((span) => [span.name, span.attributes, span.events]), records.map((record) => [record.body, record.attributes]), at.lines]);
+      expect(seen).not.toContain(TOPIC);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("tries a push that failed again after the wait, and it stops after the push that a server takes", async () => {
+    const server = await ntfy({ status: 500 }, { status: 200 });
+    try {
+      const at = await start(server.url);
+      let tries: number[] = [];
+      for (let second = 0; second < 600; second += 5) {
+        await at.run(5);
+        if (server.requests.length > tries.length) tries = [...tries, second];
+      }
+      expect(server.requests.map((request) => request.reply)).toEqual([0, 1]);
+      expect((tries[1] ?? 0) - (tries[0] ?? 0)).toBe(PUSH_RETRY_MS / 1000);
+
+      const failed = "The push of the alarm machines.unregistered failed: The ntfy server gave HTTP 500";
+      expect(at.lines.flatMap((line) => (line.event === "problem" ? [line.text] : []))).toEqual([failed]);
+      const errors = (await capture.logRecords()).filter((record) => record.body === failed);
+      expect(errors.map((record) => [record.severityText, record.attributes["exception.message"]])).toEqual([["ERROR", "The ntfy server gave HTTP 500"]]);
+    } finally {
+      await server.close();
+    }
+  });
+});
+
+describe("the push of a program", () => {
+  const problemsOf = (push: unknown): readonly string[] => {
+    const read = parseProgram(doc({ push }));
+    return read.ok ? [] : read.problems;
+  };
+
+  it("is off without the field push, and takes a server of http or https", () => {
+    const read = parseProgram(doc());
+    expect(read.ok && read.value.push).toBe(null);
+    for (const push of [{}, { server: "http://ntfy.lan:8080" }, { server: "https://ntfy.example/base/" }]) expect(problemsOf(push)).toEqual([]);
+  });
+
+  it("refuses a bad server and an unknown field, such as the topic", () => {
+    for (const server of ["ftp://ntfy.example", "https://user@ntfy.example", "https://ntfy.example/?auth=1", 5]) {
+      expect(problemsOf({ server })).toEqual(["The field push.server is not an http or https URL with no query and no user."]);
+    }
+    expect(problemsOf({ topic: "x" })).toEqual(['The field push has the unknown field "topic".']);
+    expect(problemsOf("yes")).toEqual(["The field push is not an object."]);
+  });
+
+  it("needs the topic as a secret, and no problem text has the topic", () => {
+    const env = { [SECRET_VARIABLES.github]: SECRETS.github };
+    expect(readSecrets(env, { proxmox: false, ntfy: true })).toEqual({ ok: false, problems: ["The variable RUNNER_DISPATCH_NTFY_TOPIC is not set."] });
+    expect(readSecrets({ ...env, [SECRET_VARIABLES.ntfy]: "a topic/with a path" }, { proxmox: false, ntfy: true })).toEqual({
+      ok: false,
+      problems: ['The variable RUNNER_DISPATCH_NTFY_TOPIC is not a topic of ntfy: 1 to 64 letters, digits, "_" or "-".'],
+    });
+    expect(readSecrets({ ...env, [SECRET_VARIABLES.ntfy]: TOPIC }, { proxmox: false, ntfy: true })).toEqual({ ok: true, value: { github: SECRETS.github, proxmox: null, ntfy: TOPIC } });
+  });
+});
+
+describe("telemetryEnvironment", () => {
+  it("gives the protocol of JSON, and keeps a protocol of the environment", () => {
+    expect(telemetryEnvironment({ A: "1" })).toEqual({ A: "1", OTEL_EXPORTER_OTLP_PROTOCOL: "http/json" });
+    expect(telemetryEnvironment({ OTEL_EXPORTER_OTLP_PROTOCOL: " " })["OTEL_EXPORTER_OTLP_PROTOCOL"]).toBe("http/json");
+    expect(telemetryEnvironment({ OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf" })["OTEL_EXPORTER_OTLP_PROTOCOL"]).toBe("http/protobuf");
   });
 });

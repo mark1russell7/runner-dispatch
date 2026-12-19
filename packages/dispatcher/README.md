@@ -111,9 +111,43 @@ The program also records these metrics through `@opentelemetry/api`:
 | `runner_dispatch.job.starved` | gauge, in seconds | None |
 
 - The kind of an end is the event that ended the work of the machine, for example `job.completed`, `timer.register` or `provider.failed`.
-- The metrics go to the OpenTelemetry context of the process. The program does not register one yet, thus no metric leaves the process.
+- Each alarm that starts or stops is also an event: a log record with the event name `runner_dispatch.alarm`.
 - `ALARM_QUERIES` of `src/telemetry.ts` has one PromQL query for each alarm. The query gives a value only while its alarm is on.
-- The program does not send a push. A reader of the line `alarm`, or a metric store with the queries, does that.
+
+### The export of the telemetry
+
+The service starts the context of OpenTelemetry with `run()` of `@mark1russell7/service`. The program registers no SDK of its own.
+
+- With `OTEL_EXPORTER_OTLP_ENDPOINT`, the service sends its spans, metrics and log records to that address. Without it, nothing leaves the process.
+- The default protocol is `http/json`. Set `OTEL_EXPORTER_OTLP_PROTOCOL` for another protocol. Only the packages of `http/json` come with the program.
+- The modes `--check` and `--round` export nothing.
+
+```ini
+Environment=OTEL_EXPORTER_OTLP_ENDPOINT=http://sink.example:4318
+```
+
+Then `GET /api/events?name=runner_dispatch.alarm` of the sink gives the alarms.
+
+### The push of an alarm
+
+With the field `push`, the program sends a notification through [ntfy](https://ntfy.sh) when an alarm starts:
+
+```json
+{ "push": { "server": "https://ntfy.example" } }
+```
+
+- The field `push.server` is optional. The default is the public server.
+- The topic is a secret, thus it is not in the document. Give it in `RUNNER_DISPATCH_NTFY_TOPIC`, or give its file in `RUNNER_DISPATCH_NTFY_TOPIC_FILE`.
+- A person who knows a topic of the public server can read it. Use a long random topic.
+- The program starts the procedure `notify.send` of `@procedures/notify`. The title has the prefix of the dispatcher and the name of the alarm.
+- A push that fails goes out again after 60 s, while the alarm is on. Each failure gives a line `problem` and an error record.
+- The program sends no push when an alarm stops.
+- A protected topic with an access token is not possible yet.
+
+```ini
+LoadCredential=ntfy.topic:/etc/runner-dispatch/ntfy.topic
+Environment=RUNNER_DISPATCH_NTFY_TOPIC_FILE=%d/ntfy.topic
+```
 
 ## The shutdown
 
@@ -160,10 +194,11 @@ The entry `src/program.ts` joins the parts into one program. A program is one do
 - Each size of the settings has a template in `proxmox.sizes`. The field `proxmox.files` changes the two paths in the machine.
 - The field `proxmox.vmids` is optional, for example `{ "low": 9001, "high": 9099 }`. Each machine then gets a VMID of the range, and the provider does not touch a VM outside the range.
 - The field `proxmox.macPrefix` is optional, for example `"02:72:64"`. Each machine then gets a fixed MAC address from its VMID, and a DHCP server gives the same VMID the same lease. Use it with `proxmox.vmids`. The token then also needs the privilege `VM.Config.Network` on the pool.
+- The field `push` is optional. Refer to [the push of an alarm](#the-push-of-an-alarm).
 - The field `probes` is optional. It starts a probe server of `@mark1russell7/service/http` on its port, with the default host `127.0.0.1`.
 
-The two secrets come from the environment: `RUNNER_DISPATCH_GITHUB_TOKEN` and `RUNNER_DISPATCH_PROXMOX_TOKEN`. `readSecrets` names a variable in a problem, but not its value.
-A program with the folder provider needs only `RUNNER_DISPATCH_GITHUB_TOKEN`.
+The secrets come from the environment: `RUNNER_DISPATCH_GITHUB_TOKEN` and `RUNNER_DISPATCH_PROXMOX_TOKEN`. `readSecrets` names a variable in a problem, but not its value.
+A program with the folder provider needs no token of Proxmox VE. A program with the field `push` also needs `RUNNER_DISPATCH_NTFY_TOPIC`.
 
 The command can also read each token from a file. The variable with the suffix `_FILE` gives the path of the file, for example `RUNNER_DISPATCH_GITHUB_TOKEN_FILE`:
 

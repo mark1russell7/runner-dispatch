@@ -16,7 +16,7 @@ import { createRestClient, type RestClientOptions } from "@procedures/gh";
 import { nodeProcess } from "@mark1russell7/service";
 import { nodeFolderStore } from "./folders.ts";
 import { round, ROUND_PASSES } from "./index.ts";
-import { parseProgram, prepareProgram, privilegeProblems, readSecrets, runProgram, SECRET_VARIABLES, type LogLine, type ProgramPorts } from "./program.ts";
+import { parseProgram, prepareProgram, privilegeProblems, readSecrets, runProgram, SECRET_VARIABLES, type LogLine, type ProgramPorts, type SecretNeeds } from "./program.ts";
 import { proxmoxTransport } from "./transport.ts";
 
 /** This constant is the suffix of the variable that gives the path of the file of a token. */
@@ -36,7 +36,9 @@ export const USAGE: string = [
   "",
   `The tokens come from the variables ${SECRET_VARIABLES.github} and ${SECRET_VARIABLES.proxmox}.`,
   `A variable with the suffix ${FILE_SUFFIX} gives the path of a file with the token, for example ${SECRET_VARIABLES.github}${FILE_SUFFIX}.`,
-  `A program with the folder provider needs only ${SECRET_VARIABLES.github}.`,
+  "A program with the folder provider needs no token of Proxmox VE.",
+  `A program with the field push also needs the topic of ntfy in ${SECRET_VARIABLES.ntfy}.`,
+  "With OTEL_EXPORTER_OTLP_ENDPOINT, the service sends its spans, metrics and log records over OTLP.",
   "Each log line goes to stdout as one line of JSON. Problems go to stderr. No output has a token.",
   "Exit codes: 0 a stop with no error, a check with no problem or a settled round, 1 a problem, 2 a bad command,",
   "3 a round with no settled pass.",
@@ -203,11 +205,15 @@ const tokensOf = (env: Readonly<Record<string, string | undefined>>): string[] =
 export async function readSecretFiles(
   env: Readonly<Record<string, string | undefined>>,
   readText: (path: string) => Promise<string>,
-  needs: { readonly proxmox: boolean },
+  needs: SecretNeeds,
 ): Promise<{ readonly ok: true; readonly env: Readonly<Record<string, string | undefined>> } | { readonly ok: false; readonly problems: readonly string[] }> {
   const result: Record<string, string | undefined> = { ...env };
   const problems: string[] = [];
-  const names = needs.proxmox ? [SECRET_VARIABLES.github, SECRET_VARIABLES.proxmox] : [SECRET_VARIABLES.github];
+  const names = [
+    SECRET_VARIABLES.github,
+    ...(needs.proxmox ? [SECRET_VARIABLES.proxmox] : []),
+    ...(needs.ntfy === true ? [SECRET_VARIABLES.ntfy] : []),
+  ];
   for (const name of names) {
     const path = env[`${name}${FILE_SUFFIX}`];
     if (path === undefined || path === "") continue;
@@ -231,9 +237,12 @@ const textOf = (error: unknown): string => (error instanceof Error ? error.messa
 /** This constant is the exit code of a round that ends with no settled pass. */
 export const ROUND_UNSETTLED = 3;
 
-/** This function tells if a document names the Proxmox provider. Thus the command reads the token of Proxmox VE only for it. */
-const namesProxmox = (value: unknown): boolean =>
-  typeof value === "object" && value !== null && !Array.isArray(value) && (value as Readonly<Record<string, unknown>>)["proxmox"] !== undefined;
+/** This function tells if a document has a field. Thus the command reads the secret of a field only for a document with it. */
+const namesField = (value: unknown, field: string): boolean => {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const found = (value as Readonly<Record<string, unknown>>)[field];
+  return found !== undefined && found !== null;
+};
 
 /**
  * This function is the command. It reads the program and its tokens, and it prepares the program.
@@ -277,7 +286,7 @@ export async function main(args: readonly string[], io: CliIo, over: Partial<Pro
     err(`The program file ${command.path} is not JSON.`);
     return 1;
   }
-  const needs = { proxmox: namesProxmox(value) };
+  const needs = { proxmox: namesField(value, "proxmox"), ntfy: namesField(value, "push") };
   const files = await readSecretFiles(io.env, io.readText, needs);
   if (!files.ok) {
     for (const problem of files.problems) err(problem);
@@ -312,13 +321,14 @@ export async function main(args: readonly string[], io: CliIo, over: Partial<Pro
       const offs = (["SIGINT", "SIGTERM"] as const).map((trigger) => host.on(trigger, () => stop.abort()));
       try {
         const result = await round({ ...prepared.value.parts, passes: ROUND_PASSES, sleep: program.value.loop.sleep }, stop.signal);
+        await prepared.value.pushes();
         ports.log({ event: "round", result });
         return result.end === "bound" ? ROUND_UNSETTLED : 0;
       } finally {
         for (const off of offs) off();
       }
     }
-    const life = await runProgram(prepared.value, ports);
+    const life = await runProgram(prepared.value, ports, io.env);
     return await life.done;
   } catch (error) {
     err(textOf(error));

@@ -4,10 +4,10 @@
  * The metrics go to the one OpenTelemetry context of the process. Without such a context, the meter of the API does nothing.
  * The gauges have the value of each alarm, thus a saved query of a metric store can give the same alarm with `ALARM_QUERIES`.
  */
-import { ALARM_RULES, type AlarmKind, type AlarmNote, type MachineFacts } from "@mark1russell7/runner-dispatch";
-import { metrics, type Meter } from "@opentelemetry/api";
+import { ALARM_RULES, type AlarmChange, type AlarmKind, type AlarmNote, type MachineFacts } from "@mark1russell7/runner-dispatch";
+import { logs, metrics, SeverityNumber, type Meter } from "@opentelemetry/api";
 
-/** This constant is the name of the meter of the dispatcher. */
+/** This constant is the name of the meter and of the logger of the dispatcher. */
 export const METER_NAME = "runner-dispatch";
 
 /** This constant is the name of the counter of the ends of the machines. */
@@ -28,6 +28,32 @@ export const ATTRIBUTES: Readonly<Record<"end" | "size" | "address", string>> = 
   size: "runner_dispatch.machine.size",
   address: "runner_dispatch.machine.address",
 });
+
+/** This constant is the event name of the log record of an alarm. A query of the sink reads the alarms with this name. */
+export const ALARM_EVENT_NAME = "runner_dispatch.alarm";
+
+/**
+ * This function writes the event of an alarm that started or stopped, through the one OpenTelemetry context of the process.
+ * The event is a log record with an event name. Without a logger provider, the function does nothing.
+ *
+ * @param change - The alarm that started or stopped
+ * @param prefix - The prefix of the dispatcher, which tells two dispatchers apart
+ */
+export function emitAlarmEvent(change: AlarmChange, prefix: string): void {
+  logs.getLogger(METER_NAME).emit({
+    eventName: ALARM_EVENT_NAME,
+    severityNumber: change.on ? SeverityNumber.WARN : SeverityNumber.INFO,
+    severityText: change.on ? "WARN" : "INFO",
+    body: change.text,
+    attributes: {
+      "runner_dispatch.prefix": prefix,
+      "runner_dispatch.alarm.kind": change.kind,
+      "runner_dispatch.alarm.on": change.on,
+      "runner_dispatch.alarm.value": change.value,
+      "runner_dispatch.alarm.threshold": change.threshold,
+    },
+  });
+}
 
 /** This record is a saved query with a threshold: it gives a value only while its alarm is on. */
 export interface AlarmQuery {
