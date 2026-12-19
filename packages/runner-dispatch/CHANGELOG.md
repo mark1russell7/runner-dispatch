@@ -1,5 +1,16 @@
 # Changes
 
+## 0.3.1
+
+### Patch Changes
+
+- 599f2a9: The plan gives each new machine the id of a queued job of its run, in the order of the job ids. The new optional field `jobId` of `PlannedMake`, `MachineAsk` and `machine-measure/1` keeps this id. The new function `countDoubleStarts` joins the records `machine-measure/1` of two or more dispatchers. It gives the record `double-starts/1` with each job that got a machine from two dispatchers. The value 0 of its count is the correct value.
+  
+  PATCH: before 1.0.0, a backward-compatible feature raises PATCH. Each new field is optional, and the other changes are new exports.
+- 126765b: The dispatcher gives an alarm when machines do not register, or when jobs wait with no completed job. The Proxmox provider reads the time to the first IPv4 address of each machine. `checkPrivileges` compares the privileges of a token with the options of the provider.
+  
+  PATCH: before 1.0.0, a backward-compatible feature raises PATCH. Each new field is optional, and each new function is an addition.
+
 ## 0.3.0
 
 ### Minor Changes
