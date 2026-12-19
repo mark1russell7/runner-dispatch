@@ -3,7 +3,9 @@ import { replay, type Transition } from "@mark1russell7/algebra/replay";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { createDispatcher, type Dispatcher, type DispatcherOptions, type PassReport } from "./dispatcher.ts";
+import { countDoubleStarts } from "./double-starts.ts";
 import { MACHINE_LIFECYCLE, type MachineTimes } from "./lifecycle.ts";
+import { EMPTY_MEASURES, noteReport, type MachineMeasure } from "./measures.ts";
 import { decide, type TrustRules } from "./policy.ts";
 import type { JobSource, MachineProvider } from "./ports.ts";
 import type { RunKey, RunRecord } from "./records.ts";
@@ -177,7 +179,7 @@ describe("a dispatcher on a fake world: one job", () => {
       listed: true,
       viewed: [REPO],
       jobs: [{ repository: REPO, runId: 100, runAttempt: 1, jobId: 1, status: "queued", runner: null }],
-      asked: [{ machine: M0, at: 0 }],
+      asked: [{ machine: M0, at: 0, jobId: 1 }],
       stopped: false,
       steps: [],
       adopted: [],
@@ -1303,6 +1305,18 @@ describe("createDispatcher: two dispatchers for one repository", () => {
   const FIRST: Partial<DispatchSettings> = { peers: ["rdb"] };
   const SECOND: Partial<DispatchSettings> = { peers: ["rda"], after: 30 };
   const madeBy = (reports: readonly PassReport[]): number => reports.reduce((sum, report) => sum + report.made.length, 0);
+  /** This function gives the record of each machine of the reports of one dispatcher: the complete records and the open records. */
+  const measuresOf = (reports: readonly PassReport[]): MachineMeasure[] => {
+    let state = EMPTY_MEASURES;
+    const done: MachineMeasure[] = [];
+    for (const report of reports) {
+      const note = noteReport(state, report);
+      done.push(...note.machines);
+      state = note.state;
+    }
+    return [...done, ...state.machines];
+  };
+  const doubleStartsOf = (at: Pair) => countDoubleStarts([...measuresOf(at.first), ...measuresOf(at.second)]);
 
   it("makes one machine for each job, and the second dispatcher takes the jobs above the capacity of the first", async () => {
     const at = pair({ ...FIRST, capacity: 1 }, SECOND);
@@ -1313,6 +1327,10 @@ describe("createDispatcher: two dispatchers for one repository", () => {
       ["completed", "success"],
     ]);
     expect([madeBy(at.first), madeBy(at.second)]).toEqual([1, 1]);
+    // Each machine is for a different job: the records of the two dispatchers have no double start.
+    const jobIds = at.world.jobs().map((job) => job.jobId);
+    expect(measuresOf([...at.first, ...at.second]).map((record) => record.jobId)).toEqual(jobIds);
+    expect(doubleStartsOf(at)).toMatchObject({ dispatchers: ["rda", "rdb"], jobs: 2, count: 0 });
     // The second dispatcher waits for the time after, and it counts the registration of the first dispatcher in the pass of that time.
     expect(at.second[0]?.peers).toEqual({ covered: 1, after: 1 });
     expect(at.second.find((report) => report.made.length > 0)?.at).toBe(30_000);
@@ -1352,6 +1370,9 @@ describe("createDispatcher: two dispatchers for one repository", () => {
     expect(at.world.jobs().every((job) => job.result === "success")).toBe(true);
     const makes = (reports: readonly PassReport[]): number[] => reports.flatMap((report) => report.made.map(() => report.at));
     expect([makes(at.first), makes(at.second)]).toEqual([[0, 30_000], [30_000]]);
+    // The two machines of 30 s are for the second job: the count of the double starts is 1.
+    const second = at.world.jobs()[1]?.jobId;
+    expect(doubleStartsOf(at)).toMatchObject({ dispatchers: ["rda", "rdb"], jobs: 2, count: 1, doubles: [{ jobId: second }] });
     const ends = [...at.first, ...at.second].flatMap((report) => report.steps).filter((step) => step.on === "job.none" || step.on === "timer.idle");
     expect(ends).toHaveLength(1);
     expect(at.world.machines()).toEqual([]);

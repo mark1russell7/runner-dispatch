@@ -88,6 +88,8 @@ export interface MachineAsk {
   readonly machine: string;
   /** This field is the time of the request, in milliseconds. */
   readonly at: number;
+  /** This optional field is the id of the queued job that the plan asked the machine for. */
+  readonly jobId?: number;
 }
 
 /** This record tells what one pass did with the first list. */
@@ -388,7 +390,7 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
       const life = startLife(options.now());
       state = { ...state, lives: [...state.lives, { machine, life }] };
       made.push(machine);
-      asked.push({ machine: name, at: life.at });
+      asked.push({ machine: name, at: life.at, ...(request.jobId === undefined ? {} : { jobId: request.jobId }) });
       try {
         await provider.make({ machine, configuration, check: { rules, run } }, signal);
       } catch (error) {
