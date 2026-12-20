@@ -63,7 +63,7 @@ The check `passes-progress` fails when no pass ended in the time `pass`. It gate
 - The liveness then fails. A supervisor that reads it starts the process again.
 - The new process adopts each machine of the provider. Thus no machine stays without a dispatcher.
 - The check passes before the first pass. The startup of the service has its own time.
-- The service has no listener. Thus no check gates its readiness.
+- No check gates the readiness of the service. The status host is the only listener, and it reads only memory.
 
 ## The status procedure
 
@@ -83,7 +83,7 @@ const status = await callerOf(dispatcherModule(dispatcher))([...STATUS_PATH], {}
 - The procedure refuses an input with a field. It examines its output with the schema of the record.
 - A host makes one span for each call with `tracingInterceptor`, and it counts the calls with `metricsInterceptor`.
 - `dispatcherFor` makes the dispatcher of the loop. Give it to `declare` and to `dispatcherModule`. Then the procedure reads the running loop.
-- The program does not serve the procedure over HTTP yet.
+- A program with the field `status` serves the procedure over HTTP. Refer to [the status host](#the-status-host).
 
 The procedure `dispatcher.alarms` gives the value, the threshold and the state of each alarm. Give the prepared program to `dispatcherModule` as its second argument:
 
@@ -92,6 +92,34 @@ import { ALARMS_PATH } from "@runner-dispatch/dispatcher";
 
 const alarms = await callerOf(dispatcherModule(dispatcher, prepared))([...ALARMS_PATH], {});
 ```
+
+### The status host
+
+A program with the field `status` serves `dispatcher.status` and `dispatcher.alarms` over HTTP. A reader in another process uses them:
+
+```json
+"status": { "port": 9465 }
+```
+
+```ts
+import { Client, HttpTransport, ms } from "@procedures/client";
+
+const client = new Client({ transport: new HttpTransport({ baseUrl: "http://127.0.0.1:9465/api", timeout: ms(3000) }) });
+const status = await client.call({ service: "dispatcher", operation: "status" }, {});
+```
+
+- `statusHost` makes a procedures host of `@procedures/peer`. The service of the dispatcher declares its server and its listener.
+- The base URL is `http://<host>:<port>/api`. A call goes to the dispatcher of the loop, thus it tells the state of the last pass.
+- The host serves only the two procedures. Its policy is read-only, and it refuses a module with a procedure that writes.
+- The default host is the loopback address `127.0.0.1`. The program refuses `0.0.0.0` and `::`.
+- Bind the loopback address or the address of a private interface only. The host has no token, thus each caller that reaches the port can read the status.
+- The status has the names of repositories and the actors of runs. Do not let a public network reach the port.
+- The baggage of a call goes into the context only from a caller on the loopback address. The trace context of each caller goes into the span.
+- Each call gets a span, and the host counts the calls, the errors and the time of each procedure. The telemetry goes to the one context of the service.
+- The log lines of the host go to the diagnostics of the dispatcher, not to the console.
+- Each call has a time limit of 5 s. A reader that stops or cuts its connection does not stop the daemon.
+- The shutdown of the service closes the listener.
+- With no field `status`, the program starts no host, as before.
 
 ## The alarms and the metrics
 
@@ -174,7 +202,8 @@ The entry `src/program.ts` joins the parts into one program. A program is one do
   "stop": "/var/lib/runner-dispatch/stop",
   "github": { "organization": "octo", "runnerGroup": 3 },
   "proxmox": { "url": "https://pve.example:8006", "pool": "runners", "sizes": { "small": { "node": "pve1", "template": 9000 } } },
-  "probes": { "port": 9464 }
+  "probes": { "port": 9464 },
+  "status": { "port": 9465 }
 }
 ```
 
@@ -196,6 +225,7 @@ The entry `src/program.ts` joins the parts into one program. A program is one do
 - The field `proxmox.macPrefix` is optional, for example `"02:72:64"`. Each machine then gets a fixed MAC address from its VMID, and a DHCP server gives the same VMID the same lease. Use it with `proxmox.vmids`. The token then also needs the privilege `VM.Config.Network` on the pool.
 - The field `push` is optional. Refer to [the push of an alarm](#the-push-of-an-alarm).
 - The field `probes` is optional. It starts a probe server of `@mark1russell7/service/http` on its port, with the default host `127.0.0.1`.
+- The field `status` is optional. It starts [the status host](#the-status-host) on its port, with the default host `127.0.0.1`. Its port is not the port of the probes.
 
 The secrets come from the environment: `RUNNER_DISPATCH_GITHUB_TOKEN` and `RUNNER_DISPATCH_PROXMOX_TOKEN`. `readSecrets` names a variable in a problem, but not its value.
 A program with the folder provider needs no token of Proxmox VE. A program with the field `push` also needs `RUNNER_DISPATCH_NTFY_TOPIC`.
