@@ -1,12 +1,14 @@
 import { readFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { createDispatcher } from "@mark1russell7/runner-dispatch";
+import { createDispatcher, DISPATCH_STATUS_FORMAT, type DispatchStatus } from "@mark1russell7/runner-dispatch";
 import type { GitHubApi } from "@mark1russell7/runner-dispatch/github";
 import type { ProxmoxTransport } from "@mark1russell7/runner-dispatch/proxmox-client";
 import { countingSuffix, fakeFolders, fakeGitHubApi, fakeProxmox, fakeWorld, type FakeProxmox, type FakeWorld } from "@mark1russell7/runner-dispatch/testing";
 import { UNIT_BOUND_RULE, type Lifecycle } from "@mark1russell7/service";
 import { nodeHostPorts, probeOnce } from "@mark1russell7/service/host";
 import { fakeClock, fakeProcess, type FakeClock } from "@mark1russell7/service/testing";
+import { Client, HttpTransport, ms, pathToMethod } from "@procedures/client";
+import type { ProcedureHost } from "@procedures/peer";
 import { describe, expect, it } from "vitest";
 import {
   GITHUB_API_URL,
@@ -20,6 +22,7 @@ import {
   type Program,
   type ProgramPorts,
 } from "./program.ts";
+import { STATUS_PATH } from "./procedures.ts";
 import { doc, GITHUB_TOKEN, groupApi, noProxmox, ORGANIZATION, PROXMOX_TOKEN, PVE, REPO, SECRETS, settle, wireOf } from "./fixtures.ts";
 import { recordsOfLogs } from "./measures-cli.ts";
 
@@ -157,6 +160,14 @@ describe("parseProgram", () => {
     ["probes that are not an object", doc({ probes: 9464 }), "The field probes is not an object."],
     ["a port of the probes out of range", doc({ probes: { port: 70_000 } }), "The field probes.port is not a port from 1 to 65535."],
     ["a host of the probes with a space", doc({ probes: { port: 9464, host: "a b" } }), "The field probes.host is not a host name or an address."],
+    ["a status that is not an object", doc({ status: 9465 }), "The field status is not an object."],
+    ["a port of the status out of range", doc({ status: { port: 70_000 } }), "The field status.port is not a port from 0 to 65535."],
+    ["a status with no port", doc({ status: {} }), "The field status.port is not a port from 0 to 65535."],
+    ["a host of the status with a space", doc({ status: { port: 9465, host: "a b" } }), "The field status.host is not a host name or an address."],
+    ["a status on each IPv4 interface", doc({ status: { port: 9465, host: "0.0.0.0" } }), "The field status.host takes each interface."],
+    ["a status on each IPv6 interface", doc({ status: { port: 9465, host: "::" } }), "The field status.host takes each interface."],
+    ["an unknown field of the status", doc({ status: { port: 9465, token: "x" } }), 'The field status has the unknown field "token".'],
+    ["a status on the port of the probes", doc({ probes: { port: 9464 }, status: { port: 9464 } }), "The field status.port is the port of the probes: 9464."],
   ];
   for (const [name, value, wanted] of bad) {
     it(`gives a problem for ${name}`, () => {
@@ -164,6 +175,12 @@ describe("parseProgram", () => {
       expect(problems.some((problem) => problem.startsWith(wanted))).toBe(true);
     });
   }
+
+  it("reads the status host on the loopback address by default, and gives no status host for a document without the field", () => {
+    expect(programOf().status).toBeNull();
+    expect(programOf({ status: { port: 9465 } }).status).toEqual({ host: "127.0.0.1", port: 9465 });
+    expect(programOf({ status: { host: "10.0.0.5", port: 9465 } }).status).toEqual({ host: "10.0.0.5", port: 9465 });
+  });
 
   it("reads the drain of the profile, and gives no drain for a document without it", () => {
     expect(programOf({ drain: 35 }).drain).toBe(35);
@@ -398,6 +415,8 @@ interface Run {
   readonly pve: FakeProxmox;
   readonly lines: LogLine[];
   readonly life: Lifecycle;
+  /** This field is the status host of the program, or `null` for a program with no field `status`. */
+  readonly status: ProcedureHost | null;
   advance(ms: number): Promise<void>;
 }
 
@@ -436,6 +455,7 @@ const runOn = async (over: Record<string, unknown> = {}): Promise<Run> => {
     pve,
     lines: at.lines,
     life,
+    status: prepared.value.status,
     async advance(ms: number): Promise<void> {
       for (let moved = 0; moved < ms; moved += 500) {
         await clock.advance(500);
@@ -601,6 +621,40 @@ describe("a program on fakes", () => {
       { event: "partial-job-list", list: { ...list, total: 1 } },
       { event: "partial-job-list", list: { ...list, total: 2 } },
     ]);
+  });
+
+  it("has no status host and no listener for a program with no field status", async () => {
+    const run = await runOn();
+    expect(run.status).toBeNull();
+    const exit = run.life.shutdown("The test ended.");
+    for (let step = 0; step < 200 && run.life.state !== "exited"; step += 1) await run.advance(100);
+    expect(await exit).toBe(0);
+  });
+
+  it("serves the status of the dispatcher of the loop on its status host, and closes the listener at the shutdown", async () => {
+    const run = await runOn({ status: { port: 0 } });
+    const url = run.status?.info.endpoints().find((endpoint) => endpoint.type === "http")?.address;
+    expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/api$/);
+    const call = (): Promise<DispatchStatus> =>
+      new Client({ transport: new HttpTransport({ baseUrl: url ?? "", timeout: ms(2_000) }) }).call<object, DispatchStatus>(pathToMethod([...STATUS_PATH]), {});
+    run.world.addRun({ repository: REPO, runId: 100, runAttempt: 1, event: "push", headRepository: REPO, actor: "octo", triggeringActor: "octo" }, [
+      { labels: ["run-100-1"], duration: 4000 },
+    ]);
+    await run.advance(10_000);
+    const status = await call();
+    expect(status.format).toBe(DISPATCH_STATUS_FORMAT);
+    expect(status.at).not.toBeNull();
+    expect(status.runners.map((runner) => runner.run)).toEqual([{ repository: REPO, runId: 100, runAttempt: 1 }]);
+    const exit = run.life.shutdown("The test ended.");
+    // The listener closes its sockets in real time, and the cap of the phase is on the fake clock. Thus each step also waits 5 ms of real time.
+    for (let step = 0; step < 200 && run.life.state !== "exited"; step += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await run.advance(100);
+    }
+    const code = await exit;
+    expect(run.life.errors).toEqual([]);
+    expect(code).toBe(0);
+    await expect(call()).rejects.toThrow();
   });
 
   it("answers the liveness probe on the port of its probe server, and closes the port at the shutdown", async () => {

@@ -30,8 +30,11 @@ import { checkPrivileges, createProxmoxClient, isProxmoxToken, proxmoxUrlProblem
 import { lint } from "@mark1russell7/service";
 import type { Clock, Finding, Lifecycle, ProcessPort, Scenario, ServiceBuilder, ServiceDescription } from "@mark1russell7/service";
 import { probeServer } from "@mark1russell7/service/http";
-import { declare, loopProblems, PROFILES, withDrain, type LoopTimes, type RoundParts, type RoundResult } from "./index.ts";
+import type { ProcedureHost } from "@procedures/peer";
+import { declare, dispatcherFor, loopProblems, PROFILES, withDrain, type LoopTimes, type RoundParts, type RoundResult } from "./index.ts";
+import { dispatcherModule } from "./procedures.ts";
 import { createAlarmPush, type AlarmPush } from "./push.ts";
+import { STATUS_DEFAULT_HOST, statusHost } from "./status-host.ts";
 import { dispatchMetrics, emitAlarmEvent, NO_ALARMS, type AlarmValues, type DispatchMeter, type DispatchMetrics } from "./telemetry.ts";
 
 const s = (value: number) => ({ value, unit: "s" });
@@ -107,6 +110,17 @@ export interface ProgramProbes {
   readonly port: number;
 }
 
+/**
+ * This record is the address of the read-only HTTP host of the procedures `dispatcher.status` and `dispatcher.alarms`.
+ * Bind the loopback address or a private interface only.
+ */
+export interface ProgramStatus {
+  /** This field is the address of the listener. The default is the loopback address `127.0.0.1`. */
+  readonly host: string;
+  /** This field is the port of the listener. The port 0 takes a free port, for a test. */
+  readonly port: number;
+}
+
 /** This record is a dispatcher program: each document of a dispatcher, with no secret. */
 export interface Program {
   readonly rules: TrustRules;
@@ -129,6 +143,8 @@ export interface Program {
   readonly folder: ProgramFolder | null;
   /** This field is the address of the server of the probes, or `null` for no server. */
   readonly probes: ProgramProbes | null;
+  /** This field is the address of the read-only HTTP host of the procedures, or `null` for no host. */
+  readonly status: ProgramStatus | null;
   /** This field tells where the push of an alarm goes, or `null` for no push. */
   readonly push: ProgramPush | null;
 }
@@ -152,7 +168,7 @@ export interface Secrets {
   readonly ntfy?: string | null;
 }
 
-const PROGRAM_KEYS: readonly string[] = ["format", "rules", "times", "settings", "loop", "profile", "drain", "stop", "github", "proxmox", "folder", "probes", "push"];
+const PROGRAM_KEYS: readonly string[] = ["format", "rules", "times", "settings", "loop", "profile", "drain", "stop", "github", "proxmox", "folder", "probes", "status", "push"];
 
 /**
  * This constant is the longest drain of a program, in seconds.
@@ -163,6 +179,7 @@ const FOLDER_KEYS: readonly string[] = ["root"];
 const GITHUB_KEYS: readonly string[] = ["url", "organization", "runnerGroup", "publicRepositories"];
 const PROXMOX_KEYS: readonly string[] = ["url", "pool", "sizes", "files", "vmids", "macPrefix"];
 const PROBES_KEYS: readonly string[] = ["host", "port"];
+const STATUS_KEYS: readonly string[] = ["host", "port"];
 const PUSH_KEYS: readonly string[] = ["server"];
 /** These are the characters of a topic of ntfy that the procedure `notify.send` takes. */
 const NTFY_TOPIC = /^[A-Za-z0-9_-]{1,64}$/;
@@ -264,6 +281,20 @@ function readProbes(value: unknown, problems: string[]): ProgramProbes | null {
   return { host: String(host), port: Number(value["port"]) };
 }
 
+function readStatus(value: unknown, problems: string[]): ProgramStatus | null {
+  if (value === undefined || value === null) return null;
+  if (!isRecord(value)) {
+    problems.push("The field status is not an object.");
+    return null;
+  }
+  problems.push(...unknownKeys(value, STATUS_KEYS, "field status"));
+  const host = value["host"] ?? STATUS_DEFAULT_HOST;
+  if (typeof host !== "string" || !/^[A-Za-z0-9.:-]{1,253}$/.test(host)) problems.push("The field status.host is not a host name or an address.");
+  else if (host === "0.0.0.0" || host === "::") problems.push("The field status.host takes each interface. Give the loopback address or the address of a private interface.");
+  if (!isWhole(value["port"], 0, 65_535)) problems.push("The field status.port is not a port from 0 to 65535.");
+  return { host: String(host), port: Number(value["port"]) };
+}
+
 function readPush(value: unknown, problems: string[]): ProgramPush | null {
   if (value === undefined || value === null) return null;
   if (!isRecord(value)) {
@@ -331,6 +362,10 @@ export function parseProgram(value: unknown): Result<Program> {
   const proxmox = hasProxmox ? readProxmox(value["proxmox"], problems) : null;
   const folder = hasFolder ? readFolder(value["folder"], problems) : null;
   const probes = readProbes(value["probes"], problems);
+  const status = readStatus(value["status"], problems);
+  if (status !== null && probes !== null && status.port !== 0 && status.port === probes.port) {
+    problems.push(`The field status.port is the port of the probes: ${status.port}. Give each server its own port.`);
+  }
   const push = readPush(value["push"], problems);
   if (settings.ok && proxmox !== null) {
     for (const size of settings.settings.sizes) {
@@ -355,6 +390,7 @@ export function parseProgram(value: unknown): Result<Program> {
       proxmox,
       folder,
       probes,
+      status,
       push,
     },
   };
@@ -448,6 +484,8 @@ export interface Prepared {
   readonly alarms: () => AlarmValues;
   /** This function waits until each push of an alarm that started has its end. */
   readonly pushes: () => Promise<void>;
+  /** This field is the read-only HTTP host of the procedures, or `null` for a program with no field `status`. The service starts it. */
+  readonly status: ProcedureHost | null;
 }
 
 /**
@@ -506,6 +544,7 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
   let recorder: DispatchMetrics | null = null;
   const problem = (text: string): void => ports.log({ event: "problem", text });
   let push: AlarmPush | null = null;
+  let host: ProcedureHost | null = null;
   if (program.push !== null) {
     const topic = secrets.ntfy ?? null;
     if (topic === null) return { ok: false, problems: [`The variable ${SECRET_VARIABLES.ntfy} is not set.`] };
@@ -573,14 +612,21 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
       clock: ports.clock,
       suffix: ports.suffix,
     };
+    // The host of the procedures reads the same dispatcher as the loop. Thus a status tells the state of the last pass.
+    const dispatcher = program.status === null ? undefined : dispatcherFor(parts);
     builder = declare({
       ...parts,
+      dispatcher,
       loop: program.loop,
       profile: program.drain === undefined ? PROFILES[program.profile] : withDrain(PROFILES[program.profile], program.drain),
       onError: (error, failures) => ports.log({ event: "pass-failed", failures, text: textOf(error) }),
       random: ports.random,
     });
     if (program.probes !== null) builder = builder.healthServer(probeServer({ host: program.probes.host, port: program.probes.port, server_retry_after: s(1) }));
+    if (program.status !== null && dispatcher !== undefined) {
+      host = statusHost({ module: dispatcherModule(dispatcher, { alarms: () => values }), host: program.status.host, port: program.status.port });
+      builder = host.declare(builder);
+    }
   } catch (error) {
     if (error instanceof RangeError) return { ok: false, problems: [error.message] };
     throw error;
@@ -593,7 +639,7 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
   if (violated.length > 0) {
     return { ok: false, problems: violated.map((finding) => `The declaration violates the rule ${finding.rule} at ${finding.scope}.`) };
   }
-  return { ok: true, value: { builder, parts, description, findings, group, alarms: () => values, pushes: async () => push?.settled() } };
+  return { ok: true, value: { builder, parts, description, findings, group, alarms: () => values, pushes: async () => push?.settled(), status: host } };
 }
 
 /**
