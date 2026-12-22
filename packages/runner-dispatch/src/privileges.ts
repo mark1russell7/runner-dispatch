@@ -22,6 +22,9 @@ export interface PrivilegeOptions {
   readonly macPrefix?: string | null;
 }
 
+/** This function gives the one or two templates of a size. */
+const templatesOf = ({ template, secondTemplate }: ProxmoxSize): readonly number[] => (secondTemplate === undefined ? [template] : [template, secondTemplate]);
+
 /** This record is the result of the check of the privileges. */
 export interface PrivilegeCheck {
   /** This field is `true` when the token has each privilege that the provider needs. */
@@ -56,7 +59,7 @@ export function privilegeNeeds(options: PrivilegeOptions): readonly PrivilegeNee
   if (options.macPrefix !== undefined && options.macPrefix !== null) add(pool, "sets the MAC address of the field macPrefix", "VM.Config.Network");
   add(pool, "asks the guest agent", "VM.GuestAgent.Audit", "VM.Monitor");
   add(pool, "writes the files of each machine", "VM.GuestAgent.FileWrite", "VM.Monitor");
-  for (const template of new Set(sizes.map((size) => size.template))) {
+  for (const template of new Set(sizes.flatMap(templatesOf))) {
     add(`/vms/${template}`, "reads the template", "VM.Audit");
     add(`/vms/${template}`, "clones the template", "VM.Clone");
   }
@@ -130,7 +133,7 @@ export async function checkPrivileges<Signal extends StopSignal>(api: ProxmoxApi
   };
   const first = await compareAll(privilegeNeeds(options));
   // A template that the token cannot read already has its problem. Its configuration gives no other one.
-  const templates = new Map(Object.values(options.sizes).map((size) => [size.template, size.node]));
+  const templates = new Map(Object.values(options.sizes).flatMap((size) => templatesOf(size).map((template) => [template, size.node] as const)));
   const readable = [...templates].filter(([template]) => first.get(`/vms/${template}`)?.length === 0);
   const configs = await Promise.all(
     readable.map(async ([template, node]): Promise<{ readonly needs: readonly PrivilegeNeed[]; readonly problems: readonly string[] }> => {

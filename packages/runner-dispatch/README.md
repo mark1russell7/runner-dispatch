@@ -992,6 +992,7 @@ The program `runner-dispatch-build-template` makes such a template on a node of 
 runner-dispatch-build-template --ssh root@pve1           # builds the template 9000, or stops when it is there
 runner-dispatch-build-template --ssh root@pve1 --smoke   # starts one linked clone, checks it, and removes it
 runner-dispatch-build-template --smoke --clone 9001      # the same, with the VMID 9001 for the clone
+runner-dispatch-build-template --refresh 9000,9001       # builds the older of two templates again
 runner-dispatch-build-template --print-user-data         # writes the cloud-init file of the build boot
 ```
 
@@ -1025,6 +1026,28 @@ The programs of a machine import only modules of Node.js and of this package, be
 
 A new version: `TEMPLATE_DOWNLOADS` has the URL and the hash of each download. A new runner program must pass the probes of the check on the machine first (R2 in `docs/ROADMAP.md`). The tests in `src/template.test.ts` start the build and the check of a clone on a stand-in node.
 
+### The refresh of the template
+
+A template gets old: its packages have no new security updates. With `--refresh`, the program builds a second template next to the one in use. A timer of the node can start it each night.
+
+```sh
+runner-dispatch-build-template --refresh 9000,9001 --pool runner-templates   # builds the older one of the two again
+```
+
+1. The current template is the one with the tag `runner-current`. Without a tag, it is the newest one.
+2. When the current template is younger than `--max-age` hours (default 20), nothing changes.
+3. The program deletes the other template, builds it again and checks one clone of it.
+4. When each check passes, the new template gets the tag, and the old one loses it. Otherwise the new template goes, and the current one stays.
+
+- Give a size the field `secondTemplate`, for example `{ "node": "pve1", "template": 9000, "secondTemplate": 9001 }`. The provider follows the tag at its next list.
+- The machines that operate keep their template. The spares of the old template leave, and new spares come from the current one.
+- The result `busy` tells that a clone still uses the old template. Then the exit code is 1, and the next refresh tries again.
+- Proxmox VE deletes the permissions of a VM together with the VM. Thus give the token its privileges on a pool of the templates, and give that pool with `--pool`. The pool of the machines is not good: the token can delete each VM in it.
+- The program does not touch a VM that does not have the tag `runner-dispatch`. For a template of an older build, add the tag by hand.
+- Do not start two refreshes at one time. A `oneshot` service with a timer obeys this rule.
+
+The function `refreshTemplate` of the entry `./template` is the same operation on a port.
+
 ### The privileges of the token
 
 Give these privileges to the token and to its user. A token with separate privileges gets only the privileges that its user also has.
@@ -1033,7 +1056,7 @@ Give these privileges to the token and to its user. A token with separate privil
 | --- | --- | --- |
 | `/pool/{pool}` | `VM.Allocate`, `VM.Audit`, `VM.Config.CPU`, `VM.Config.Memory`, `VM.Config.Options`, `VM.PowerMgmt`, `VM.GuestAgent.FileWrite`, `VM.GuestAgent.Audit`, `Pool.Audit` | The clones and their steps |
 | `/pool/{pool}` | `VM.Config.Network`, only with the option `macPrefix` | The MAC address of each clone |
-| `/vms/{template}` | `VM.Clone`, `VM.Audit` | The source of each clone |
+| `/vms/{template}`, or `/pool/{pool of the templates}` | `VM.Clone`, `VM.Audit` | The source of each clone. [A refresh](#the-refresh-of-the-template) needs the pool. |
 | `/storage/{storage}` | `Datastore.AllocateSpace` | The disks of the clones |
 | `/sdn/zones/{zone}/{bridge}` | `SDN.Use` | The network bridge of the clones |
 

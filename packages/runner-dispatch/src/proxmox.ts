@@ -44,6 +44,11 @@ export interface ProxmoxSize {
   readonly node: string;
   /** This field is the VMID of the template. The provider makes a linked clone of it. */
   readonly template: number;
+  /**
+   * This optional field is the VMID of a second template of the size, on the same node. `refreshTemplate` builds the two in turn.
+   * The provider clones the one that has the tag of `CURRENT_TEMPLATE_TAG`. When none or each of the two has it, the provider clones `template`.
+   */
+  readonly secondTemplate?: number;
   /** This field is the count of the processor cores of the machine. When it is absent, the machine has the cores of the template. */
   readonly cores?: number;
   /** This field is the memory of the machine in MiB. When it is absent, the machine has the memory of the template. */
@@ -118,6 +123,9 @@ export const SPARE_SECONDS = 1500;
 
 /** This constant is the most calls of `spares` that the provider waits after a spare that failed. */
 const SPARE_REST_MAX = 32;
+
+/** This constant is the tag of the template that the provider clones, when a size has two templates. */
+export const CURRENT_TEMPLATE_TAG = "runner-current";
 
 /** This constant is the tag of a VM that has its configuration. */
 export const DELIVERED_TAG = "delivered";
@@ -270,6 +278,8 @@ function optionsProblems(options: ProxmoxProviderOptions<StopSignal>): string[] 
     }
     if (typeof size["node"] !== "string" || !NODE.test(size["node"])) problems.push(`${where} has a node that is not the name of a node.`);
     if (!isVmid(size["template"])) problems.push(`${where} has a template that is not a VMID.`);
+    const second = size["secondTemplate"];
+    if (second !== undefined && (!isVmid(second) || second === size["template"])) problems.push(`${where} has a second template that is not a VMID, or that is the first template.`);
     const cores = size["cores"];
     if (cores !== undefined && !(Number.isSafeInteger(cores) && (cores as number) >= 1 && (cores as number) <= 1024)) {
       problems.push(`${where} has a count of cores that is not a whole number from 1 to 1024.`);
@@ -285,8 +295,8 @@ function optionsProblems(options: ProxmoxProviderOptions<StopSignal>): string[] 
       problems.push("The field vmids does not have two VMIDs low and high, with low not more than high.");
     } else {
       for (const [name, size] of sizes) {
-        const template = isObject(size) ? size["template"] : undefined;
-        if (isVmid(template) && template >= range.low && template <= range.high) {
+        const templates = isObject(size) ? [size["template"], size["secondTemplate"]] : [];
+        if (templates.some((template) => isVmid(template) && template >= range.low && template <= range.high)) {
           problems.push(`The template of the size ${show(name)} is in the range of the field vmids.`);
         }
       }
@@ -314,6 +324,14 @@ interface Row {
   readonly tags: readonly string[];
   readonly uptime: number;
 }
+
+/** This function gives the VMID of each template of the list that has the tag of the current template. */
+const currentOf = (data: unknown): ReadonlySet<number> =>
+  new Set(
+    (Array.isArray(data) ? data : []).flatMap((item: unknown) =>
+      isObject(item) && item["template"] === 1 && isVmid(item["vmid"]) && tagsOf(item["tags"]).includes(CURRENT_TEMPLATE_TAG) ? [item["vmid"]] : [],
+    ),
+  );
 
 /** This function gives the text of a value, or the empty text. */
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
@@ -410,6 +428,7 @@ interface Ending extends Leaving {
 interface Spare extends Leaving {
   readonly name: string;
   readonly size: string;
+  readonly template: number;
   stage: "cloning" | "starting" | "running" | "ending";
   uptime: number;
 }
@@ -451,6 +470,13 @@ export function createProxmoxProvider<Signal extends StopSignal = StopSignal>(op
   /** This map has the count of the failures in a row of the spares of a size, and the count of the calls to wait. */
   const rests = new Map<string, { readonly failures: number; left: number }>();
 
+  /** This set has the templates with the tag of the current template, as the last list shows them. */
+  let current: ReadonlySet<number> = new Set();
+
+  /** This function gives the template that a new clone of a size uses. */
+  const templateOf = ({ template, secondTemplate }: ProxmoxSize): number =>
+    secondTemplate !== undefined && current.has(secondTemplate) && !current.has(template) ? secondTemplate : template;
+
   const tell = (problem: string): void => {
     try {
       options.problem?.(problem);
@@ -464,8 +490,15 @@ export function createProxmoxProvider<Signal extends StopSignal = StopSignal>(op
   const said = (answer: ProxmoxAnswer): string => `the status ${answer.status}, ${show(answer.message)}`;
 
   /** This function gives the description of a spare. It has each fact of the clone, thus a spare of a changed size does not fit. */
-  const spareDescription = (size: string, { template, cores, memory }: ProxmoxSize): string =>
-    JSON.stringify({ format: SPARE_DESCRIPTION_FORMAT, size, template, cores: cores ?? null, memory: memory ?? null, macPrefix: options.macPrefix ?? null });
+  const spareDescription = (name: string, size: ProxmoxSize): string =>
+    JSON.stringify({
+      format: SPARE_DESCRIPTION_FORMAT,
+      size: name,
+      template: templateOf(size),
+      cores: size.cores ?? null,
+      memory: size.memory ?? null,
+      macPrefix: options.macPrefix ?? null,
+    });
 
   /** This function adds a spare that a process before this one made. A spare that does not fit a size leaves. */
   const adoptSpare = (row: Row, description: string): boolean => {
@@ -479,13 +512,15 @@ export function createProxmoxProvider<Signal extends StopSignal = StopSignal>(op
     const name = text(value["size"]);
     const size = sizes.get(name);
     const fits = size !== undefined && size.node === row.node && description.trim() === spareDescription(name, size);
-    spares.set(row.vmid, { vmid: row.vmid, name: row.name, size: name, task: null, stage: fits && row.status === "running" ? "running" : "ending", uptime: row.uptime });
+    const template = size === undefined ? 0 : templateOf(size);
+    spares.set(row.vmid, { vmid: row.vmid, name: row.name, size: name, template, task: null, stage: fits && row.status === "running" ? "running" : "ending", uptime: row.uptime });
     return true;
   };
 
   const list = async (signal: Signal): Promise<Row[]> => {
     const answer = await call("GET", "/cluster/resources", { type: "vm" }, signal);
     if (answer.status !== 200) throw new Error(`Proxmox VE did not list the VMs: ${said(answer)}.`);
+    current = currentOf(answer.data);
     const rows = rowsOf(answer.data, pool, options.vmids);
     if (rows === null) throw new Error("Proxmox VE gave a list of the VMs that is not readable.");
     return rows;
@@ -708,7 +743,9 @@ export function createProxmoxProvider<Signal extends StopSignal = StopSignal>(op
       return;
     }
     // A spare stops itself some minutes after this time. A machine must not take a spare that stops.
-    if (spare.stage === "running" && row !== null && row.status === "running" && row.uptime < SPARE_SECONDS) {
+    // A spare of a template that is not the current one leaves also. Thus the old template has no clones after some time.
+    const size = sizes.get(spare.size);
+    if (spare.stage === "running" && row !== null && row.status === "running" && row.uptime < SPARE_SECONDS && size !== undefined && spare.template === templateOf(size)) {
       spare.uptime = row.uptime;
       return;
     }
@@ -740,16 +777,17 @@ export function createProxmoxProvider<Signal extends StopSignal = StopSignal>(op
   /** This function starts the clone of one spare. */
   const cloneSpare = async (name: string, size: ProxmoxSize, signal: Signal): Promise<void> => {
     try {
+      const template = templateOf(size);
       const vmid = await freeVmid(signal);
       const label = `spare-${vmid}`;
       let answer: ProxmoxAnswer;
       try {
-        answer = await call("POST", `${vmPath(size.node, size.template)}/clone`, { newid: vmid, name: label, pool, description: spareDescription(name, size) }, signal);
+        answer = await call("POST", `${vmPath(size.node, template)}/clone`, { newid: vmid, name: label, pool, description: spareDescription(name, size) }, signal);
       } finally {
         picking.delete(vmid);
       }
-      if (answer.status === 200 && isTask(answer.data)) spares.set(vmid, { vmid, name: label, size: name, stage: "cloning", task: answer.data, uptime: -1 });
-      else failSpare({ size: name }, `Proxmox VE did not clone the template ${size.template} for a spare machine: ${said(answer)}.`);
+      if (answer.status === 200 && isTask(answer.data)) spares.set(vmid, { vmid, name: label, size: name, template, stage: "cloning", task: answer.data, uptime: -1 });
+      else failSpare({ size: name }, `Proxmox VE did not clone the template ${template} for a spare machine: ${said(answer)}.`);
     } catch (error) {
       failSpare({ size: name }, `The provider made no spare machine of the size ${show(name)}: ${error instanceof Error ? show(error.message) : "no answer"}.`);
     }
@@ -844,11 +882,12 @@ export function createProxmoxProvider<Signal extends StopSignal = StopSignal>(op
         taken.set(machine.name, spare.uptime);
         return;
       }
+      const template = templateOf(size);
       for (let attempt = 1; ; attempt += 1) {
         const vmid = await freeVmid(signal);
         let answer: ProxmoxAnswer;
         try {
-          answer = await call("POST", `${vmPath(size.node, size.template)}/clone`, { newid: vmid, name: machine.name, pool, description }, signal);
+          answer = await call("POST", `${vmPath(size.node, template)}/clone`, { newid: vmid, name: machine.name, pool, description }, signal);
         } finally {
           picking.delete(vmid);
         }
@@ -859,7 +898,7 @@ export function createProxmoxProvider<Signal extends StopSignal = StopSignal>(op
         }
         // Two clones can get the same free VMID. The clone that comes second fails, and it tries a new VMID.
         if (!TAKEN.test(answer.message) || attempt >= VMID_TRIES) {
-          throw new Error(`Proxmox VE did not clone the template ${size.template} for the machine ${show(machine.name)}: ${said(answer)}.`);
+          throw new Error(`Proxmox VE did not clone the template ${template} for the machine ${show(machine.name)}: ${said(answer)}.`);
         }
       }
     },

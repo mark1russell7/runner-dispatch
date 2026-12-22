@@ -223,6 +223,7 @@ The entry `src/program.ts` joins the parts into one program. A program is one do
 - With an organization, the field `runnerGroup` is necessary. The field `github.url` has the default `https://api.github.com`.
 - The document has one provider: the field `proxmox` or the field `folder`. Refer to [the folder provider and the rounds](#the-folder-provider-and-the-rounds).
 - Each size of the settings has a template in `proxmox.sizes`. The field `proxmox.files` changes the two paths in the machine.
+- A size can have the field `secondTemplate`. Refer to [the refresh of the template](../runner-dispatch/README.md#the-refresh-of-the-template).
 - The field `proxmox.vmids` is optional, for example `{ "low": 9001, "high": 9099 }`. Each machine then gets a VMID of the range, and the provider does not touch a VM outside the range.
 - The field `proxmox.macPrefix` is optional, for example `"02:72:64"`. Each machine then gets a fixed MAC address from its VMID, and a DHCP server gives the same VMID the same lease. Use it with `proxmox.vmids`. The token then also needs the privilege `VM.Config.Network` on the pool.
 - The field `push` is optional. Refer to [the push of an alarm](#the-push-of-an-alarm).

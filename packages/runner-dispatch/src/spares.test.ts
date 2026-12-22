@@ -6,6 +6,7 @@ import type { TrustRules } from "./policy.ts";
 import type { MachineProvider, MachineStatus, StopSignal } from "./ports.ts";
 import {
   createProxmoxProvider,
+  CURRENT_TEMPLATE_TAG,
   MACHINE_FILES,
   machineDescription,
   type ProxmoxAnswer,
@@ -16,6 +17,7 @@ import {
   SPARE_DESCRIPTION_FORMAT,
   SPARE_SECONDS,
 } from "./proxmox.ts";
+import { privilegeNeeds } from "./privileges.ts";
 import type { MachineRecord } from "./records.ts";
 import type { DispatchSettings } from "./settings.ts";
 import { SLOT_GRANT_FORMAT } from "./slots.ts";
@@ -237,6 +239,52 @@ describe("a spare of the provider", () => {
     }
     expect(at).toEqual([0, 3, 8, 17, 34]);
     expect(await statuses(s)).toEqual({});
+  });
+});
+
+describe("a size with two templates", () => {
+  const SECOND = 9050;
+  const sizes = { small: { ...SMALL, secondTemplate: SECOND } };
+
+  it("clones the template with the tag, and the spares of the other template leave", async () => {
+    const fake = fakeProxmox({ pool: POOL, templates: [TEMPLATE, SECOND].map((vmid) => ({ vmid, node: NODE, agent: true })), ticks: TICKS });
+    let tagged: readonly number[] = [];
+    const api: ProxmoxApi = {
+      request: async (request, signal) => {
+        const answer = await fake.api.request(request, signal);
+        if (request.path !== "/cluster/resources") return answer;
+        return { ...answer, data: (answer.data as Record<string, unknown>[]).map((row) => (tagged.includes(row["vmid"] as number) ? { ...row, tags: `runner-dispatch;${CURRENT_TEMPLATE_TAG}` } : row)) };
+      },
+    };
+    const s = providerOn(fake, { api, sizes });
+    const sources = (): number[] => clones(fake).map((request) => Number(request.path.split("/")[4]));
+    await warm(s, { small: 1 });
+    expect(sources()).toEqual([TEMPLATE]);
+    const old = poolVms(fake)[0]!.vmid;
+
+    tagged = [SECOND];
+    await warm(s, { small: 1 });
+    await round(s, { small: 1 });
+    await warm(s, { small: 1 });
+    // The new spare can have the VMID of the old one. Thus the request to delete is the evidence.
+    expect(fake.requests.filter((request) => request.method === "DELETE" && request.path.endsWith(`/${old}`))).toHaveLength(1);
+    expect(poolVms(fake)).toHaveLength(1);
+    expect(sources()).toEqual([TEMPLATE, SECOND]);
+    await make(s, record("rd-42-1-00000000"));
+    await make(s, record("rd-42-1-00000001"));
+    expect(sources()).toEqual([TEMPLATE, SECOND, SECOND]);
+
+    // Between the two tags of a refresh, each of the two templates is good.
+    tagged = [TEMPLATE, SECOND];
+    await s.provider.machines(SIGNAL);
+    await make(s, record("rd-42-1-00000002"));
+    expect(sources().at(-1)).toBe(TEMPLATE);
+  });
+
+  it("refuses a second template that is not valid, and needs the privileges of the two", () => {
+    for (const secondTemplate of [TEMPLATE, 99]) expect(() => stage({ sizes: { small: { ...SMALL, secondTemplate } } })).toThrow(/second template/);
+    expect(() => stage({ sizes, vmids: { low: 9040, high: 9060 } })).toThrow(/range of the field vmids/);
+    expect(privilegeNeeds({ pool: POOL, sizes }).filter((need) => need.path === `/vms/${SECOND}`).map((need) => need.anyOf)).toEqual([["VM.Audit"], ["VM.Clone"]]);
   });
 });
 

@@ -242,6 +242,7 @@ isFolderName: build/folder.chunk.d.ts#isFolderName
 
 ## ./proxmox (build/proxmox.d.ts): names
 
+CURRENT_TEMPLATE_TAG: build/proxmox.chunk.d.ts#CURRENT_TEMPLATE_TAG
 DELIVERED_TAG: build/proxmox.chunk.d.ts#DELIVERED_TAG
 FILE_WRITE_LIMIT: build/proxmox.chunk.d.ts#FILE_WRITE_LIMIT
 MACHINE_DESCRIPTION_FORMAT: build/proxmox.chunk.d.ts#MACHINE_DESCRIPTION_FORMAT
@@ -338,7 +339,10 @@ MACHINE_PROGRAMS: build/template.d.ts#MACHINE_PROGRAMS
 MACHINE_PROGRAM_NAMES: build/template.d.ts#MACHINE_PROGRAM_NAMES
 PACKAGE_FOLDER: build/template.d.ts#PACKAGE_FOLDER
 PATH_UNIT: build/template.d.ts#PATH_UNIT
+REFRESH_HOURS: build/template.d.ts#REFRESH_HOURS
 RUNNER_FOLDER: build/template.d.ts#RUNNER_FOLDER
+RefreshInputs: build/template.d.ts#RefreshInputs
+RefreshReport: build/template.d.ts#RefreshReport
 SMOKE_CHECKS: build/template.d.ts#SMOKE_CHECKS
 SmokeCheck: build/template.d.ts#SmokeCheck
 SmokeInputs: build/template.d.ts#SmokeInputs
@@ -354,6 +358,7 @@ VersionedDownload: build/template.d.ts#VersionedDownload
 buildTemplate: build/template.d.ts#buildTemplate
 guestCommand: build/template.d.ts#guestCommand
 installSteps: build/template.d.ts#installSteps
+refreshTemplate: build/template.d.ts#refreshTemplate
 runGuestSteps: build/template.d.ts#runGuestSteps
 smokeTemplate: build/template.d.ts#smokeTemplate
 templateOptionProblems: build/template.d.ts#templateOptionProblems
@@ -1737,6 +1742,9 @@ export declare function proxmoxUrlProblems(value: unknown): string[];
 ### build/proxmox-client.d.ts#templateNeeds
 export declare function templateNeeds(config: Readonly<Record<string, unknown>>): readonly PrivilegeNeed[];
 
+### build/proxmox.chunk.d.ts#CURRENT_TEMPLATE_TAG
+declare const CURRENT_TEMPLATE_TAG = "runner-current";
+
 ### build/proxmox.chunk.d.ts#DELIVERED_TAG
 declare const DELIVERED_TAG = "delivered";
 
@@ -1792,6 +1800,7 @@ interface ProxmoxRequest {
 interface ProxmoxSize {
   readonly node: string;
   readonly template: number;
+  readonly secondTemplate?: number;
   readonly cores?: number;
   readonly memory?: number;
 }
@@ -1944,8 +1953,30 @@ export declare const PACKAGE_FOLDER: string;
 ### build/template.d.ts#PATH_UNIT
 export declare const PATH_UNIT = "runner-dispatch.path";
 
+### build/template.d.ts#REFRESH_HOURS
+export declare const REFRESH_HOURS = 20;
+
 ### build/template.d.ts#RUNNER_FOLDER
 export declare const RUNNER_FOLDER: string;
+
+### build/template.d.ts#RefreshInputs
+export interface RefreshInputs {
+  readonly slots: readonly [number, number];
+  readonly options?: TemplateOptions;
+  readonly hours?: number;
+  readonly clone?: number;
+  readonly downloads?: TemplateDownloads;
+  readonly limits?: TemplateLimits;
+}
+
+### build/template.d.ts#RefreshReport
+export interface RefreshReport {
+  readonly status: "fresh" | "rebuilt" | "busy" | "refused";
+  readonly current: number | null;
+  readonly hours: number | null;
+  readonly runnerVersion?: string;
+  readonly checks?: SmokeReport;
+}
 
 ### build/template.d.ts#SMOKE_CHECKS
 export declare const SMOKE_CHECKS: readonly SmokeCheck[];
@@ -2014,6 +2045,7 @@ export interface TemplateOptions {
   readonly bridge: string;
   readonly diskGb: number;
   readonly work: string;
+  readonly pool?: string;
 }
 
 ### build/template.d.ts#VersionedDownload
@@ -2029,6 +2061,9 @@ export declare function guestCommand(host: TemplateHost, vmid: number, argv: Arg
 
 ### build/template.d.ts#installSteps
 export declare function installSteps(downloads?: TemplateDownloads, files?: readonly GuestFile[]): GuestStep[];
+
+### build/template.d.ts#refreshTemplate
+export declare function refreshTemplate(host: TemplateHost, inputs: RefreshInputs): Promise<RefreshReport>;
 
 ### build/template.d.ts#runGuestSteps
 export declare function runGuestSteps(host: TemplateHost, vmid: number, steps: readonly GuestStep[]): Promise<string>;

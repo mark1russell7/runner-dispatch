@@ -1,7 +1,7 @@
 import { parseArgs } from "node:util";
 import type { Printer } from "@mark1russell7/text/print";
-import { buildTemplate, smokeTemplate, TEMPLATE_DEFAULTS, templateOptionProblems, userData } from "../template.ts";
-import type { TemplateHost, TemplateOptions } from "../template.ts";
+import { buildTemplate, REFRESH_HOURS, refreshTemplate, smokeTemplate, TEMPLATE_DEFAULTS, templateOptionProblems, userData } from "../template.ts";
+import type { SmokeReport, TemplateHost, TemplateOptions } from "../template.ts";
 
 /** This constant is the help text of the command. */
 export const TEMPLATE_HELP = `runner-dispatch-build-template: build the template of the one-job machines on a node of Proxmox VE.
@@ -9,6 +9,8 @@ export const TEMPLATE_HELP = `runner-dispatch-build-template: build the template
 Usage:
   runner-dispatch-build-template [options]           build the template (no change when it is there)
   runner-dispatch-build-template --smoke [options]   start a clone of the template, check it, and remove it
+  runner-dispatch-build-template --refresh <id>,<id> [options]
+                                                     build the older of two templates again, check it, and make it the current one
   runner-dispatch-build-template --print-user-data   write the cloud-init file of the build boot
 
 Options:
@@ -20,7 +22,9 @@ Options:
   --bridge <name>       the network bridge (default ${TEMPLATE_DEFAULTS.bridge})
   --disk-gb <size>      the size of the disk in GB (default ${TEMPLATE_DEFAULTS.diskGb})
   --work <folder>       the folder of the downloads on the node (default ${TEMPLATE_DEFAULTS.work})
-  --clone <id>          with --smoke, the VMID of the clone (default the next free VMID)
+  --pool <name>         the pool of the template (default none), and not the pool of the machines
+  --max-age <hours>     with --refresh, a younger current template stays (default ${REFRESH_HOURS})
+  --clone <id>          with --smoke or --refresh, the VMID of the clone (default the next free VMID)
   --json                write the result as JSON
   -h, --help            write this text
 
@@ -38,6 +42,15 @@ export interface TemplateCommandIo {
 function integer(text: string | undefined, fallback: number): number {
   if (text === undefined) return fallback;
   return /^\d+$/.test(text) ? Number(text) : Number.NaN;
+}
+
+/** This function writes the result of each check of a clone, and the count of the passes. */
+function printChecks(printer: Printer, report: SmokeReport): void {
+  printer.table(
+    report.results.map((result) => [result.pass ? "PASS" : "FAIL", result.name, result.detail]),
+    { head: ["", `checks of the clone ${report.clone}`, "result"] },
+  );
+  printer.status(report.pass ? "ok" : "fail", `${report.results.filter((result) => result.pass).length} of ${report.results.length} checks passed`);
 }
 
 /**
@@ -69,6 +82,9 @@ export async function templateCommand(args: readonly string[], io: TemplateComma
         "disk-gb": { type: "string" },
         work: { type: "string" },
         clone: { type: "string" },
+        pool: { type: "string" },
+        refresh: { type: "string" },
+        "max-age": { type: "string" },
       },
     }));
   } catch (error) {
@@ -92,11 +108,21 @@ export async function templateCommand(args: readonly string[], io: TemplateComma
     bridge: values.bridge ?? TEMPLATE_DEFAULTS.bridge,
     diskGb: integer(values["disk-gb"], TEMPLATE_DEFAULTS.diskGb),
     work: values.work ?? TEMPLATE_DEFAULTS.work,
+    ...(values.pool === undefined ? {} : { pool: values.pool }),
   };
   const clone = values.clone === undefined ? undefined : integer(values.clone, 0);
   const problems = templateOptionProblems(options);
-  if (clone !== undefined && (values.smoke !== true || !Number.isSafeInteger(clone) || clone < 100 || clone === options.vmid)) {
-    problems.push("The option --clone needs --smoke and a VMID that is not the VMID of the template.");
+  const slots = values.refresh === undefined ? undefined : values.refresh.split(",").map((text) => integer(text, Number.NaN));
+  const [first, second] = slots ?? [];
+  if (slots !== undefined && (slots.length !== 2 || first === second || slots.some((vmid) => !Number.isSafeInteger(vmid) || vmid < 100))) {
+    problems.push("The option --refresh needs two different VMIDs with a comma, for example 9000,9001.");
+  }
+  if (slots !== undefined && (values.smoke === true || values.vmid !== undefined)) problems.push("The option --refresh does not go with --smoke or --vmid.");
+  const hours = integer(values["max-age"], REFRESH_HOURS);
+  if (values["max-age"] !== undefined && (slots === undefined || !Number.isSafeInteger(hours))) problems.push("The option --max-age needs --refresh and a whole number of hours.");
+  const taken = slots ?? [options.vmid];
+  if (clone !== undefined && ((values.smoke !== true && slots === undefined) || !Number.isSafeInteger(clone) || clone < 100 || taken.includes(clone))) {
+    problems.push("The option --clone needs --smoke or --refresh, and a VMID that is not the VMID of a template.");
   }
   if (problems.length > 0) {
     for (const problem of problems) printer.status("fail", problem);
@@ -110,16 +136,20 @@ export async function templateCommand(args: readonly string[], io: TemplateComma
     return 2;
   }
   try {
+    if (first !== undefined && second !== undefined) {
+      const report = await refreshTemplate(host, { slots: [first, second], options, hours, ...(clone === undefined ? {} : { clone }) });
+      const good = report.status === "fresh" || report.status === "rebuilt";
+      if (values.json === true) printer.json(report);
+      else {
+        if (report.checks !== undefined) printChecks(printer, report.checks);
+        printer.status(good ? "ok" : "fail", `the result is ${report.status}, and the current template is ${report.current ?? "none"}`);
+      }
+      return good ? 0 : 1;
+    }
     if (values.smoke === true) {
       const report = await smokeTemplate(host, { options, ...(clone === undefined ? {} : { clone }) });
       if (values.json === true) printer.json(report);
-      else {
-        printer.table(
-          report.results.map((result) => [result.pass ? "PASS" : "FAIL", result.name, result.detail]),
-          { head: ["", `checks of the clone ${report.clone}`, "result"] },
-        );
-        printer.status(report.pass ? "ok" : "fail", `${report.results.filter((result) => result.pass).length} of ${report.results.length} checks passed`);
-      }
+      else printChecks(printer, report);
       return report.pass ? 0 : 1;
     }
     const result = await buildTemplate(host, { options });
@@ -127,7 +157,7 @@ export async function templateCommand(args: readonly string[], io: TemplateComma
     else printer.status("ok", result.status === "built" ? `the template ${result.vmid} is built (runner ${result.runnerVersion ?? "?"})` : `the template ${result.vmid} is there`);
     return 0;
   } catch (error) {
-    printer.error(error, values.smoke === true ? "the check of a clone" : "the build");
+    printer.error(error, slots !== undefined ? "the refresh" : values.smoke === true ? "the check of a clone" : "the build");
     return 1;
   }
 }
