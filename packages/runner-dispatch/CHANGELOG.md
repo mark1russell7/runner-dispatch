@@ -1,5 +1,11 @@
 # Changes
 
+## 0.3.3
+
+### Patch Changes
+
+- e9736fb: The package comes from a build with newer versions of the build tools. Its API does not change.
+
 ## 0.3.2
 
 ### Patch Changes
