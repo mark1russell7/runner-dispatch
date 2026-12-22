@@ -383,7 +383,7 @@ runner-dispatch-job-started: ./build/cli/job-started.js
 ## Declarations
 
 ### build/folder.chunk.d.ts#FOLDER_FILES
-declare const FOLDER_FILES: {
+export declare const FOLDER_FILES: {
   readonly machine: "machine.json";
   readonly check: "check.json";
   readonly configuration: "configuration";
@@ -393,16 +393,16 @@ declare const FOLDER_FILES: {
 };
 
 ### build/folder.chunk.d.ts#FolderFile
-type FolderFile = (typeof FOLDER_FILES)[keyof typeof FOLDER_FILES];
+export type FolderFile = (typeof FOLDER_FILES)[keyof typeof FOLDER_FILES];
 
 ### build/folder.chunk.d.ts#FolderProviderOptions
-interface FolderProviderOptions<Signal extends StopSignal = StopSignal> {
+export interface FolderProviderOptions<Signal extends StopSignal = StopSignal> {
   readonly store: FolderStore<Signal>;
   readonly problem?: (text: string) => void;
 }
 
 ### build/folder.chunk.d.ts#FolderStore
-interface FolderStore<Signal extends StopSignal = StopSignal> {
+export interface FolderStore<Signal extends StopSignal = StopSignal> {
   folders(signal: Signal): Promise<readonly string[]>;
   files(folder: string, signal: Signal): Promise<readonly string[] | null>;
   read(folder: string, file: FolderFile, signal: Signal): Promise<string | null>;
@@ -411,30 +411,30 @@ interface FolderStore<Signal extends StopSignal = StopSignal> {
 }
 
 ### build/folder.chunk.d.ts#createFolderProvider
-declare function createFolderProvider<Signal extends StopSignal = StopSignal>(options: FolderProviderOptions<Signal>): MachineProvider<Signal>;
+export declare function createFolderProvider<Signal extends StopSignal = StopSignal>(options: FolderProviderOptions<Signal>): MachineProvider<Signal>;
 
 ### build/folder.chunk.d.ts#folderStatus
-declare function folderStatus(files: readonly string[]): MachineStatus;
+export declare function folderStatus(files: readonly string[]): MachineStatus;
 
 ### build/folder.chunk.d.ts#isFolderName
-declare function isFolderName(value: unknown): value is string;
+export declare function isFolderName(value: unknown): value is string;
 
 ### build/github.chunk.d.ts#GitHubAnswer
-interface GitHubAnswer {
+export interface GitHubAnswer {
   readonly status: number;
   readonly body: unknown;
 }
 
 ### build/github.chunk.d.ts#GitHubApi
-interface GitHubApi<Signal extends StopSignal = StopSignal> {
+export interface GitHubApi<Signal extends StopSignal = StopSignal> {
   request(request: GitHubRequest, signal: Signal): Promise<GitHubAnswer>;
 }
 
 ### build/github.chunk.d.ts#GitHubMethod
-type GitHubMethod = "GET" | "POST" | "DELETE";
+export type GitHubMethod = "GET" | "POST" | "DELETE";
 
 ### build/github.chunk.d.ts#GitHubRequest
-interface GitHubRequest {
+export interface GitHubRequest {
   readonly method: GitHubMethod;
   readonly path: string;
   readonly query: Readonly<Record<string, string>>;
@@ -442,7 +442,7 @@ interface GitHubRequest {
 }
 
 ### build/github.chunk.d.ts#GitHubSourceOptions
-interface GitHubSourceOptions<Signal extends StopSignal = StopSignal> {
+export interface GitHubSourceOptions<Signal extends StopSignal = StopSignal> {
   readonly api: GitHubApi<Signal>;
   readonly runnerGroup?: number;
   readonly organization?: string;
@@ -451,16 +451,16 @@ interface GitHubSourceOptions<Signal extends StopSignal = StopSignal> {
 }
 
 ### build/github.chunk.d.ts#HELD_JOB_STATUSES
-declare const HELD_JOB_STATUSES: readonly ["waiting", "requested", "pending"];
+export declare const HELD_JOB_STATUSES: readonly ["waiting", "requested", "pending"];
 
 ### build/github.chunk.d.ts#OPEN_RUN_STATUSES
-declare const OPEN_RUN_STATUSES: readonly ["queued", "in_progress", "requested", "waiting", "pending"];
+export declare const OPEN_RUN_STATUSES: readonly ["queued", "in_progress", "requested", "waiting", "pending"];
 
 ### build/github.chunk.d.ts#PAGE_SIZE
-declare const PAGE_SIZE = 100;
+export declare const PAGE_SIZE = 100;
 
 ### build/github.chunk.d.ts#PartialJobList
-interface PartialJobList {
+export interface PartialJobList {
   readonly repository: string;
   readonly runId: number;
   readonly runAttempt: number;
@@ -471,7 +471,7 @@ interface PartialJobList {
 }
 
 ### build/github.chunk.d.ts#PartialRunList
-interface PartialRunList {
+export interface PartialRunList {
   readonly repository: string;
   readonly status: (typeof OPEN_RUN_STATUSES)[number];
   readonly read: number;
@@ -481,40 +481,40 @@ interface PartialRunList {
 }
 
 ### build/github.chunk.d.ts#RUN_LIST_LIMIT
-declare const RUN_LIST_LIMIT = 1e3;
+export declare const RUN_LIST_LIMIT = 1e3;
 
 ### build/github.chunk.d.ts#RunnerGroupCheck
-interface RunnerGroupCheck {
+export interface RunnerGroupCheck {
   readonly pass: boolean;
   readonly problems: readonly string[];
 }
 
 ### build/github.chunk.d.ts#RunnerGroupFacts
-interface RunnerGroupFacts {
+export interface RunnerGroupFacts {
   readonly group: unknown;
   readonly repositories: readonly unknown[] | null;
 }
 
 ### build/github.chunk.d.ts#RunnerGroupRules
-interface RunnerGroupRules {
+export interface RunnerGroupRules {
   readonly served: readonly string[];
   readonly publicRepositories?: boolean;
 }
 
 ### build/github.chunk.d.ts#checkRunnerGroup
-declare function checkRunnerGroup<Signal extends StopSignal = StopSignal>(api: GitHubApi<Signal>, organization: string, runnerGroup: number, rules: RunnerGroupRules, signal: Signal): Promise<RunnerGroupCheck>;
+export declare function checkRunnerGroup<Signal extends StopSignal = StopSignal>(api: GitHubApi<Signal>, organization: string, runnerGroup: number, rules: RunnerGroupRules, signal: Signal): Promise<RunnerGroupCheck>;
 
 ### build/github.chunk.d.ts#createGitHubSource
-declare function createGitHubSource<Signal extends StopSignal = StopSignal>(options: GitHubSourceOptions<Signal>): JobSource<Signal>;
+export declare function createGitHubSource<Signal extends StopSignal = StopSignal>(options: GitHubSourceOptions<Signal>): JobSource<Signal>;
 
 ### build/github.chunk.d.ts#isOrganizationName
-declare function isOrganizationName(value: unknown): value is string;
+export declare function isOrganizationName(value: unknown): value is string;
 
 ### build/github.chunk.d.ts#judgeRunnerGroup
-declare function judgeRunnerGroup(facts: RunnerGroupFacts, rules: RunnerGroupRules): RunnerGroupCheck;
+export declare function judgeRunnerGroup(facts: RunnerGroupFacts, rules: RunnerGroupRules): RunnerGroupCheck;
 
 ### build/github.chunk.d.ts#organizationScope
-declare function organizationScope(organization: string): string;
+export declare function organizationScope(organization: string): string;
 
 ### build/index.d.ts#ALARM_KINDS
 export declare const ALARM_KINDS: readonly AlarmKind[];
@@ -1464,25 +1464,25 @@ export declare function takeClaim(book: readonly Claim[], request: ClaimRequest,
 export declare function waitOf(state: MachineState, times: MachineTimes, fired?: number): MachineWait | null;
 
 ### build/ports.chunk.d.ts#CHECK_SETTINGS_FORMAT
-declare const CHECK_SETTINGS_FORMAT = "machine-check/1";
+export declare const CHECK_SETTINGS_FORMAT = "machine-check/1";
 
 ### build/ports.chunk.d.ts#CheckRefusal
-interface CheckRefusal {
+export interface CheckRefusal {
   readonly rule: CheckRule;
   readonly text: string;
 }
 
 ### build/ports.chunk.d.ts#CheckRule
-type CheckRule = RefusalRule | "event-file" | "machine";
+export type CheckRule = RefusalRule | "event-file" | "machine";
 
 ### build/ports.chunk.d.ts#CheckSettings
-interface CheckSettings {
+export interface CheckSettings {
   readonly rules: TrustRules;
   readonly run: RunKey;
 }
 
 ### build/ports.chunk.d.ts#CheckSettingsDocument
-interface CheckSettingsDocument {
+export interface CheckSettingsDocument {
   readonly format: typeof CHECK_SETTINGS_FORMAT;
   readonly rules: TrustRules & {
     readonly format: typeof TRUST_RULES_FORMAT;
@@ -1491,7 +1491,7 @@ interface CheckSettingsDocument {
 }
 
 ### build/ports.chunk.d.ts#CheckSettingsResult
-type CheckSettingsResult = {
+export type CheckSettingsResult = {
   readonly ok: true;
   readonly settings: CheckSettings;
 } | {
@@ -1500,23 +1500,23 @@ type CheckSettingsResult = {
 };
 
 ### build/ports.chunk.d.ts#Decision
-interface Decision {
+export interface Decision {
   readonly trusted: boolean;
   readonly refusals: readonly Refusal[];
 }
 
 ### build/ports.chunk.d.ts#JobCheck
-interface JobCheck {
+export interface JobCheck {
   readonly pass: boolean;
   readonly run: RunRecord;
   readonly refusals: readonly CheckRefusal[];
 }
 
 ### build/ports.chunk.d.ts#JobEnvironment
-type JobEnvironment = Readonly<Record<string, string | undefined>>;
+export type JobEnvironment = Readonly<Record<string, string | undefined>>;
 
 ### build/ports.chunk.d.ts#JobRecord
-interface JobRecord {
+export interface JobRecord {
   readonly repository: string;
   readonly jobId: number;
   readonly runId: number;
@@ -1525,7 +1525,7 @@ interface JobRecord {
 }
 
 ### build/ports.chunk.d.ts#JobSource
-interface JobSource<Signal extends StopSignal = StopSignal> {
+export interface JobSource<Signal extends StopSignal = StopSignal> {
   view(repository: string, runs: readonly RunKey[], signal: Signal): Promise<RepositoryView>;
   views?(requests: readonly ViewRequest[], signal: Signal): Promise<readonly ViewAnswer[]>;
   register(request: RunnerRequest, signal: Signal): Promise<RunnerRegistration>;
@@ -1533,15 +1533,15 @@ interface JobSource<Signal extends StopSignal = StopSignal> {
 }
 
 ### build/ports.chunk.d.ts#JobStatus
-type JobStatus = "queued" | "in_progress" | "completed";
+export type JobStatus = "queued" | "in_progress" | "completed";
 
 ### build/ports.chunk.d.ts#MachineMemory
-interface MachineMemory {
+export interface MachineMemory {
   readonly guestMb: number;
 }
 
 ### build/ports.chunk.d.ts#MachineProvider
-interface MachineProvider<Signal extends StopSignal = StopSignal> {
+export interface MachineProvider<Signal extends StopSignal = StopSignal> {
   make(request: MachineRequest, signal: Signal): Promise<void>;
   machines(signal: Signal): Promise<readonly ProviderMachine[]>;
   destroy(name: string, signal: Signal): Promise<void>;
@@ -1549,7 +1549,7 @@ interface MachineProvider<Signal extends StopSignal = StopSignal> {
 }
 
 ### build/ports.chunk.d.ts#MachineRecord
-interface MachineRecord {
+export interface MachineRecord {
   readonly name: string;
   readonly size: string;
   readonly repository: string;
@@ -1558,20 +1558,20 @@ interface MachineRecord {
 }
 
 ### build/ports.chunk.d.ts#MachineRequest
-interface MachineRequest {
+export interface MachineRequest {
   readonly machine: MachineRecord;
   readonly configuration: string;
   readonly check: CheckSettings;
 }
 
 ### build/ports.chunk.d.ts#MachineStatus
-type MachineStatus = "making" | "operating" | "stopped";
+export type MachineStatus = "making" | "operating" | "stopped";
 
 ### build/ports.chunk.d.ts#OUTSIDE_INPUT_EVENTS
-declare const OUTSIDE_INPUT_EVENTS: readonly string[];
+export declare const OUTSIDE_INPUT_EVENTS: readonly string[];
 
 ### build/ports.chunk.d.ts#ProviderMachine
-interface ProviderMachine {
+export interface ProviderMachine {
   readonly machine: MachineRecord;
   readonly status: MachineStatus;
   readonly address?: number | null;
@@ -1581,36 +1581,36 @@ interface ProviderMachine {
 }
 
 ### build/ports.chunk.d.ts#Refusal
-interface Refusal {
+export interface Refusal {
   readonly rule: RefusalRule;
   readonly text: string;
 }
 
 ### build/ports.chunk.d.ts#RefusalRule
-type RefusalRule = "record" | "repository" | "event" | "outside-input-event" | "head-repository" | "actor" | "triggering-actor";
+export type RefusalRule = "record" | "repository" | "event" | "outside-input-event" | "head-repository" | "actor" | "triggering-actor";
 
 ### build/ports.chunk.d.ts#RepositoryView
-interface RepositoryView {
+export interface RepositoryView {
   readonly runs: readonly SourceRun[];
   readonly runners: readonly SourceRunner[];
   readonly scope?: string;
 }
 
 ### build/ports.chunk.d.ts#RunKey
-interface RunKey {
+export interface RunKey {
   readonly repository: string;
   readonly runId: number;
   readonly runAttempt: number;
 }
 
 ### build/ports.chunk.d.ts#RunLabelParts
-interface RunLabelParts {
+export interface RunLabelParts {
   readonly runId: number;
   readonly runAttempt: number;
 }
 
 ### build/ports.chunk.d.ts#RunRecord
-interface RunRecord {
+export interface RunRecord {
   readonly repository: string;
   readonly runId: number;
   readonly runAttempt: number;
@@ -1622,34 +1622,34 @@ interface RunRecord {
 }
 
 ### build/ports.chunk.d.ts#RunnerRegistration
-interface RunnerRegistration {
+export interface RunnerRegistration {
   readonly runnerId: number;
   readonly configuration: string;
 }
 
 ### build/ports.chunk.d.ts#RunnerRequest
-interface RunnerRequest {
+export interface RunnerRequest {
   readonly repository: string;
   readonly name: string;
   readonly labels: readonly string[];
 }
 
 ### build/ports.chunk.d.ts#SourceJob
-interface SourceJob extends JobRecord {
+export interface SourceJob extends JobRecord {
   readonly status: JobStatus;
   readonly runner: string | null;
   readonly name?: string;
 }
 
 ### build/ports.chunk.d.ts#SourceRun
-interface SourceRun {
+export interface SourceRun {
   readonly run: RunRecord;
   readonly jobs: readonly SourceJob[];
   readonly partial?: boolean;
 }
 
 ### build/ports.chunk.d.ts#SourceRunner
-interface SourceRunner {
+export interface SourceRunner {
   readonly runnerId: number;
   readonly name: string;
   readonly online: boolean;
@@ -1658,34 +1658,34 @@ interface SourceRunner {
 }
 
 ### build/ports.chunk.d.ts#SpareCount
-interface SpareCount {
+export interface SpareCount {
   readonly ready: number;
   readonly total: number;
 }
 
 ### build/ports.chunk.d.ts#StopSignal
-interface StopSignal {
+export interface StopSignal {
   readonly aborted: boolean;
 }
 
 ### build/ports.chunk.d.ts#TRUST_RULES_FORMAT
-declare const TRUST_RULES_FORMAT = "trust-rules/1";
+export declare const TRUST_RULES_FORMAT = "trust-rules/1";
 
 ### build/ports.chunk.d.ts#Traffic
-interface Traffic {
+export interface Traffic {
   readonly received: number;
   readonly sent: number;
 }
 
 ### build/ports.chunk.d.ts#TrustRules
-interface TrustRules {
+export interface TrustRules {
   readonly repositories: readonly string[];
   readonly events: readonly string[];
   readonly actors: readonly string[];
 }
 
 ### build/ports.chunk.d.ts#TrustRulesResult
-type TrustRulesResult = {
+export type TrustRulesResult = {
   readonly ok: true;
   readonly rules: TrustRules;
 } | {
@@ -1694,7 +1694,7 @@ type TrustRulesResult = {
 };
 
 ### build/ports.chunk.d.ts#ViewAnswer
-type ViewAnswer = {
+export type ViewAnswer = {
   readonly ok: true;
   readonly view: RepositoryView;
 } | {
@@ -1703,49 +1703,49 @@ type ViewAnswer = {
 };
 
 ### build/ports.chunk.d.ts#ViewRequest
-interface ViewRequest {
+export interface ViewRequest {
   readonly repository: string;
   readonly runs: readonly RunKey[];
 }
 
 ### build/ports.chunk.d.ts#checkJob
-declare function checkJob(settings: CheckSettings, environment: JobEnvironment, event: unknown): JobCheck;
+export declare function checkJob(settings: CheckSettings, environment: JobEnvironment, event: unknown): JobCheck;
 
 ### build/ports.chunk.d.ts#checkSettingsDocument
-declare function checkSettingsDocument(settings: CheckSettings): CheckSettingsDocument;
+export declare function checkSettingsDocument(settings: CheckSettings): CheckSettingsDocument;
 
 ### build/ports.chunk.d.ts#decide
-declare function decide(rules: TrustRules, run: RunRecord): Decision;
+export declare function decide(rules: TrustRules, run: RunRecord): Decision;
 
 ### build/ports.chunk.d.ts#foldName
-declare function foldName(name: string): string;
+export declare function foldName(name: string): string;
 
 ### build/ports.chunk.d.ts#isId
-declare function isId(value: unknown): value is number;
+export declare function isId(value: unknown): value is number;
 
 ### build/ports.chunk.d.ts#isRepositoryName
-declare function isRepositoryName(value: unknown): value is string;
+export declare function isRepositoryName(value: unknown): value is string;
 
 ### build/ports.chunk.d.ts#parseCheckSettings
-declare function parseCheckSettings(value: unknown): CheckSettingsResult;
+export declare function parseCheckSettings(value: unknown): CheckSettingsResult;
 
 ### build/ports.chunk.d.ts#parseRunLabel
-declare function parseRunLabel(label: string): RunLabelParts | null;
+export declare function parseRunLabel(label: string): RunLabelParts | null;
 
 ### build/ports.chunk.d.ts#parseTrustRules
-declare function parseTrustRules(value: unknown): TrustRulesResult;
+export declare function parseTrustRules(value: unknown): TrustRulesResult;
 
 ### build/ports.chunk.d.ts#readJobRun
-declare function readJobRun(environment: JobEnvironment, event: unknown): RunRecord;
+export declare function readJobRun(environment: JobEnvironment, event: unknown): RunRecord;
 
 ### build/ports.chunk.d.ts#runLabel
-declare function runLabel(run: RunLabelParts): string;
+export declare function runLabel(run: RunLabelParts): string;
 
 ### build/ports.chunk.d.ts#sameName
-declare function sameName(a: unknown, b: unknown): boolean;
+export declare function sameName(a: unknown, b: unknown): boolean;
 
 ### build/ports.chunk.d.ts#sameRun
-declare function sameRun(a: RunKey, b: RunKey): boolean;
+export declare function sameRun(a: RunKey, b: RunKey): boolean;
 
 ### build/proxmox-client.d.ts#PROXMOX_API_PATH
 export declare const PROXMOX_API_PATH = "/api2/json";
@@ -1818,46 +1818,46 @@ export declare function proxmoxUrlProblems(value: unknown): string[];
 export declare function templateNeeds(config: Readonly<Record<string, unknown>>): readonly PrivilegeNeed[];
 
 ### build/proxmox.chunk.d.ts#CURRENT_TEMPLATE_TAG
-declare const CURRENT_TEMPLATE_TAG = "runner-current";
+export declare const CURRENT_TEMPLATE_TAG = "runner-current";
 
 ### build/proxmox.chunk.d.ts#DELIVERED_TAG
-declare const DELIVERED_TAG = "delivered";
+export declare const DELIVERED_TAG = "delivered";
 
 ### build/proxmox.chunk.d.ts#FILE_WRITE_LIMIT
-declare const FILE_WRITE_LIMIT = 61440;
+export declare const FILE_WRITE_LIMIT = 61440;
 
 ### build/proxmox.chunk.d.ts#MACHINE_DESCRIPTION_FORMAT
-declare const MACHINE_DESCRIPTION_FORMAT = "runner-machine/1";
+export declare const MACHINE_DESCRIPTION_FORMAT = "runner-machine/1";
 
 ### build/proxmox.chunk.d.ts#MACHINE_FILES
-declare const MACHINE_FILES: MachineFiles;
+export declare const MACHINE_FILES: MachineFiles;
 
 ### build/proxmox.chunk.d.ts#MEMINFO_FILE
-declare const MEMINFO_FILE = "/proc/meminfo";
+export declare const MEMINFO_FILE = "/proc/meminfo";
 
 ### build/proxmox.chunk.d.ts#MachineFiles
-interface MachineFiles {
+export interface MachineFiles {
   readonly check: string;
   readonly configuration: string;
 }
 
 ### build/proxmox.chunk.d.ts#ProxmoxAnswer
-interface ProxmoxAnswer {
+export interface ProxmoxAnswer {
   readonly status: number;
   readonly message: string;
   readonly data: unknown;
 }
 
 ### build/proxmox.chunk.d.ts#ProxmoxApi
-interface ProxmoxApi<Signal extends StopSignal = StopSignal> {
+export interface ProxmoxApi<Signal extends StopSignal = StopSignal> {
   request(request: ProxmoxRequest, signal: Signal): Promise<ProxmoxAnswer>;
 }
 
 ### build/proxmox.chunk.d.ts#ProxmoxMethod
-type ProxmoxMethod = "GET" | "POST" | "PUT" | "DELETE";
+export type ProxmoxMethod = "GET" | "POST" | "PUT" | "DELETE";
 
 ### build/proxmox.chunk.d.ts#ProxmoxProviderOptions
-interface ProxmoxProviderOptions<Signal extends StopSignal = StopSignal> {
+export interface ProxmoxProviderOptions<Signal extends StopSignal = StopSignal> {
   readonly api: ProxmoxApi<Signal>;
   readonly pool: string;
   readonly sizes: Readonly<Record<string, ProxmoxSize>>;
@@ -1869,14 +1869,14 @@ interface ProxmoxProviderOptions<Signal extends StopSignal = StopSignal> {
 }
 
 ### build/proxmox.chunk.d.ts#ProxmoxRequest
-interface ProxmoxRequest {
+export interface ProxmoxRequest {
   readonly method: ProxmoxMethod;
   readonly path: string;
   readonly parameters: Readonly<Record<string, string | number>>;
 }
 
 ### build/proxmox.chunk.d.ts#ProxmoxSize
-interface ProxmoxSize {
+export interface ProxmoxSize {
   readonly node: string;
   readonly template: number;
   readonly secondTemplate?: number;
@@ -1885,43 +1885,43 @@ interface ProxmoxSize {
 }
 
 ### build/proxmox.chunk.d.ts#SPARE_DESCRIPTION_FORMAT
-declare const SPARE_DESCRIPTION_FORMAT = "runner-spare/1";
+export declare const SPARE_DESCRIPTION_FORMAT = "runner-spare/1";
 
 ### build/proxmox.chunk.d.ts#SPARE_SECONDS
-declare const SPARE_SECONDS = 1500;
+export declare const SPARE_SECONDS = 1500;
 
 ### build/proxmox.chunk.d.ts#VMID_TRIES
-declare const VMID_TRIES = 8;
+export declare const VMID_TRIES = 8;
 
 ### build/proxmox.chunk.d.ts#VmidRange
-interface VmidRange {
+export interface VmidRange {
   readonly low: number;
   readonly high: number;
 }
 
 ### build/proxmox.chunk.d.ts#createProxmoxProvider
-declare function createProxmoxProvider<Signal extends StopSignal = StopSignal>(options: ProxmoxProviderOptions<Signal>): MachineProvider<Signal>;
+export declare function createProxmoxProvider<Signal extends StopSignal = StopSignal>(options: ProxmoxProviderOptions<Signal>): MachineProvider<Signal>;
 
 ### build/proxmox.chunk.d.ts#guestMemoryMb
-declare function guestMemoryMb(meminfo: unknown): number | null;
+export declare function guestMemoryMb(meminfo: unknown): number | null;
 
 ### build/proxmox.chunk.d.ts#isVmid
-declare function isVmid(value: unknown): value is number;
+export declare function isVmid(value: unknown): value is number;
 
 ### build/proxmox.chunk.d.ts#macPrefixProblem
-declare function macPrefixProblem(prefix: unknown): string | undefined;
+export declare function macPrefixProblem(prefix: unknown): string | undefined;
 
 ### build/proxmox.chunk.d.ts#machineDescription
-declare function machineDescription(machine: MachineRecord): string;
+export declare function machineDescription(machine: MachineRecord): string;
 
 ### build/proxmox.chunk.d.ts#machineMac
-declare function machineMac(prefix: string, vmid: number): string;
+export declare function machineMac(prefix: string, vmid: number): string;
 
 ### build/proxmox.chunk.d.ts#parseMachineDescription
-declare function parseMachineDescription(description: unknown): MachineRecord | null;
+export declare function parseMachineDescription(description: unknown): MachineRecord | null;
 
 ### build/proxmox.chunk.d.ts#withMac
-declare function withMac(device: string, mac: string): string | null;
+export declare function withMac(device: string, mac: string): string | null;
 
 ### build/template.d.ts#Argv
 export type Argv = readonly [string, ...string[]];
