@@ -140,6 +140,7 @@ describe("the span of a pass", () => {
       "runner_dispatch.make",
       "runner_dispatch.register",
       "runner_dispatch.register",
+      "runner_dispatch.spares",
       "runner_dispatch.views",
     ]);
   });
