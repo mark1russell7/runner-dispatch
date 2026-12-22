@@ -1161,6 +1161,7 @@ Give these privileges to the token and to its user. A token with separate privil
 | `/sdn/zones/{zone}/{bridge}` | `SDN.Use` | The network bridge of the clones |
 
 - `checkPrivileges` of the entry `./proxmox-client` compares the token with each row. It sends only reads, and it gives one problem for each missing privilege.
+- A size with `secondTemplate` needs one of its two templates. A refresh deletes the older one and builds it again. Thus a service that starts at that time operates, and the check gives a warning for the template that is not there.
 - The options name no storage and no bridge. Thus `checkPrivileges` reads the configuration of each template, and `templateNeeds` gives its last two rows.
 - `templateNeeds` takes only the bridges `vmbr<number>`, in the zone `localnetwork`. For a bridge with another name, examine the last row by hand.
 - These privilege names are the names of Proxmox VE 9. Proxmox VE 8 has no `VM.GuestAgent.*` privileges. There, `VM.Monitor` replaces them, and it also permits each other command of the guest agent.

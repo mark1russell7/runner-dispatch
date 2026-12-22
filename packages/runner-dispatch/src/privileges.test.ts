@@ -103,6 +103,41 @@ describe("checkPrivileges", () => {
     expect((await checkPrivileges(api, { pool: "runners", sizes: { large: { node: "pve1", template: 9000 } } }, SIGNAL)).pass).toBe(true);
   });
 
+  // A refresh deletes the older template of a pair, and Proxmox VE deletes the grants of a VM with the VM.
+  describe("with a pair of templates", () => {
+    const PAIR: PrivilegeOptions = { pool: "runners", sizes: { small: { node: "pve1", template: 9000, secondTemplate: 9001 } } };
+    const ABSENT = ["VM.Audit on /vms/9001. The provider reads", "VM.Clone on /vms/9001. The provider clones"].map((text) => `The token does not have the privilege ${text} the template with it.`);
+    const given = { [POOL]: held(FAKE_POOL_PRIVILEGES), ...templates };
+
+    it("passes with a warning when one of the two is not there", async () => {
+      expect(await checkPrivileges(fakeOf(given).api, PAIR, SIGNAL)).toEqual({ pass: true, problems: [], warnings: ABSENT });
+      const turned: PrivilegeOptions = { pool: "runners", sizes: { small: { node: "pve1", template: 9001, secondTemplate: 9000 } } };
+      expect(await checkPrivileges(fakeOf(given).api, turned, SIGNAL)).toEqual({ pass: true, problems: [], warnings: ABSENT });
+    });
+
+    it("passes with a warning when a grant stays and the template goes", async () => {
+      const fake = fakeOf({ ...given, "/vms/9001": held(["VM.Audit", "VM.Clone"]) });
+      const { pass, warnings } = await checkPrivileges(fake.api, PAIR, SIGNAL);
+      expect(pass).toBe(true);
+      expect(warnings).toEqual([expect.stringMatching(/^Proxmox VE did not give the configuration of the template 9001: the status \d+/)]);
+    });
+
+    it("gives the problems of the two when the token can use none of them", async () => {
+      const { [TEMPLATE]: _none, ...rest } = given;
+      const answer = await checkPrivileges(fakeOf(rest).api, PAIR, SIGNAL);
+      expect(answer).toEqual({ pass: false, problems: [...ABSENT.map((text) => text.replace("9001", "9000")), ...ABSENT] });
+    });
+
+    it("needs a template of the pair that is the only template of one more size", async () => {
+      const sizes = { ...PAIR.sizes, large: { node: "pve1", template: 9001 } };
+      expect(await checkPrivileges(fakeOf(given).api, { pool: "runners", sizes }, SIGNAL)).toEqual({ pass: false, problems: ABSENT });
+    });
+
+    it("still needs the storage of the template that stays", async () => {
+      expect(await checkPrivileges(fakeOf({ ...given, [STORAGE]: {} }).api, PAIR, SIGNAL)).toMatchObject({ pass: false, problems: [expect.stringContaining(STORAGE)] });
+    });
+  });
+
   it("gives a problem when Proxmox VE refuses the read", async () => {
     const fake = fakeOf();
     fake.answerNext((request) => request.parameters["path"] === TEMPLATE, { status: 401, message: "authentication failure", data: null });

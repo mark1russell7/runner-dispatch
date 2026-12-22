@@ -33,6 +33,11 @@ export interface PrivilegeCheck {
   readonly pass: boolean;
   /** This list has a sentence for each need that the token does not have. */
   readonly problems: readonly string[];
+  /**
+   * This list has a sentence for each fault of a template that its pair replaces. The machines come from the other template of the pair.
+   * The check passes with a warning. The field is absent when there is none.
+   */
+  readonly warnings?: readonly string[];
 }
 
 /**
@@ -110,6 +115,9 @@ export function templateNeeds(config: Readonly<Record<string, unknown>>): readon
  * It sends one `GET /access/permissions` for each path of the needs, and it changes nothing. Proxmox VE lets a token read its own privileges.
  * It also reads the configuration of each template that the token can read. The configuration names the storage and the bridge of a clone.
  *
+ * A refresh deletes the older template of a pair and builds it again. Before the first refresh, the second template is not there.
+ * Thus a size with `secondTemplate` needs one of its two templates, and a fault of the other one is a warning.
+ *
  * The answer has a key for each privilege that the token has on the path. The value of the key tells only if a path below gets it.
  *
  * @param api - The client of the API, with the token of the provider
@@ -147,6 +155,22 @@ export async function checkPrivileges<Signal extends StopSignal>(api: ProxmoxApi
   );
   const byPath = new Map(configs.flatMap((each) => each.needs).map((need) => [need.path, need]));
   const second = await compareAll([...byPath.values()]);
-  const all = [...first.values(), ...configs.map((each) => each.problems), ...second.values()].flat();
-  return { pass: all.length === 0, problems: all };
+  const configProblems = new Map(readable.map(([template], index) => [template, configs[index]?.problems ?? []] as const));
+  const faultsOf = (template: number): readonly string[] => [...(first.get(`/vms/${template}`) ?? []), ...(configProblems.get(template) ?? [])];
+  const needed = new Set(
+    Object.values(options.sizes).flatMap((size) => {
+      const pair = templatesOf(size);
+      const good = pair.filter((template) => faultsOf(template).length === 0);
+      return good.length === 0 ? pair : good;
+    }),
+  );
+  const spare = [...templates.keys()].filter((template) => !needed.has(template));
+  const spares = new Set(spare.map((template) => `/vms/${template}`));
+  const problems = [
+    ...[...first].flatMap(([path, each]) => (spares.has(path) ? [] : each)),
+    ...[...configProblems].flatMap(([template, each]) => (needed.has(template) ? each : [])),
+    ...[...second.values()].flat(),
+  ];
+  const warnings = spare.flatMap(faultsOf);
+  return { pass: problems.length === 0, problems, ...(warnings.length === 0 ? {} : { warnings }) };
 }
