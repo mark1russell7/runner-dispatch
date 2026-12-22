@@ -13,11 +13,11 @@ import type { RunKey } from "./records.ts";
 const TRACER_NAME = "@mark1russell7/runner-dispatch";
 
 /** This type names a request with a span. The name of its span is `runner_dispatch.` and this name. */
-export type SpanRequest = "machines" | "views" | "register" | "remove" | "make" | "destroy";
+export type SpanRequest = "machines" | "views" | "register" | "remove" | "make" | "destroy" | "claim" | "spares";
 
 /** This constant has the names of the attributes of the spans, from the semantic conventions of OpenTelemetry where they have one. */
 export const REQUEST_ATTRIBUTES: Readonly<
-  Record<"machine" | "run" | "owner" | "repository" | "attempt" | "size" | "runner" | "views" | "failed" | "count", string>
+  Record<"machine" | "run" | "owner" | "repository" | "attempt" | "size" | "runner" | "views" | "failed" | "count" | "job" | "granted" | "ready" | "spares", string>
 > = Object.freeze({
   machine: "cicd.worker.name",
   run: "cicd.pipeline.run.id",
@@ -29,6 +29,10 @@ export const REQUEST_ATTRIBUTES: Readonly<
   views: "runner_dispatch.view.count",
   failed: "runner_dispatch.view.failed",
   count: "runner_dispatch.machine.count",
+  job: "cicd.pipeline.task.run.id",
+  granted: "runner_dispatch.claim.granted",
+  ready: "runner_dispatch.spare.ready",
+  spares: "runner_dispatch.spare.count",
 });
 
 /** This function gives the attributes of a repository from its name `owner/name`. */
@@ -55,7 +59,7 @@ const typeOf = (error: unknown): string => (error instanceof Error && error.name
  * @param send - The function that sends the request
  * @returns The answer of the request
  */
-export function inRequestSpan<T>(request: SpanRequest, attributes: Attributes, send: () => Promise<T>): Promise<T> {
+export function sendInSpan<T>(request: SpanRequest, attributes: Attributes, send: () => Promise<T>): Promise<T> {
   return runInLinkedSpan(
     `runner_dispatch.${request}`,
     [],

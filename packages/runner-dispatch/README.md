@@ -619,6 +619,8 @@ Each request of a pass has a span through `@opentelemetry/api`. Without an OpenT
 | `runner_dispatch.make` | The start of a machine | The machine, its size and its run |
 | `runner_dispatch.destroy` | The end of a machine | The machine |
 | `runner_dispatch.remove` | The removal of a registration | The repository and the id of the runner |
+| `runner_dispatch.claim` | The claim of a job from the arbiter | The run, the id of the job, and the answer |
+| `runner_dispatch.spares` | The counts of the spares for the provider | The count of the spares, and the count of the spares that are ready |
 
 - Each span is a child of the active span. A host that starts a span for its pass has all the requests of the pass in one trace.
 - The names of the attributes are those of the semantic conventions, for example `cicd.worker.name` and `cicd.pipeline.run.id`.

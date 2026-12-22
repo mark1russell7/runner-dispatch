@@ -5,6 +5,7 @@ import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-ho
 import type { ReadableSpan } from "@opentelemetry/sdk-trace";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createDispatcher } from "./dispatcher.ts";
+import type { DispatcherOptions } from "./dispatcher.ts";
 import type { JobSource, MachineProvider } from "./ports.ts";
 import { countingSuffix, fakeWorld } from "./testing.ts";
 
@@ -13,7 +14,7 @@ const NAME = "rd-100-1-00000000";
 const RUN = { "vcs.owner.name": "octo", "vcs.repository.name": "app", "cicd.pipeline.run.id": "100", "runner_dispatch.run.attempt": 1 };
 
 /** This function makes a dispatcher on a fake world with one job that waits. A test can change its two ports. */
-const stage = (change: { source?: (world: JobSource) => JobSource; provider?: (world: MachineProvider) => MachineProvider } = {}) => {
+const stage = (change: { source?: (world: JobSource) => JobSource; provider?: (world: MachineProvider) => MachineProvider; claim?: DispatcherOptions["claim"] } = {}) => {
   const clock = fakeClock(0);
   const world = fakeWorld({ clock, times: { boot: 2000, connect: 1000, destroy: 500 } });
   world.addRun({ repository: REPO, runId: 100, runAttempt: 1, event: "push", headRepository: REPO, actor: "octo", triggeringActor: "octo" }, [
@@ -27,6 +28,7 @@ const stage = (change: { source?: (world: JobSource) => JobSource; provider?: (w
     provider: change.provider?.(world.provider) ?? world.provider,
     now: () => clock.now(),
     suffix: countingSuffix(),
+    claim: change.claim,
     stopped: () => false,
   });
   return { clock, pass: () => dispatcher.pass(new AbortController().signal) };
@@ -98,6 +100,38 @@ describe("the spans of the requests of a pass", () => {
     expect(make?.events.map((event) => event.name)).toEqual(["exception"]);
     const all = await capture.spans();
     expect(JSON.stringify(all.map((span) => [span.attributes, span.status, span.events]))).not.toContain(secret);
+  });
+
+  it("gives a span to the claim of a job, with the answer of the arbiter", async () => {
+    for (const granted of [true, false]) {
+      await capture.reset();
+      const at = stage({ claim: ({ holder, seconds }) => ({ granted, holder: granted ? holder : "rdb", seconds }) });
+      await at.pass();
+      const [claim, ...more] = await named("runner_dispatch.claim");
+      expect(more).toEqual([]);
+      expect(claim?.attributes).toEqual({ ...RUN, "cicd.pipeline.task.run.id": expect.any(String), "runner_dispatch.claim.granted": granted });
+      expect(claim?.status.code).toBe(SpanStatusCode.UNSET);
+      expect(await named("runner_dispatch.make")).toHaveLength(granted ? 1 : 0);
+    }
+  });
+
+  it("sets the status ERROR for a claim with no answer and for an answer that is not a claim", async () => {
+    for (const claim of [() => Promise.reject(new TypeError("The arbiter is silent.")), () => ({}) as never]) {
+      await capture.reset();
+      const at = stage({ claim });
+      const report = await at.pass();
+      expect(report.failures.map((failure) => failure.request)).toEqual(["claim"]);
+      expect((await named("runner_dispatch.claim")).map((span) => span.status.code)).toEqual([SpanStatusCode.ERROR]);
+    }
+  });
+
+  it("gives a span to the counts of the spares, with the answer of the provider", async () => {
+    await stage({ provider: (world) => ({ ...world, spares: () => Promise.reject(new TypeError("The host gave no spares.")) }) }).pass();
+    const [failed] = await named("runner_dispatch.spares");
+    expect(failed).toMatchObject({ status: { code: SpanStatusCode.ERROR }, attributes: { "error.type": "TypeError" } });
+    await capture.reset();
+    await stage({ provider: (world) => ({ ...world, spares: () => Promise.resolve({ ready: 1, total: 2 }) }) }).pass();
+    expect((await named("runner_dispatch.spares")).map((span) => span.attributes)).toEqual([{ "runner_dispatch.spare.ready": 1, "runner_dispatch.spare.count": 2 }]);
   });
 
   it("keeps the class of the error of a request in error.type", async () => {
