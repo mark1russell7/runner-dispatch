@@ -15,12 +15,19 @@ type AlarmKind: build/index.d.ts#AlarmKind
 type AlarmNote: build/index.d.ts#AlarmNote
 type AlarmRules: build/index.d.ts#AlarmRules
 type AlarmState: build/index.d.ts#AlarmState
+type ByteSummary: build/index.d.ts#ByteSummary
 CHECK_SETTINGS_FORMAT: build/ports.chunk.d.ts#CHECK_SETTINGS_FORMAT
+CLAIM_OUTCOMES: build/index.d.ts#CLAIM_OUTCOMES
 type CheckRefusal: build/ports.chunk.d.ts#CheckRefusal
 type CheckRule: build/ports.chunk.d.ts#CheckRule
 type CheckSettings: build/ports.chunk.d.ts#CheckSettings
 type CheckSettingsDocument: build/ports.chunk.d.ts#CheckSettingsDocument
 type CheckSettingsResult: build/ports.chunk.d.ts#CheckSettingsResult
+type Claim: build/index.d.ts#Claim
+type ClaimAnswer: build/index.d.ts#ClaimAnswer
+type ClaimAsk: build/index.d.ts#ClaimAsk
+type ClaimOutcome: build/index.d.ts#ClaimOutcome
+type ClaimRequest: build/index.d.ts#ClaimRequest
 DISPATCH_CAPACITY_MAX: build/index.d.ts#DISPATCH_CAPACITY_MAX
 DISPATCH_SETTINGS_FORMAT: build/index.d.ts#DISPATCH_SETTINGS_FORMAT
 DISPATCH_STATUS_FORMAT: build/index.d.ts#DISPATCH_STATUS_FORMAT
@@ -36,6 +43,7 @@ type Dispatcher: build/index.d.ts#Dispatcher
 type DispatcherOptions: build/index.d.ts#DispatcherOptions
 type DoubleStart: build/index.d.ts#DoubleStart
 type DoubleStarts: build/index.d.ts#DoubleStarts
+type DoubleStartsStatus: build/index.d.ts#DoubleStartsStatus
 EMPTY_ALARMS: build/index.d.ts#EMPTY_ALARMS
 EMPTY_MEASURES: build/index.d.ts#EMPTY_MEASURES
 EMPTY_STATE: build/index.d.ts#EMPTY_STATE
@@ -75,21 +83,27 @@ type MachineFacts: build/index.d.ts#MachineFacts
 type MachineFirstAddress: build/index.d.ts#MachineFirstAddress
 type MachineLife: build/index.d.ts#MachineLife
 type MachineMeasure: build/index.d.ts#MachineMeasure
+type MachineMemory: build/ports.chunk.d.ts#MachineMemory
+type MachinePeak: build/index.d.ts#MachinePeak
 type MachineProvider: build/ports.chunk.d.ts#MachineProvider
 type MachineRecord: build/ports.chunk.d.ts#MachineRecord
 type MachineRequest: build/ports.chunk.d.ts#MachineRequest
 type MachineSpans: build/index.d.ts#MachineSpans
+type MachineStart: build/index.d.ts#MachineStart
 type MachineState: build/index.d.ts#MachineState
 type MachineStatus: build/ports.chunk.d.ts#MachineStatus
 type MachineStep: build/index.d.ts#MachineStep
 type MachineSummary: build/index.d.ts#MachineSummary
 type MachineTimes: build/index.d.ts#MachineTimes
 type MachineTimesResult: build/index.d.ts#MachineTimesResult
+type MachineTotalTraffic: build/index.d.ts#MachineTotalTraffic
+type MachineTraffic: build/index.d.ts#MachineTraffic
 type MachineWait: build/index.d.ts#MachineWait
 type MeasureNote: build/index.d.ts#MeasureNote
 type MeasureRecords: build/index.d.ts#MeasureRecords
 type MeasureState: build/index.d.ts#MeasureState
 type MeasureSummary: build/index.d.ts#MeasureSummary
+type MemoryRead: build/index.d.ts#MemoryRead
 type Moment: build/index.d.ts#Moment
 type NotAdmitted: build/index.d.ts#NotAdmitted
 OUTSIDE_INPUT_EVENTS: build/ports.chunk.d.ts#OUTSIDE_INPUT_EVENTS
@@ -122,16 +136,28 @@ type RunnerJob: build/index.d.ts#RunnerJob
 type RunnerRegistration: build/ports.chunk.d.ts#RunnerRegistration
 type RunnerRequest: build/ports.chunk.d.ts#RunnerRequest
 type RunnerStatus: build/index.d.ts#RunnerStatus
+SLOT_GRANT_FORMAT: build/index.d.ts#SLOT_GRANT_FORMAT
+SLOT_READS: build/index.d.ts#SLOT_READS
 SUMMARY_LEVELS: build/index.d.ts#SUMMARY_LEVELS
+type SlotGrant: build/index.d.ts#SlotGrant
+type SlotGrantResult: build/index.d.ts#SlotGrantResult
+type SlotRead: build/index.d.ts#SlotRead
+type SlotReport: build/index.d.ts#SlotReport
+type SlotStatus: build/index.d.ts#SlotStatus
 type SourceJob: build/ports.chunk.d.ts#SourceJob
 type SourceRun: build/ports.chunk.d.ts#SourceRun
 type SourceRunner: build/ports.chunk.d.ts#SourceRunner
 type Span: build/index.d.ts#Span
 type SpanSummary: build/index.d.ts#SpanSummary
+type SpareCount: build/ports.chunk.d.ts#SpareCount
+type SpareReport: build/index.d.ts#SpareReport
+type StartSummary: build/index.d.ts#StartSummary
 type StatusInput: build/index.d.ts#StatusInput
 type StopSignal: build/ports.chunk.d.ts#StopSignal
 type SummaryOptions: build/index.d.ts#SummaryOptions
 TRUST_RULES_FORMAT: build/ports.chunk.d.ts#TRUST_RULES_FORMAT
+type Traffic: build/ports.chunk.d.ts#Traffic
+type TrafficSummary: build/index.d.ts#TrafficSummary
 type TrustRules: build/ports.chunk.d.ts#TrustRules
 type TrustRulesResult: build/ports.chunk.d.ts#TrustRulesResult
 type ViewAnswer: build/ports.chunk.d.ts#ViewAnswer
@@ -143,6 +169,8 @@ admissionOf: build/index.d.ts#admissionOf
 advance: build/index.d.ts#advance
 checkJob: build/ports.chunk.d.ts#checkJob
 checkSettingsDocument: build/ports.chunk.d.ts#checkSettingsDocument
+claimSeconds: build/index.d.ts#claimSeconds
+compareGrant: build/index.d.ts#compareGrant
 countDoubleStarts: build/index.d.ts#countDoubleStarts
 createDispatcher: build/index.d.ts#createDispatcher
 decide: build/ports.chunk.d.ts#decide
@@ -157,6 +185,7 @@ isMoment: build/index.d.ts#isMoment
 isRepositoryName: build/ports.chunk.d.ts#isRepositoryName
 jobSpans: build/index.d.ts#jobSpans
 jobStarted: build/index.d.ts#jobStarted
+lifetimeOf: build/index.d.ts#lifetimeOf
 longestLife: build/index.d.ts#longestLife
 machineFacts: build/index.d.ts#machineFacts
 machineName: build/index.d.ts#machineName
@@ -169,8 +198,10 @@ parseFirstList: build/index.d.ts#parseFirstList
 parseMachineName: build/index.d.ts#parseMachineName
 parseMachineTimes: build/index.d.ts#parseMachineTimes
 parseRunLabel: build/ports.chunk.d.ts#parseRunLabel
+parseSlotGrant: build/index.d.ts#parseSlotGrant
 parseTrustRules: build/ports.chunk.d.ts#parseTrustRules
 plan: build/index.d.ts#plan
+readClaimAnswer: build/index.d.ts#readClaimAnswer
 readJobRun: build/ports.chunk.d.ts#readJobRun
 runLabel: build/ports.chunk.d.ts#runLabel
 runnerLabels: build/index.d.ts#runnerLabels
@@ -182,6 +213,7 @@ startLife: build/index.d.ts#startLife
 statusOf: build/index.d.ts#statusOf
 summarizeMeasures: build/index.d.ts#summarizeMeasures
 summarizeSpans: build/index.d.ts#summarizeSpans
+takeClaim: build/index.d.ts#takeClaim
 waitOf: build/index.d.ts#waitOf
 
 ## ./github (build/github.d.ts): names
@@ -218,10 +250,12 @@ isFolderName: build/folder.chunk.d.ts#isFolderName
 
 ## ./proxmox (build/proxmox.d.ts): names
 
+CURRENT_TEMPLATE_TAG: build/proxmox.chunk.d.ts#CURRENT_TEMPLATE_TAG
 DELIVERED_TAG: build/proxmox.chunk.d.ts#DELIVERED_TAG
 FILE_WRITE_LIMIT: build/proxmox.chunk.d.ts#FILE_WRITE_LIMIT
 MACHINE_DESCRIPTION_FORMAT: build/proxmox.chunk.d.ts#MACHINE_DESCRIPTION_FORMAT
 MACHINE_FILES: build/proxmox.chunk.d.ts#MACHINE_FILES
+MEMINFO_FILE: build/proxmox.chunk.d.ts#MEMINFO_FILE
 MachineFiles: build/proxmox.chunk.d.ts#MachineFiles
 ProxmoxAnswer: build/proxmox.chunk.d.ts#ProxmoxAnswer
 ProxmoxApi: build/proxmox.chunk.d.ts#ProxmoxApi
@@ -229,9 +263,12 @@ ProxmoxMethod: build/proxmox.chunk.d.ts#ProxmoxMethod
 ProxmoxProviderOptions: build/proxmox.chunk.d.ts#ProxmoxProviderOptions
 ProxmoxRequest: build/proxmox.chunk.d.ts#ProxmoxRequest
 ProxmoxSize: build/proxmox.chunk.d.ts#ProxmoxSize
+SPARE_DESCRIPTION_FORMAT: build/proxmox.chunk.d.ts#SPARE_DESCRIPTION_FORMAT
+SPARE_SECONDS: build/proxmox.chunk.d.ts#SPARE_SECONDS
 VMID_TRIES: build/proxmox.chunk.d.ts#VMID_TRIES
 VmidRange: build/proxmox.chunk.d.ts#VmidRange
 createProxmoxProvider: build/proxmox.chunk.d.ts#createProxmoxProvider
+guestMemoryMb: build/proxmox.chunk.d.ts#guestMemoryMb
 isVmid: build/proxmox.chunk.d.ts#isVmid
 macPrefixProblem: build/proxmox.chunk.d.ts#macPrefixProblem
 machineDescription: build/proxmox.chunk.d.ts#machineDescription
@@ -255,6 +292,7 @@ createProxmoxClient: build/proxmox-client.d.ts#createProxmoxClient
 isProxmoxToken: build/proxmox-client.d.ts#isProxmoxToken
 privilegeNeeds: build/proxmox-client.d.ts#privilegeNeeds
 proxmoxUrlProblems: build/proxmox-client.d.ts#proxmoxUrlProblems
+templateNeeds: build/proxmox-client.d.ts#templateNeeds
 
 ## ./testing (build/testing.d.ts): names
 
@@ -311,7 +349,10 @@ MACHINE_PROGRAMS: build/template.d.ts#MACHINE_PROGRAMS
 MACHINE_PROGRAM_NAMES: build/template.d.ts#MACHINE_PROGRAM_NAMES
 PACKAGE_FOLDER: build/template.d.ts#PACKAGE_FOLDER
 PATH_UNIT: build/template.d.ts#PATH_UNIT
+REFRESH_HOURS: build/template.d.ts#REFRESH_HOURS
 RUNNER_FOLDER: build/template.d.ts#RUNNER_FOLDER
+RefreshInputs: build/template.d.ts#RefreshInputs
+RefreshReport: build/template.d.ts#RefreshReport
 SMOKE_CHECKS: build/template.d.ts#SMOKE_CHECKS
 SmokeCheck: build/template.d.ts#SmokeCheck
 SmokeInputs: build/template.d.ts#SmokeInputs
@@ -327,6 +368,7 @@ VersionedDownload: build/template.d.ts#VersionedDownload
 buildTemplate: build/template.d.ts#buildTemplate
 guestCommand: build/template.d.ts#guestCommand
 installSteps: build/template.d.ts#installSteps
+refreshTemplate: build/template.d.ts#refreshTemplate
 runGuestSteps: build/template.d.ts#runGuestSteps
 smokeTemplate: build/template.d.ts#smokeTemplate
 templateOptionProblems: build/template.d.ts#templateOptionProblems
@@ -522,6 +564,52 @@ interface AlarmState {
   readonly on: readonly AlarmKind[];
 }
 
+### build/index.d.ts#ByteSummary
+interface ByteSummary {
+  readonly total: number;
+  readonly quantiles: readonly {
+    readonly p: number;
+    readonly bytes: number;
+  }[];
+}
+
+### build/index.d.ts#CLAIM_OUTCOMES
+export declare const CLAIM_OUTCOMES: readonly ClaimOutcome[];
+
+### build/index.d.ts#Claim
+interface Claim {
+  readonly repository: string;
+  readonly jobId: number;
+  readonly holder: string;
+  readonly until: number;
+}
+
+### build/index.d.ts#ClaimAnswer
+interface ClaimAnswer {
+  readonly granted: boolean;
+  readonly holder: string;
+  readonly seconds: number;
+}
+
+### build/index.d.ts#ClaimAsk
+interface ClaimAsk {
+  readonly jobId: number;
+  readonly outcome: ClaimOutcome;
+  readonly holder: string | null;
+  readonly ms: number;
+}
+
+### build/index.d.ts#ClaimOutcome
+type ClaimOutcome = "granted" | "refused" | "silent";
+
+### build/index.d.ts#ClaimRequest
+interface ClaimRequest {
+  readonly repository: string;
+  readonly jobId: number;
+  readonly holder: string;
+  readonly seconds: number;
+}
+
 ### build/index.d.ts#DISPATCH_CAPACITY_MAX
 export declare const DISPATCH_CAPACITY_MAX = 1e3;
 
@@ -556,6 +644,7 @@ interface DispatchSettings {
   readonly firstFile?: string;
   readonly peers?: readonly string[];
   readonly after?: number;
+  readonly spares?: Readonly<Record<string, number>>;
 }
 
 ### build/index.d.ts#DispatchSettingsResult
@@ -582,6 +671,8 @@ interface DispatchStatus {
   readonly stopped: boolean | null;
   readonly runners: readonly RunnerStatus[];
   readonly queue: readonly QueueStatus[];
+  readonly doubleStarts?: DoubleStartsStatus | null;
+  readonly slots?: SlotStatus;
 }
 
 ### build/index.d.ts#Dispatcher
@@ -599,9 +690,12 @@ interface DispatcherOptions<Signal extends StopSignal = StopSignal> {
   readonly source: JobSource<Signal>;
   readonly provider: MachineProvider<Signal>;
   readonly now: () => number;
+  readonly wall?: (() => number) | undefined;
   readonly suffix: () => string;
   readonly stopped: (signal: Signal) => boolean | Promise<boolean>;
   readonly firstList?: ((path: string, signal: Signal) => string | null | Promise<string | null>) | undefined;
+  readonly slots?: ((signal: Signal) => SlotGrant | Promise<SlotGrant>) | undefined;
+  readonly claim?: ((request: ClaimRequest, signal: Signal) => ClaimAnswer | Promise<ClaimAnswer>) | undefined;
 }
 
 ### build/index.d.ts#DoubleStart
@@ -617,7 +711,14 @@ interface DoubleStarts {
   readonly dispatchers: readonly string[];
   readonly jobs: number;
   readonly count: number;
+  readonly unproven: number;
   readonly doubles: readonly DoubleStart[];
+}
+
+### build/index.d.ts#DoubleStartsStatus
+interface DoubleStartsStatus {
+  readonly count: number;
+  readonly dispatchers: readonly string[];
 }
 
 ### build/index.d.ts#EMPTY_ALARMS
@@ -680,6 +781,7 @@ interface JobSight {
   readonly jobId: number;
   readonly status: JobStatus;
   readonly runner: string | null;
+  readonly name?: string;
 }
 
 ### build/index.d.ts#JobSpans
@@ -713,6 +815,7 @@ interface LastPass {
   readonly jobs: readonly Pick<SourceJob, "repository" | "runId" | "runAttempt" | "jobId" | "status" | "runner">[];
   readonly waits: readonly PlannedWait[];
   readonly runs: readonly RunRecord[];
+  readonly grant?: SlotGrant | null;
 }
 
 ### build/index.d.ts#LifeStep
@@ -787,6 +890,9 @@ type MachineEvent = "provider.made" | "provider.failed" | "runner.registered" | 
 interface MachineFacts {
   readonly ends: readonly MachineEnd[];
   readonly addresses: readonly MachineFirstAddress[];
+  readonly starts?: readonly MachineStart[];
+  readonly peaks?: readonly MachinePeak[];
+  readonly traffic: readonly MachineTotalTraffic[];
 }
 
 ### build/index.d.ts#MachineFirstAddress
@@ -811,6 +917,7 @@ interface MachineMeasure {
   readonly run: RunKey;
   readonly asked: number | null;
   readonly jobId?: number;
+  readonly epoch?: number;
   readonly made: Moment | null;
   readonly registered: Moment | null;
   readonly started: Moment | null;
@@ -818,6 +925,18 @@ interface MachineMeasure {
   readonly end: MachineEvent | null;
   readonly destroyed: Moment | null;
   readonly address?: number | null;
+  readonly spare?: true;
+  readonly job?: string;
+  readonly guestPeakMb?: number;
+  readonly traffic?: Traffic;
+}
+
+### build/index.d.ts#MachinePeak
+interface MachinePeak {
+  readonly machine: string;
+  readonly size: string | null;
+  readonly job: string | null;
+  readonly guestMb: number;
 }
 
 ### build/index.d.ts#MachineSpans
@@ -828,6 +947,14 @@ interface MachineSpans {
   readonly job: Span | null;
   readonly teardown: Span | null;
   readonly life: Span | null;
+}
+
+### build/index.d.ts#MachineStart
+interface MachineStart {
+  readonly machine: string;
+  readonly size: string | null;
+  readonly spare: boolean;
+  readonly seconds: number;
 }
 
 ### build/index.d.ts#MachineState
@@ -870,6 +997,17 @@ type MachineTimesResult = {
   readonly problems: readonly string[];
 };
 
+### build/index.d.ts#MachineTotalTraffic
+interface MachineTotalTraffic extends Traffic {
+  readonly machine: string;
+  readonly size: string | null;
+}
+
+### build/index.d.ts#MachineTraffic
+interface MachineTraffic extends Traffic {
+  readonly machine: string;
+}
+
 ### build/index.d.ts#MachineWait
 interface MachineWait {
   readonly timer: string;
@@ -911,6 +1049,14 @@ interface MeasureSummary {
   readonly period: Period | null;
   readonly machine: MachineSummary;
   readonly job: JobSummary;
+  readonly starts?: StartSummary;
+  readonly traffic?: TrafficSummary;
+}
+
+### build/index.d.ts#MemoryRead
+interface MemoryRead {
+  readonly machine: string;
+  readonly guestMb: number;
 }
 
 ### build/index.d.ts#Moment
@@ -932,6 +1078,8 @@ interface Observation {
   readonly views: readonly RepositoryObservation[];
   readonly machines: readonly ProviderMachine[] | null;
   readonly first?: readonly FirstEntry[];
+  readonly slots?: number;
+  readonly claimed?: readonly number[];
 }
 
 ### build/index.d.ts#PEER_MEASURE_FORMAT
@@ -948,12 +1096,15 @@ interface PassFailure {
 interface PassReport {
   readonly at: number;
   readonly read: number;
+  readonly epoch?: number;
   readonly listed: boolean;
   readonly viewed: readonly string[];
   readonly jobs: readonly JobSight[];
   readonly partial?: readonly RunKey[];
+  readonly memory?: readonly MemoryRead[];
   readonly asked: readonly MachineAsk[];
   readonly addresses?: readonly MachineAddress[];
+  readonly traffic?: readonly MachineTraffic[];
   readonly stopped: boolean | null;
   readonly steps: readonly LifeStep[];
   readonly adopted: readonly string[];
@@ -964,13 +1115,16 @@ interface PassReport {
   readonly wanted?: readonly WantedRun[];
   readonly first?: FirstReport;
   readonly peers?: PeerReport;
+  readonly slots?: SlotReport;
+  readonly claims?: readonly ClaimAsk[];
+  readonly spares?: SpareReport;
   readonly failures: readonly PassFailure[];
   readonly lives: readonly DispatchLife[];
   readonly cut: boolean;
 }
 
 ### build/index.d.ts#PassRequest
-type PassRequest = "stop-switch" | "machines" | "view" | "destroy" | "remove" | "register" | "make";
+type PassRequest = "stop-switch" | "machines" | "view" | "destroy" | "remove" | "claim" | "register" | "make" | "spares";
 
 ### build/index.d.ts#PeerMeasure
 interface PeerMeasure extends PeerReport {
@@ -1087,8 +1241,47 @@ interface RunnerStatus {
   readonly trust: Admission | null;
 }
 
+### build/index.d.ts#SLOT_GRANT_FORMAT
+export declare const SLOT_GRANT_FORMAT = "slot-grant/1";
+
+### build/index.d.ts#SLOT_READS
+export declare const SLOT_READS: readonly SlotRead[];
+
 ### build/index.d.ts#SUMMARY_LEVELS
 export declare const SUMMARY_LEVELS: readonly number[];
+
+### build/index.d.ts#SlotGrant
+interface SlotGrant {
+  readonly epoch: number;
+  readonly seq: number;
+  readonly slots: number;
+}
+
+### build/index.d.ts#SlotGrantResult
+type SlotGrantResult = {
+  readonly ok: true;
+  readonly grant: SlotGrant;
+} | {
+  readonly ok: false;
+  readonly problems: readonly string[];
+};
+
+### build/index.d.ts#SlotRead
+type SlotRead = "new" | "same" | "old" | "silent";
+
+### build/index.d.ts#SlotReport
+interface SlotReport {
+  readonly grant: SlotGrant | null;
+  readonly read: SlotRead;
+  readonly used: number | null;
+  readonly error: string | null;
+}
+
+### build/index.d.ts#SlotStatus
+interface SlotStatus {
+  readonly grant: SlotGrant | null;
+  readonly used: number | null;
+}
 
 ### build/index.d.ts#Span
 interface Span {
@@ -1103,6 +1296,18 @@ interface SpanSummary {
   readonly quantiles: readonly QuantileBounds[];
 }
 
+### build/index.d.ts#SpareReport
+interface SpareReport extends SpareCount {
+  readonly wanted: number;
+  readonly machines: readonly string[];
+}
+
+### build/index.d.ts#StartSummary
+interface StartSummary {
+  readonly spare: SpanSummary | null;
+  readonly fresh: SpanSummary | null;
+}
+
 ### build/index.d.ts#StatusInput
 interface StatusInput {
   readonly rules: TrustRules;
@@ -1115,6 +1320,13 @@ interface SummaryOptions {
   readonly levels?: readonly number[];
 }
 
+### build/index.d.ts#TrafficSummary
+interface TrafficSummary {
+  readonly count: number;
+  readonly received: ByteSummary;
+  readonly sent: ByteSummary;
+}
+
 ### build/index.d.ts#ViewRead
 interface ViewRead {
   readonly repository: string;
@@ -1122,7 +1334,7 @@ interface ViewRead {
 }
 
 ### build/index.d.ts#WaitReason
-type WaitReason = "trust" | "label" | "stop" | "provider" | "backoff" | "capacity" | "after";
+type WaitReason = "trust" | "label" | "stop" | "provider" | "backoff" | "capacity" | "slots" | "after" | "claim" | "arbiter";
 
 ### build/index.d.ts#WantedRun
 interface WantedRun {
@@ -1137,6 +1349,12 @@ export declare function admissionOf(rules: TrustRules, run: RunRecord): Admissio
 
 ### build/index.d.ts#advance
 export declare function advance(life: MachineLife, event: MachineEvent, at: number): MachineStep | null;
+
+### build/index.d.ts#claimSeconds
+export declare function claimSeconds(times: MachineTimes): number;
+
+### build/index.d.ts#compareGrant
+export declare function compareGrant(held: SlotGrant | null, next: SlotGrant): Exclude<SlotRead, "silent">;
 
 ### build/index.d.ts#countDoubleStarts
 export declare function countDoubleStarts(records: readonly MachineMeasure[]): DoubleStarts;
@@ -1170,6 +1388,12 @@ export declare function jobSpans(record: JobMeasure): JobSpans;
 ### build/index.d.ts#jobStarted
 export declare function jobStarted(args: readonly string[], environment: JobEnvironment, read: (path: string) => string): JobStartedResult;
 
+### build/index.d.ts#lifetimeOf
+export declare function lifetimeOf(record: MachineMeasure): {
+  readonly from: number;
+  readonly to: number;
+} | null;
+
 ### build/index.d.ts#longestLife
 export declare function longestLife(times: MachineTimes): LongestLife;
 
@@ -1200,8 +1424,14 @@ export declare function parseMachineName(prefix: string, name: string): RunLabel
 ### build/index.d.ts#parseMachineTimes
 export declare function parseMachineTimes(value: unknown): MachineTimesResult;
 
+### build/index.d.ts#parseSlotGrant
+export declare function parseSlotGrant(value: unknown): SlotGrantResult;
+
 ### build/index.d.ts#plan
 export declare function plan(state: DispatchState, seen: Observation, config: DispatchConfig): Plan;
+
+### build/index.d.ts#readClaimAnswer
+export declare function readClaimAnswer(value: unknown, request: ClaimRequest): ClaimAnswer;
 
 ### build/index.d.ts#runnerLabels
 export declare function runnerLabels(label: string, size: string): readonly string[];
@@ -1223,6 +1453,12 @@ export declare function summarizeMeasures(records: MeasureRecords, options?: Sum
 
 ### build/index.d.ts#summarizeSpans
 export declare function summarizeSpans(spans: readonly (Span | null)[], levels?: readonly number[]): SpanSummary | null;
+
+### build/index.d.ts#takeClaim
+export declare function takeClaim(book: readonly Claim[], request: ClaimRequest, now: number): {
+  readonly book: readonly Claim[];
+  readonly answer: ClaimAnswer;
+};
 
 ### build/index.d.ts#waitOf
 export declare function waitOf(state: MachineState, times: MachineTimes, fired?: number): MachineWait | null;
@@ -1299,11 +1535,17 @@ interface JobSource<Signal extends StopSignal = StopSignal> {
 ### build/ports.chunk.d.ts#JobStatus
 type JobStatus = "queued" | "in_progress" | "completed";
 
+### build/ports.chunk.d.ts#MachineMemory
+interface MachineMemory {
+  readonly guestMb: number;
+}
+
 ### build/ports.chunk.d.ts#MachineProvider
 interface MachineProvider<Signal extends StopSignal = StopSignal> {
   make(request: MachineRequest, signal: Signal): Promise<void>;
   machines(signal: Signal): Promise<readonly ProviderMachine[]>;
   destroy(name: string, signal: Signal): Promise<void>;
+  spares?(counts: Readonly<Record<string, number>>, signal: Signal): Promise<SpareCount>;
 }
 
 ### build/ports.chunk.d.ts#MachineRecord
@@ -1333,6 +1575,9 @@ interface ProviderMachine {
   readonly machine: MachineRecord;
   readonly status: MachineStatus;
   readonly address?: number | null;
+  readonly spare?: true;
+  readonly memory?: MachineMemory;
+  readonly traffic?: Traffic;
 }
 
 ### build/ports.chunk.d.ts#Refusal
@@ -1393,6 +1638,7 @@ interface RunnerRequest {
 interface SourceJob extends JobRecord {
   readonly status: JobStatus;
   readonly runner: string | null;
+  readonly name?: string;
 }
 
 ### build/ports.chunk.d.ts#SourceRun
@@ -1411,6 +1657,12 @@ interface SourceRunner {
   readonly labels?: readonly string[];
 }
 
+### build/ports.chunk.d.ts#SpareCount
+interface SpareCount {
+  readonly ready: number;
+  readonly total: number;
+}
+
 ### build/ports.chunk.d.ts#StopSignal
 interface StopSignal {
   readonly aborted: boolean;
@@ -1418,6 +1670,12 @@ interface StopSignal {
 
 ### build/ports.chunk.d.ts#TRUST_RULES_FORMAT
 declare const TRUST_RULES_FORMAT = "trust-rules/1";
+
+### build/ports.chunk.d.ts#Traffic
+interface Traffic {
+  readonly received: number;
+  readonly sent: number;
+}
 
 ### build/ports.chunk.d.ts#TrustRules
 interface TrustRules {
@@ -1513,6 +1771,7 @@ interface PrivilegeOptions {
   readonly pool: string;
   readonly sizes: Readonly<Record<string, ProxmoxSize>>;
   readonly macPrefix?: string | null;
+  readonly memory?: boolean;
 }
 
 ### build/proxmox-client.d.ts#ProxmoxClientOptions
@@ -1555,6 +1814,12 @@ export declare function privilegeNeeds(options: PrivilegeOptions): readonly Priv
 ### build/proxmox-client.d.ts#proxmoxUrlProblems
 export declare function proxmoxUrlProblems(value: unknown): string[];
 
+### build/proxmox-client.d.ts#templateNeeds
+export declare function templateNeeds(config: Readonly<Record<string, unknown>>): readonly PrivilegeNeed[];
+
+### build/proxmox.chunk.d.ts#CURRENT_TEMPLATE_TAG
+declare const CURRENT_TEMPLATE_TAG = "runner-current";
+
 ### build/proxmox.chunk.d.ts#DELIVERED_TAG
 declare const DELIVERED_TAG = "delivered";
 
@@ -1566,6 +1831,9 @@ declare const MACHINE_DESCRIPTION_FORMAT = "runner-machine/1";
 
 ### build/proxmox.chunk.d.ts#MACHINE_FILES
 declare const MACHINE_FILES: MachineFiles;
+
+### build/proxmox.chunk.d.ts#MEMINFO_FILE
+declare const MEMINFO_FILE = "/proc/meminfo";
 
 ### build/proxmox.chunk.d.ts#MachineFiles
 interface MachineFiles {
@@ -1596,6 +1864,7 @@ interface ProxmoxProviderOptions<Signal extends StopSignal = StopSignal> {
   readonly vmids?: VmidRange;
   readonly files?: MachineFiles;
   readonly macPrefix?: string;
+  readonly memory?: boolean;
   readonly problem?: (text: string) => void;
 }
 
@@ -1610,9 +1879,16 @@ interface ProxmoxRequest {
 interface ProxmoxSize {
   readonly node: string;
   readonly template: number;
+  readonly secondTemplate?: number;
   readonly cores?: number;
   readonly memory?: number;
 }
+
+### build/proxmox.chunk.d.ts#SPARE_DESCRIPTION_FORMAT
+declare const SPARE_DESCRIPTION_FORMAT = "runner-spare/1";
+
+### build/proxmox.chunk.d.ts#SPARE_SECONDS
+declare const SPARE_SECONDS = 1500;
 
 ### build/proxmox.chunk.d.ts#VMID_TRIES
 declare const VMID_TRIES = 8;
@@ -1625,6 +1901,9 @@ interface VmidRange {
 
 ### build/proxmox.chunk.d.ts#createProxmoxProvider
 declare function createProxmoxProvider<Signal extends StopSignal = StopSignal>(options: ProxmoxProviderOptions<Signal>): MachineProvider<Signal>;
+
+### build/proxmox.chunk.d.ts#guestMemoryMb
+declare function guestMemoryMb(meminfo: unknown): number | null;
 
 ### build/proxmox.chunk.d.ts#isVmid
 declare function isVmid(value: unknown): value is number;
@@ -1756,8 +2035,30 @@ export declare const PACKAGE_FOLDER: string;
 ### build/template.d.ts#PATH_UNIT
 export declare const PATH_UNIT = "runner-dispatch.path";
 
+### build/template.d.ts#REFRESH_HOURS
+export declare const REFRESH_HOURS = 20;
+
 ### build/template.d.ts#RUNNER_FOLDER
 export declare const RUNNER_FOLDER: string;
+
+### build/template.d.ts#RefreshInputs
+export interface RefreshInputs {
+  readonly slots: readonly [number, number];
+  readonly options?: TemplateOptions;
+  readonly hours?: number;
+  readonly clone?: number;
+  readonly downloads?: TemplateDownloads;
+  readonly limits?: TemplateLimits;
+}
+
+### build/template.d.ts#RefreshReport
+export interface RefreshReport {
+  readonly status: "fresh" | "rebuilt" | "busy" | "refused";
+  readonly current: number | null;
+  readonly hours: number | null;
+  readonly runnerVersion?: string;
+  readonly checks?: SmokeReport;
+}
 
 ### build/template.d.ts#SMOKE_CHECKS
 export declare const SMOKE_CHECKS: readonly SmokeCheck[];
@@ -1826,6 +2127,7 @@ export interface TemplateOptions {
   readonly bridge: string;
   readonly diskGb: number;
   readonly work: string;
+  readonly pool?: string;
 }
 
 ### build/template.d.ts#VersionedDownload
@@ -1841,6 +2143,9 @@ export declare function guestCommand(host: TemplateHost, vmid: number, argv: Arg
 
 ### build/template.d.ts#installSteps
 export declare function installSteps(downloads?: TemplateDownloads, files?: readonly GuestFile[]): GuestStep[];
+
+### build/template.d.ts#refreshTemplate
+export declare function refreshTemplate(host: TemplateHost, inputs: RefreshInputs): Promise<RefreshReport>;
 
 ### build/template.d.ts#runGuestSteps
 export declare function runGuestSteps(host: TemplateHost, vmid: number, steps: readonly GuestStep[]): Promise<string>;
@@ -1930,9 +2235,14 @@ interface FakeVm {
   memory: number;
   boot: number;
   uptime: number;
+  netin: number;
+  netout: number;
+  download: number;
   address: string | null;
   net0: string;
+  readonly scsi0: string;
   readonly files: Map<string, string>;
+  used: number | null;
 }
 
 ### build/testing.d.ts#FakeWorld

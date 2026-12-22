@@ -30,6 +30,12 @@ export interface FakeVm {
   boot: number;
   /** This field is the count of the ticks from the start of the QEMU process. One tick is one second of its uptime. */
   uptime: number;
+  /** This field is the count of the bytes that went to the guest since the start of the QEMU process. */
+  netin: number;
+  /** This field is the count of the bytes that the guest sent since the start of the QEMU process. One tick adds 1. */
+  netout: number;
+  /** This field is the count of the bytes that go to the guest in one tick. A test sets it. */
+  download: number;
   /** This field is the IPv4 address that the guest agent shows, or `null` when the DHCP server gave none. */
   address: string | null;
   /**
@@ -37,8 +43,15 @@ export interface FakeVm {
    * Each new VM gets a new MAC address, as on Proxmox VE. A clone with the VMID of an old VM also gets a new one.
    */
   net0: string;
+  /** This field is the first disk, as Proxmox VE writes it, for example `local-lvm:vm-9001-disk-0,size=8G`. */
+  readonly scsi0: string;
   /** This map has each file that the guest agent wrote, by its path. */
   readonly files: Map<string, string>;
+  /**
+   * This field is the memory in use in the guest, in MiB. The guest agent gives it in the file `/proc/meminfo`.
+   * A value of `null` gives a file with no `MemAvailable`. The default is 512.
+   */
+  used: number | null;
 }
 
 /** This type is the kind of a task of a fake Proxmox VE. */
@@ -56,7 +69,7 @@ export interface FakeProxmoxOptions {
   readonly address?: (vmid: number) => string | null;
   /**
    * This field has the privileges of the token on each path, as `GET /access/permissions` gives them. Without it, the token has each privilege
-   * of the provider on the pool and on each template. The fake does not compare a request with this field.
+   * of the provider on the pool, on each template, on the storage and on the bridge. The fake does not compare a request with this field.
    */
   readonly permissions?: Readonly<Record<string, Readonly<Record<string, 0 | 1>>>>;
 }
@@ -71,9 +84,13 @@ export const FAKE_POOL_PRIVILEGES: readonly string[] = Object.freeze([
   "VM.Config.Network",
   "VM.Config.Options",
   "VM.GuestAgent.Audit",
+  "VM.GuestAgent.FileRead",
   "VM.GuestAgent.FileWrite",
   "VM.PowerMgmt",
 ]);
+
+/** This constant is the storage of each disk of a fake Proxmox VE. */
+export const FAKE_STORAGE = "local-lvm";
 
 /** This function gives the MAC address of the VM with a count. Proxmox VE gives each new VM a random one with its prefix BC:24:11. */
 function fakeMac(count: number): string {
@@ -140,6 +157,8 @@ export function fakeProxmox(options: FakeProxmoxOptions): FakeProxmox {
   const permissions = options.permissions ?? {
     [`/pool/${options.pool}`]: held(FAKE_POOL_PRIVILEGES),
     ...Object.fromEntries(options.templates.map((template) => [`/vms/${template.vmid}`, held(["VM.Audit", "VM.Clone"])])),
+    [`/storage/${FAKE_STORAGE}`]: held(["Datastore.AllocateSpace"]),
+    "/sdn/zones/localnetwork/vmbr0": held(["SDN.Use"]),
   };
   let count = 0;
 
@@ -159,9 +178,14 @@ export function fakeProxmox(options: FakeProxmoxOptions): FakeProxmox {
     memory: 1024,
     boot: 0,
     uptime: 0,
+    netin: 0,
+    netout: 0,
+    download: 0,
     address: options.address === undefined ? `192.0.2.${vmid % 256}` : options.address(vmid),
     net0: `virtio=${fakeMac((macs += 1))},bridge=vmbr0,firewall=1`,
+    scsi0: `${FAKE_STORAGE}:${template ? "base" : "vm"}-${vmid}-disk-0,size=8G`,
     files: new Map(),
+    used: 512,
   });
   for (const template of options.templates) {
     vms.set(template.vmid, vmOf(template.vmid, template.node, true, template.agent ?? true, template.tags ?? []));
@@ -183,6 +207,8 @@ export function fakeProxmox(options: FakeProxmoxOptions): FakeProxmox {
     for (const vm of vms.values()) {
       if (vm.status !== "running") continue;
       vm.uptime += 1;
+      vm.netin += vm.download;
+      vm.netout += 1;
       if (vm.boot > 0) vm.boot -= 1;
     }
     for (const task of tasks.values()) {
@@ -211,6 +237,10 @@ export function fakeProxmox(options: FakeProxmoxOptions): FakeProxmox {
           node: vm.node,
           name: vm.name,
           status: vm.status,
+          uptime: vm.status === "running" ? vm.uptime : 0,
+          // Proxmox VE counts from the start of the VM, and it gives 0 for a stopped VM.
+          netin: vm.status === "running" ? vm.netin : 0,
+          netout: vm.status === "running" ? vm.netout : 0,
           template: vm.template ? 1 : 0,
           ...(vm.pool === null ? {} : { pool: vm.pool }),
           ...(vm.tags.length === 0 ? {} : { tags: vm.tags.join(";") }),
@@ -277,10 +307,13 @@ export function fakeProxmox(options: FakeProxmoxOptions): FakeProxmox {
           cores: vm.cores,
           memory: String(vm.memory),
           net0: vm.net0,
+          scsi0: vm.scsi0,
           ...(vm.agent ? { agent: "1" } : {}),
         });
       case "PUT config": {
         if (vm.lock !== "") return locked(vm);
+        if (parameters["name"] !== undefined) vm.name = String(parameters["name"]);
+        if (parameters["description"] !== undefined) vm.description = String(parameters["description"]);
         if (parameters["cores"] !== undefined) vm.cores = Number(parameters["cores"]);
         if (parameters["memory"] !== undefined) vm.memory = Number(parameters["memory"]);
         if (parameters["net0"] !== undefined) vm.net0 = String(parameters["net0"]);
@@ -340,6 +373,14 @@ export function fakeProxmox(options: FakeProxmoxOptions): FakeProxmox {
       }
       case "POST agent/ping":
         return agentProblem(vm) ?? answer(200, { result: {} });
+      case "GET agent/file-read": {
+        const problem = agentProblem(vm);
+        if (problem !== null) return problem;
+        if (parameters["file"] !== "/proc/meminfo") return answer(500, null, `can't open file - No such file or directory`);
+        const lines = [`MemTotal:       ${vm.memory * 1024} kB`, `MemFree:        ${vm.memory * 512} kB`];
+        if (vm.used !== null) lines.push(`MemAvailable:   ${(vm.memory - vm.used) * 1024} kB`);
+        return answer(200, { content: `${lines.join("\n")}\n`, "bytes-read": lines.join("\n").length + 1 });
+      }
       case "POST agent/file-write": {
         const problem = agentProblem(vm);
         if (problem !== null) return problem;
@@ -373,6 +414,8 @@ export function fakeProxmox(options: FakeProxmoxOptions): FakeProxmox {
       const rest = parts.slice(4).join("/");
       const vm = vms.get(vmid);
       if (method === "POST" && rest === "clone") return clone(node, vm, parameters);
+      // The token has the privilege `VM.Audit` on each template, thus it can read its configuration.
+      if (vm?.template === true && method === "GET" && rest === "config") return onVm(method, node, vm, rest, parameters);
       if (vm === undefined || vm.pool !== options.pool) return denied(vmid, "VM.Audit");
       return onVm(method, node, vm, rest, parameters);
     }

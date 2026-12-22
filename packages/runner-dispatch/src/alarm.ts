@@ -2,6 +2,7 @@ import type { PassReport } from "./dispatcher.ts";
 import type { MachineEvent } from "./lifecycle.ts";
 import type { MeasureNote, MeasureState } from "./measures.ts";
 import type { WaitReason } from "./plan.ts";
+import type { Traffic } from "./ports.ts";
 
 /**
  * This type names an alarm of the dispatcher:
@@ -61,7 +62,7 @@ export interface AlarmNote {
 }
 
 /** This list has the reasons of the waits that a working dispatcher ends. The other reasons are a decision: the trust rules, the labels, the stop switch or a peer. */
-const DEMAND: readonly WaitReason[] = ["provider", "backoff", "capacity"];
+const DEMAND: readonly WaitReason[] = ["provider", "backoff", "capacity", "slots", "arbiter"];
 
 const TEXT: Readonly<Record<AlarmKind, (value: number, threshold: number) => string>> = {
   "machines.unregistered": (value) =>
@@ -138,16 +139,55 @@ export interface MachineFirstAddress {
   readonly seconds: number;
 }
 
+/** This record is the start of one machine: from its request to the connection of its runner. */
+export interface MachineStart {
+  /** This field is the name of the machine. */
+  readonly machine: string;
+  /** This field is the size class of the machine. It is `null` when the records do not have it. */
+  readonly size: string | null;
+  /** This field is `true` when the provider made the machine from a spare. */
+  readonly spare: boolean;
+  /** This field is the longest time of the start, in seconds: to the end of the first read that showed the runner. */
+  readonly seconds: number;
+}
+
+/** This record is the highest memory that one machine used. */
+export interface MachinePeak {
+  /** This field is the name of the machine. */
+  readonly machine: string;
+  /** This field is the size of the machine. It is `null` when the records do not know the size. */
+  readonly size: string | null;
+  /** This field is the name of the job of the machine in its workflow. It is `null` when no view gave the name. */
+  readonly job: string | null;
+  /** This field is the highest memory in use in the guest, in MiB. */
+  readonly guestMb: number;
+}
+
+/** This record is the network traffic of one machine whose record is complete. */
+export interface MachineTotalTraffic extends Traffic {
+  /** This field is the name of the machine. */
+  readonly machine: string;
+  /** This field is the size class of the machine. It is `null` when the records do not have it. */
+  readonly size: string | null;
+}
+
 /** This record has the facts of one pass for the metrics of the machines. */
 export interface MachineFacts {
   /** This list has the end of each machine that ended its work in the pass. */
   readonly ends: readonly MachineEnd[];
   /** This list has the first address of each machine that the pass showed with an address first. */
   readonly addresses: readonly MachineFirstAddress[];
+  /** This optional list has the start of each machine whose runner connected in the pass. It is there only when a runner connected. */
+  readonly starts?: readonly MachineStart[];
+  /** This optional list has the peak memory of each machine whose record became complete in the pass. It is there only when a record has a peak. */
+  readonly peaks?: readonly MachinePeak[];
+  /** This list has the network traffic of each machine whose record the pass completed. A machine with no read of its traffic is not in it. */
+  readonly traffic: readonly MachineTotalTraffic[];
 }
 
 /**
- * This function gives the ends and the first addresses that one pass added to the measures. Each fact is in only one pass.
+ * This function gives the ends, the first addresses, the starts, the memory peaks and the traffic that one pass added to the measures.
+ * Each fact is in only one pass.
  *
  * @param before - The memory of the measures before the pass
  * @param note - The result of `noteReport` for the pass
@@ -156,6 +196,7 @@ export interface MachineFacts {
 export function machineFacts(before: MeasureState, note: MeasureNote): MachineFacts {
   const ends: MachineEnd[] = [];
   const addresses: MachineFirstAddress[] = [];
+  const starts: MachineStart[] = [];
   for (const record of [...note.state.machines, ...note.machines]) {
     const { machine, size, end, address } = record;
     const old = before.machines.find((each) => each.machine === machine);
@@ -163,6 +204,15 @@ export function machineFacts(before: MeasureState, note: MeasureNote): MachineFa
       ends.push({ machine, size, end, addressed: address === undefined ? null : address !== null });
     }
     if (typeof address === "number" && typeof old?.address !== "number") addresses.push({ machine, size, seconds: address });
+    const { asked, registered } = record;
+    if (asked !== null && registered !== null && (old === undefined || old.registered === null)) {
+      starts.push({ machine, size, spare: record.spare === true, seconds: Math.max(0, registered.at - asked) / 1000 });
+    }
   }
-  return { ends, addresses };
+  // The peak of a machine that is there can increase. Thus only a complete record gives it.
+  const peaks = note.machines.flatMap(({ machine, size, job, guestPeakMb }): MachinePeak[] =>
+    guestPeakMb === undefined ? [] : [{ machine, size, job: job ?? null, guestMb: guestPeakMb }],
+  );
+  const traffic = note.machines.flatMap(({ machine, size, traffic: counts }): MachineTotalTraffic[] => (counts === undefined ? [] : [{ machine, size, ...counts }]));
+  return { ends, addresses, traffic, ...(starts.length === 0 ? {} : { starts }), ...(peaks.length === 0 ? {} : { peaks }) };
 }

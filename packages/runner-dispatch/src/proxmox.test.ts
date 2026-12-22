@@ -2,13 +2,15 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { checkSettingsDocument, parseCheckSettings, type CheckSettings } from "./check.ts";
 import type { TrustRules } from "./policy.ts";
-import type { MachineProvider, MachineStatus, StopSignal } from "./ports.ts";
+import type { MachineProvider, MachineStatus, ProviderMachine, StopSignal } from "./ports.ts";
 import {
   createProxmoxProvider,
   DELIVERED_TAG,
   FILE_WRITE_LIMIT,
+  guestMemoryMb,
   MACHINE_DESCRIPTION_FORMAT,
   MACHINE_FILES,
+  MEMINFO_FILE,
   machineDescription,
   machineMac,
   macPrefixProblem,
@@ -700,7 +702,7 @@ describe("the first address of a machine", () => {
     s.fake.answerNext((request) => request.path.endsWith("/status/current"), refused);
     await make(s, record(NAME));
     await until(s, NAME, "operating");
-    expect(await listed(s)).toEqual({ machine: record(NAME), status: "operating" });
+    expect(await listed(s)).toEqual({ machine: record(NAME), status: "operating", memory: { guestMb: 512 }, traffic: expect.any(Object) });
     expect(await listed(s)).toMatchObject({ address: expect.any(Number) });
   });
 
@@ -710,7 +712,142 @@ describe("the first address of a machine", () => {
     await until(s, NAME, "operating");
     const next: Setup = { fake: s.fake, ...providerOn(s.fake) };
     const before = reads(s);
-    expect(await listed(next)).toEqual({ machine: record(NAME), status: "operating" });
+    expect(await listed(next)).toEqual({ machine: record(NAME), status: "operating", memory: { guestMb: 512 }, traffic: expect.any(Object) });
     expect(reads(s)).toBe(before);
+  });
+});
+
+describe("guestMemoryMb", () => {
+  const meminfo = (lines: readonly string[]): string => `${lines.join("\n")}\n`;
+
+  it.each<[string, unknown, number | null]>([
+    ["the total minus the available memory, in MiB", meminfo(["MemTotal:        8388608 kB", "MemFree:         1048576 kB", "MemAvailable:    5242880 kB"]), 3072],
+    ["a part of a MiB as one MiB", meminfo(["MemTotal:       2048 kB", "MemAvailable:   1023 kB"]), 2],
+    ["0 when all the memory is available", meminfo(["MemTotal: 4096 kB", "MemAvailable: 4096 kB"]), 0],
+    ["each line in any sequence, with other lines and a line end of Windows", "Active(anon):  5 kB\r\nMemAvailable:  1024 kB\r\nMemTotal:  3072 kB\r\n", 2],
+    ["null with no MemAvailable", meminfo(["MemTotal:  3072 kB", "MemFree:  1024 kB"]), null],
+    ["null with no MemTotal", meminfo(["MemAvailable:  1024 kB"]), null],
+    ["null when the available memory is more than the total", meminfo(["MemTotal:  1024 kB", "MemAvailable:  2048 kB"]), null],
+    ["null for a value with another unit", meminfo(["MemTotal:  3 MB", "MemAvailable:  1 MB"]), null],
+    ["null for a value that is not text", { content: "MemTotal: 1 kB" }, null],
+  ])("gives %s", (_name, text, expected) => {
+    expect(guestMemoryMb(text)).toBe(expected);
+  });
+});
+
+describe("the memory of a machine", () => {
+  const reads = (fake: FakeProxmox): ProxmoxRequest[] => fake.requests.filter((request) => request.path.endsWith("/agent/file-read"));
+
+  it("read the memory of each operating machine at each list, and give it with the machine", async () => {
+    const s = setup();
+    await make(s, record(NAME));
+    await until(s, NAME, "operating");
+    // The machine is not operating before the last list. Thus it has no read before the last list.
+    expect(reads(s.fake)).toHaveLength(1);
+    expect(reads(s.fake)[0]?.method).toBe("GET");
+    expect(reads(s.fake)[0]?.parameters).toEqual({ file: MEMINFO_FILE });
+    const vm = vmNamed(s.fake, NAME)!;
+    vm.used = 1500;
+    expect((await s.provider.machines(SIGNAL)).find((each) => each.machine.name === NAME)?.memory).toEqual({ guestMb: 1500 });
+    vm.used = 700;
+    expect((await s.provider.machines(SIGNAL)).find((each) => each.machine.name === NAME)?.memory).toEqual({ guestMb: 700 });
+    expect(s.problems).toEqual([]);
+  });
+
+  it("give no memory for a failed read, tell only the first failure of a sequence, and read again at the next list", async () => {
+    const s = setup();
+    await make(s, record(NAME));
+    await until(s, NAME, "operating");
+    const vm = vmNamed(s.fake, NAME)!;
+    const isRead = (request: ProxmoxRequest): boolean => request.path.endsWith("/agent/file-read");
+    s.fake.answerNext(isRead, { status: 500, message: "QEMU guest agent is not running", data: null });
+    s.fake.answerNext(isRead, { status: 200, message: "OK", data: { content: "MemTotal: 1024 kB\n" } });
+    for (let list = 0; list < 2; list += 1) {
+      const listed = await s.provider.machines(SIGNAL);
+      expect(listed.find((each) => each.machine.name === NAME)).toEqual({ machine: record(NAME), status: "operating", address: 1, traffic: expect.any(Object) });
+    }
+    expect(s.problems).toHaveLength(1);
+    expect(s.problems[0]).toContain("did not give the memory of the machine");
+    expect(s.problems[0]).toContain("QEMU guest agent is not running");
+    vm.used = 900;
+    expect((await s.provider.machines(SIGNAL)).find((each) => each.machine.name === NAME)?.memory).toEqual({ guestMb: 900 });
+    // A failure after a good read is the first failure of a new sequence.
+    vm.used = null;
+    await s.provider.machines(SIGNAL);
+    expect(s.problems).toHaveLength(2);
+    expect(s.problems[1]).toContain("no MemTotal and MemAvailable");
+  });
+
+  it("give no memory when the read throws, and do not fail the list", async () => {
+    const s = setup();
+    await make(s, record(NAME));
+    await until(s, NAME, "operating");
+    const failing: MachineProvider = createProxmoxProvider({
+      api: {
+        request: (request, signal) =>
+          request.path.endsWith("/agent/file-read") ? Promise.reject(new Error("socket hang up")) : s.fake.api.request(request, signal),
+      },
+      pool: POOL,
+      sizes: { small: { node: NODE, template: TEMPLATE } },
+      problem: (text) => s.problems.push(text),
+    });
+    expect(await failing.machines(SIGNAL)).toEqual([{ machine: record(NAME), status: "operating", traffic: expect.any(Object) }]);
+    expect(s.problems).toEqual([`Proxmox VE did not give the memory of the machine "${NAME}": socket hang up.`]);
+  });
+
+  it("send no read with the option memory false", async () => {
+    const fake = fakeProxmox({ pool: POOL, templates: [{ vmid: TEMPLATE, node: NODE }] });
+    const provider = createProxmoxProvider({ api: fake.api, pool: POOL, sizes: { small: { node: NODE, template: TEMPLATE } }, memory: false });
+    const s: Setup = { fake, provider, problems: [] };
+    await make(s, record(NAME));
+    await until(s, NAME, "operating");
+    const listed = await provider.machines(SIGNAL);
+    expect(listed).toEqual([{ machine: record(NAME), status: "operating", address: 1, traffic: expect.any(Object) }]);
+    expect(reads(fake)).toEqual([]);
+  });
+});
+
+describe("the network traffic of a machine", () => {
+  const listed = async (s: Setup): Promise<ProviderMachine | undefined> => (await s.provider.machines(SIGNAL)).find((each) => each.machine.name === NAME);
+  const operating = async (): Promise<{ s: Setup; vm: FakeVm }> => {
+    const s = setup();
+    await make(s, record(NAME));
+    await until(s, NAME, "operating");
+    const vm = vmNamed(s.fake, NAME);
+    if (vm === undefined) throw new Error("The machine is not there.");
+    return { s, vm };
+  };
+
+  it("is the counts of the host, from the point of view of the machine, and it needs no request", async () => {
+    const { s, vm } = await operating();
+    await listed(s);
+    vm.download = 1_000_000;
+    const old = { netin: vm.netin, netout: vm.netout };
+    s.fake.tick(30);
+    const before = s.fake.requests.length;
+    expect((await listed(s))?.traffic).toEqual({ received: old.netin + 30_000_000, sent: old.netout + 30 });
+    // The one other request is the read of the memory.
+    expect(s.fake.requests.slice(before).map((request) => `${request.method} ${request.path}`)).toEqual(["GET /cluster/resources", `GET /nodes/${NODE}/qemu/${String(vm.vmid)}/agent/file-read`]);
+  });
+
+  it("is also there for a machine that another provider made, because the count starts with the machine", async () => {
+    const { s, vm } = await operating();
+    const next: Setup = { fake: s.fake, ...providerOn(s.fake) };
+    expect((await listed(next))?.traffic).toEqual({ received: vm.netin, sent: vm.netout });
+  });
+
+  it("is absent for a machine that stopped, and for a count that is not readable", async () => {
+    const { s, vm } = await operating();
+    const row = { type: "qemu", vmid: vm.vmid, node: NODE, name: NAME, pool: vm.pool, status: "running", tags: vm.tags.join(";") };
+    for (const counts of [{}, { netin: 5 }, { netin: -1, netout: 2 }, { netin: "5", netout: 2 }, { netin: 0.5, netout: 2 }]) {
+      s.fake.answerNext((request) => request.path === "/cluster/resources", { status: 200, message: "OK", data: [{ ...row, ...counts }] });
+      const machine = await listed(s);
+      expect(machine?.status).toBe("operating");
+      expect(machine, JSON.stringify(counts)).not.toHaveProperty("traffic");
+    }
+    s.fake.powerOff(vm.vmid);
+    const stopped = await listed(s);
+    expect(stopped?.status).toBe("stopped");
+    expect(stopped).not.toHaveProperty("traffic");
   });
 });

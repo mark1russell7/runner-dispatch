@@ -109,6 +109,16 @@ describe("summarizeMeasures", () => {
     expect(summary.job.run).toEqual({ count: 1, open: 0, quantiles: [{ p: 0.5, low: 100_000, high: 120_000 }] });
   });
 
+  it("compares the start time of the machines from a spare with that of the other machines", () => {
+    const quick = machine({ machine: "rd-101-1-00000001", spare: true, registered: { after: 3_000, at: 5_000 } });
+    const { starts } = summarizeMeasures({ machines: [machine(), quick], jobs: [] }, { levels: [0.5] });
+    expect(starts).toEqual({
+      spare: { count: 1, open: 0, quantiles: [{ p: 0.5, low: 2_000, high: 4_000 }] },
+      fresh: { count: 1, open: 0, quantiles: [{ p: 0.5, low: 30_000, high: 40_000 }] },
+    });
+    expect(summarizeMeasures({ machines: [machine()], jobs: [] })).not.toHaveProperty("starts");
+  });
+
   it("gives null spans and no period when there is no record", () => {
     const summary = summarizeMeasures({ machines: [], jobs: [] });
     expect(summary.period).toBeNull();
@@ -130,7 +140,11 @@ describe("the guards of the records", () => {
   it("accepts the records that the dispatcher writes, and a JSON copy of them", () => {
     expect(isMachineMeasure(machine())).toBe(true);
     expect(isMachineMeasure(machine({ jobId: 7 }))).toBe(true);
+    expect(isMachineMeasure(machine({ spare: true }))).toBe(true);
+    expect(isMachineMeasure({ ...machine(), spare: 1 })).toBe(false);
     expect(isMachineMeasure(JSON.parse(JSON.stringify(machine({ size: null, asked: null, end: null, destroyed: null }))))).toBe(true);
+    expect(isMachineMeasure(JSON.parse(JSON.stringify(machine({ job: "test", guestPeakMb: 3100 }))))).toBe(true);
+    expect(isMachineMeasure(machine({ guestPeakMb: 0 }))).toBe(true);
     expect(isJobMeasure(job())).toBe(true);
     expect(isJobMeasure(JSON.parse(JSON.stringify(job({ runner: null, started: null, completed: null, last: "in_progress" }))))).toBe(true);
     expect(isMoment({ after: null, at: 0 })).toBe(true);
@@ -151,6 +165,12 @@ describe("the guards of the records", () => {
       { ...machine(), end: "job.lost-forever" },
       { ...machine(), made: { after: 5, at: 4 } },
       { ...machine(), destroyed: { at: Number.POSITIVE_INFINITY, after: null } },
+      { ...machine(), guestPeakMb: -1 },
+      { ...machine(), guestPeakMb: "3100" },
+      { ...machine(), guestPeakMb: null },
+      { ...machine(), guestPeakMb: Number.NaN },
+      { ...machine(), job: 7 },
+      { ...machine(), job: null },
     ];
     for (const value of machines) expect(isMachineMeasure(value), JSON.stringify(value)).toBe(false);
     const jobs: unknown[] = [
@@ -164,5 +184,38 @@ describe("the guards of the records", () => {
     ];
     for (const value of jobs) expect(isJobMeasure(value), JSON.stringify(value)).toBe(false);
     for (const value of [undefined, { at: null, after: null }, { at: 1 }]) expect(isMoment(value)).toBe(false);
+  });
+});
+
+describe("the traffic of a summary", () => {
+  const withTraffic = (received: number, sent = 0): MachineMeasure => machine({ traffic: { received, sent } });
+
+  it("has the sum and the quantiles of the machines with a read of their traffic", () => {
+    const machines = [withTraffic(300, 3), machine(), withTraffic(100, 1), withTraffic(200, 2)];
+    expect(summarizeMeasures({ machines, jobs: [] }, { levels: [0.5, 1] }).traffic).toEqual({
+      count: 3,
+      received: { total: 600, quantiles: [{ p: 0.5, bytes: 200 }, { p: 1, bytes: 300 }] },
+      sent: { total: 6, quantiles: [{ p: 0.5, bytes: 2 }, { p: 1, bytes: 3 }] },
+    });
+    expect(summarizeMeasures({ machines: [machine()], jobs: [] })).not.toHaveProperty("traffic");
+  });
+
+  it("does not change with the order of the records, and each quantile is one of the counts", () => {
+    fc.assert(
+      fc.property(fc.array(fc.nat({ max: 2 ** 40 }), { minLength: 1, maxLength: 30 }), (counts) => {
+        const of = (list: readonly number[]) => summarizeMeasures({ machines: list.map((each) => withTraffic(each)), jobs: [] }).traffic?.received;
+        const received = of(counts);
+        expect(of([...counts].reverse())).toEqual(received);
+        for (const each of received?.quantiles ?? []) expect(counts).toContain(each.bytes);
+      }),
+      { seed: 20_261_222, numRuns: 100 },
+    );
+  });
+
+  it("comes only from a record with two counts of bytes", () => {
+    expect(isMachineMeasure(withTraffic(5, 6))).toBe(true);
+    for (const traffic of [null, 5, {}, { received: 5 }, { received: -1, sent: 0 }, { received: 0.5, sent: 0 }, { received: "5", sent: 0 }]) {
+      expect(isMachineMeasure({ ...machine(), traffic }), JSON.stringify(traffic)).toBe(false);
+    }
   });
 });

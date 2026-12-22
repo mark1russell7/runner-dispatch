@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkPrivileges, privilegeNeeds, type PrivilegeOptions } from "./proxmox-client.ts";
+import { checkPrivileges, privilegeNeeds, templateNeeds, type PrivilegeOptions } from "./proxmox-client.ts";
 import { FAKE_POOL_PRIVILEGES, fakeProxmox, type FakeProxmoxOptions } from "./testing.ts";
 
 const SIGNAL = { aborted: false };
@@ -11,13 +11,59 @@ const held = (privileges: readonly string[], value: 0 | 1 = 1): Readonly<Record<
 const without = (...names: string[]): readonly string[] => FAKE_POOL_PRIVILEGES.filter((each) => !names.includes(each));
 const fakeOf = (permissions?: FakeProxmoxOptions["permissions"]) =>
   fakeProxmox({ pool: "runners", templates: [{ vmid: 9000, node: "pve1" }], ...(permissions === undefined ? {} : { permissions }) });
-const templates = { [TEMPLATE]: held(["VM.Audit", "VM.Clone"]) };
+const STORAGE = "/storage/local-lvm";
+const BRIDGE = "/sdn/zones/localnetwork/vmbr0";
+const CONFIG = { method: "GET", path: "/nodes/pve1/qemu/9000/config", parameters: {} };
+const templates = { [TEMPLATE]: held(["VM.Audit", "VM.Clone"]), [STORAGE]: held(["Datastore.AllocateSpace"]), [BRIDGE]: held(["SDN.Use"]) };
 
 describe("checkPrivileges", () => {
   it("passes a token with each privilege, with one read for each path and no change", async () => {
     const fake = fakeOf();
     expect(await checkPrivileges(fake.api, { ...OPTIONS, macPrefix: "02:72:64" }, SIGNAL)).toEqual({ pass: true, problems: [] });
-    expect(fake.requests).toEqual([POOL, TEMPLATE].map((path) => ({ method: "GET", path: "/access/permissions", parameters: { path } })));
+    const read = (path: string) => ({ method: "GET", path: "/access/permissions", parameters: { path } });
+    expect(fake.requests).toEqual([read(POOL), read(TEMPLATE), CONFIG, read(STORAGE), read(BRIDGE)]);
+  });
+
+  it("refuses a token with no privilege on the storage of the template or on its bridge", async () => {
+    const given = { [POOL]: held(FAKE_POOL_PRIVILEGES), ...templates };
+    const cases: [string, string][] = [
+      [STORAGE, `The token does not have the privilege Datastore.AllocateSpace on ${STORAGE}. The provider makes the disk of each machine with it.`],
+      [BRIDGE, `The token does not have the privilege SDN.Use on ${BRIDGE}. The provider connects each machine to the bridge with it.`],
+    ];
+    for (const [path, problem] of cases) {
+      expect(await checkPrivileges(fakeOf({ ...given, [path]: {} }).api, OPTIONS, SIGNAL)).toEqual({ pass: false, problems: [problem] });
+    }
+  });
+
+  it("gives a problem when Proxmox VE does not give the configuration of a template", async () => {
+    const fake = fakeOf();
+    fake.answerNext((request) => request.path === CONFIG.path, { status: 500, message: "no such VM", data: null });
+    expect(await checkPrivileges(fake.api, OPTIONS, SIGNAL)).toEqual({
+      pass: false,
+      problems: ['Proxmox VE did not give the configuration of the template 9000: the status 500, "no such VM".'],
+    });
+  });
+
+  it("reads the storage of each disk and the bridge of each network device, with no need for a CD-ROM drive or a bridge of another zone", () => {
+    const config = {
+      cores: 2,
+      boot: "order=scsi0",
+      scsi0: "fast:base-9000-disk-0,size=8G",
+      virtio1: "file=slow:base-9000-disk-1,size=8G",
+      efidisk0: "fast:base-9000-disk-2,size=4M",
+      ide2: "iso:iso/debian.iso,media=cdrom",
+      ide3: "none,media=cdrom",
+      net0: "virtio=BC:24:11:00:00:01,bridge=vmbr0,tag=20",
+      net1: "virtio=BC:24:11:00:00:02,bridge=vmbr1",
+      net2: "virtio=BC:24:11:00:00:03,bridge=labnet",
+    };
+    expect(templateNeeds(config).map((need) => [need.path, ...need.anyOf])).toEqual([
+      ["/storage/fast", "Datastore.AllocateSpace"],
+      ["/storage/slow", "Datastore.AllocateSpace"],
+      ["/sdn/zones/localnetwork/vmbr0/20", "SDN.Use"],
+      ["/sdn/zones/localnetwork/vmbr1", "SDN.Use"],
+    ]);
+    expect(templateNeeds({})).toEqual([]);
   });
 
   it("refuses the field macPrefix when the token has no VM.Config.Network, and passes the same token without the field", async () => {
@@ -47,7 +93,7 @@ describe("checkPrivileges", () => {
   });
 
   it("takes a privilege with the value 0: the value tells only if a path below gets the privilege", async () => {
-    const { api } = fakeOf({ [POOL]: held(FAKE_POOL_PRIVILEGES, 0), [TEMPLATE]: held(["VM.Audit", "VM.Clone"], 0) });
+    const { api } = fakeOf({ [POOL]: held(FAKE_POOL_PRIVILEGES, 0), ...templates, [TEMPLATE]: held(["VM.Audit", "VM.Clone"], 0) });
     expect((await checkPrivileges(api, OPTIONS, SIGNAL)).pass).toBe(true);
   });
 

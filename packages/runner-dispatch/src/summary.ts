@@ -1,4 +1,5 @@
 import { quantileSorted, sorted } from "@mark1russell7/rigor-statistics";
+import type { Traffic } from "./ports.ts";
 import { jobSpans, machineSpans, type JobMeasure, type MachineMeasure, type Moment, type Span } from "./measures.ts";
 
 /** This constant is the format of a summary of the measures. */
@@ -46,6 +47,24 @@ export interface JobSummary {
   readonly run: SpanSummary | null;
 }
 
+/** This record is the summary of one count of bytes over many machines. */
+export interface ByteSummary {
+  /** This field is the sum of the bytes of each machine. */
+  readonly total: number;
+  /** This field has the value of each quantile, in the order of the levels. The quantile is the nearest rank. */
+  readonly quantiles: readonly { readonly p: number; readonly bytes: number }[];
+}
+
+/** This record is the summary of the network traffic of the machines. The counts include the traffic on the local network. */
+export interface TrafficSummary {
+  /** This field is the count of the machines whose record has the traffic. */
+  readonly count: number;
+  /** This field is the summary of the bytes that the machines got. */
+  readonly received: ByteSummary;
+  /** This field is the summary of the bytes that the machines sent. */
+  readonly sent: ByteSummary;
+}
+
 /** This record is the time of the first event and of the last event of the records, in milliseconds. */
 export interface Period {
   readonly from: number;
@@ -64,6 +83,18 @@ export interface MeasureSummary {
   readonly period: Period | null;
   readonly machine: MachineSummary;
   readonly job: JobSummary;
+  /** This optional field compares the start time of the machines from a spare with that of the other machines. It is there only when a record is from a spare. */
+  readonly starts?: StartSummary;
+  /** This optional field is the summary of the network traffic of the machines. It is absent when no record has the traffic. */
+  readonly traffic?: TrafficSummary;
+}
+
+/** This record has the time from the request to the connection of the runner, for the two kinds of a start. */
+export interface StartSummary {
+  /** This field is the summary of the machines that the provider made from a spare. */
+  readonly spare: SpanSummary | null;
+  /** This field is the summary of the machines that started for their job. */
+  readonly fresh: SpanSummary | null;
 }
 
 /** This record has the records of the machines and of the jobs. */
@@ -106,6 +137,17 @@ export function summarizeSpans(spans: readonly (Span | null)[], levels: readonly
   return { count: known.length, open: known.filter((span) => span.high === null).length, quantiles };
 }
 
+const bytesOf = (counts: readonly number[], levels: readonly number[]): ByteSummary => {
+  const sizes = sorted(counts);
+  return { total: counts.reduce((a, b) => a + b, 0), quantiles: levels.map((p) => ({ p, bytes: quantileSorted(sizes, p, "nearest-rank") })) };
+};
+
+const summarizeTraffic = (records: readonly Traffic[], levels: readonly number[]): TrafficSummary => ({
+  count: records.length,
+  received: bytesOf(records.map((each) => each.received), levels),
+  sent: bytesOf(records.map((each) => each.sent), levels),
+});
+
 const momentTimes = (moment: Moment | null): readonly number[] => (moment === null ? [] : moment.after === null ? [moment.at] : [moment.after, moment.at]);
 
 const timesOf = (records: MeasureRecords): readonly number[] => [
@@ -128,6 +170,9 @@ export function summarizeMeasures(records: MeasureRecords, options: SummaryOptio
   const machines = records.machines.map(machineSpans);
   const jobs = records.jobs.map(jobSpans);
   const times = timesOf(records);
+  const startsOf = (spare: boolean): SpanSummary | null =>
+    summarizeSpans(records.machines.filter((record) => (record.spare === true) === spare).map((record) => machineSpans(record).start), levels);
+  const traffic = records.machines.flatMap((each) => (each.traffic === undefined ? [] : [each.traffic]));
   return {
     format: MEASURE_SUMMARY_FORMAT,
     machines: records.machines.length,
@@ -146,5 +191,7 @@ export function summarizeMeasures(records: MeasureRecords, options: SummaryOptio
       queue: summarizeSpans(jobs.map((each) => each.queue), levels),
       run: summarizeSpans(jobs.map((each) => each.run), levels),
     },
+    ...(records.machines.some((record) => record.spare === true) ? { starts: { spare: startsOf(true), fresh: startsOf(false) } } : {}),
+    ...(traffic.length === 0 ? {} : { traffic: summarizeTraffic(traffic, levels) }),
   };
 }

@@ -1,4 +1,4 @@
-import { createDispatcher, type AlarmNote } from "@mark1russell7/runner-dispatch";
+import { createDispatcher, type AlarmNote, type PassReport } from "@mark1russell7/runner-dispatch";
 import type { GitHubApi } from "@mark1russell7/runner-dispatch/github";
 import { countingSuffix, fakeGitHubApi, fakeProxmox, fakeWorld } from "@mark1russell7/runner-dispatch/testing";
 import { startScriptedServer, type ScriptedReply } from "@mark1russell7/rigor-testkit/http";
@@ -11,7 +11,7 @@ import { doc, REPO, SECRETS, wireOf } from "./fixtures.ts";
 import { ALARMS_PATH, dispatcherModule, type AlarmStatus } from "./procedures.ts";
 import { parseProgram, prepareProgram, readSecrets, SECRET_VARIABLES, telemetryEnvironment, type LogLine, type Secrets } from "./program.ts";
 import { PUSH_RETRY_MS } from "./push.ts";
-import { ALARM_EVENT_NAME, ALARM_METRICS, ALARM_QUERIES, ATTRIBUTES, dispatchMetrics, MACHINE_ADDRESS_METRIC, MACHINE_ENDS_METRIC, type DispatchMeter } from "./telemetry.ts";
+import { ALARM_EVENT_NAME, ALARM_METRICS, ALARM_QUERIES, ATTRIBUTES, dispatchMetrics, JOB_NAME_ATTRIBUTE, MACHINE_ADDRESS_METRIC, MACHINE_ENDS_METRIC, MACHINE_MEMORY_METRIC, MACHINE_RECEIVED_METRIC, MACHINE_SENT_METRIC, MACHINE_SPARE_ATTRIBUTE, MACHINE_START_METRIC, PASS_METRICS, SPARE_METRICS, type DispatchMeter } from "./telemetry.ts";
 
 /** This record is one value of a counter or of a histogram. */
 interface Point {
@@ -65,6 +65,7 @@ const programWith = async (
     },
     exists: () => Promise.resolve(false),
     firstList: () => Promise.resolve(null),
+    slotGrant: () => Promise.reject(new Error("The test reads no grant.")),
     log: (line) => lines.push(line),
     ...(ownMeter ? { meter: memory.meter } : {}),
     clock,
@@ -128,6 +129,22 @@ describe("a program whose machines get an address", () => {
   });
 });
 
+describe("a program whose machines get bytes from the network", () => {
+  it("records the traffic one time for each machine that is gone, in the metrics and in the log line of its record", async () => {
+    const at = await programWith("192.0.2.7");
+    await at.run(150);
+    const measures = at.lines.flatMap((line) => (line.event === "machine-measure" ? [line.record] : []));
+    expect(measures.length).toBeGreaterThanOrEqual(1);
+    const values = (name: string) => at.memory.points.filter((point) => point.name === name);
+    expect(values(MACHINE_SENT_METRIC).map((point) => point.value)).toEqual(measures.map((record) => record.traffic?.sent));
+    expect(values(MACHINE_RECEIVED_METRIC).map((point) => point.value)).toEqual(measures.map((record) => record.traffic?.received));
+    for (const point of values(MACHINE_SENT_METRIC)) {
+      expect(point.value).toBeGreaterThan(0);
+      expect(point.attributes).toEqual({ [ATTRIBUTES.size]: "small" });
+    }
+  });
+});
+
 describe("dispatchMetrics", () => {
   const note = (unregistered: number, starved: number): AlarmNote => ({
     state: { unregistered, starvedFrom: null, on: [] },
@@ -140,20 +157,102 @@ describe("dispatchMetrics", () => {
     const recorder = dispatchMetrics(memory.meter);
     expect(memory.gauges()).toEqual({ [ALARM_METRICS["machines.unregistered"]]: 0, [ALARM_METRICS["jobs.starved"]]: 0 });
     const ends = (["job.completed", "timer.register", "provider.failed"] as const).map((end) => ({ machine: "rd-1", size: null, end, addressed: null }));
-    recorder.record({ ends, addresses: [] }, note(2, 60));
+    recorder.record({ ends, addresses: [], traffic: [] }, note(2, 60));
     expect(memory.points.map((point) => point.attributes?.[ATTRIBUTES.end])).toEqual(["job.completed", "timer.register", "provider.failed"]);
     expect(memory.points.map((point) => point.attributes?.[ATTRIBUTES.address])).toEqual(["unknown", "unknown", "unknown"]);
     expect(memory.gauges()).toEqual({ [ALARM_METRICS["machines.unregistered"]]: 2, [ALARM_METRICS["jobs.starved"]]: 60 });
     expect(Object.fromEntries(memory.units)).toEqual({
       [MACHINE_ENDS_METRIC]: "{machine}",
       [MACHINE_ADDRESS_METRIC]: "s",
+      [MACHINE_START_METRIC]: "s",
+      [MACHINE_MEMORY_METRIC]: "By",
+      [MACHINE_RECEIVED_METRIC]: "By",
+      [MACHINE_SENT_METRIC]: "By",
       [ALARM_METRICS["machines.unregistered"]]: "{machine}",
       [ALARM_METRICS["jobs.starved"]]: "s",
+      [PASS_METRICS.duration]: "s",
+      [PASS_METRICS.failures]: "{request}",
+      [PASS_METRICS.made]: "{machine}",
+      [PASS_METRICS.destroys]: "{request}",
+      [PASS_METRICS.removals]: "{request}",
+      [PASS_METRICS.adopted]: "{machine}",
+      [PASS_METRICS.machines]: "{machine}",
+      [PASS_METRICS.waiting]: "{job}",
+      [PASS_METRICS.firstRuns]: "{run}",
+      [PASS_METRICS.firstMachines]: "{machine}",
+      [PASS_METRICS.firstBadLines]: "{line}",
+      [PASS_METRICS.machinePhase]: "s",
+      [PASS_METRICS.jobPhase]: "s",
     });
   });
 
+  it("does not count a run of the first list again after a pass that could not read its repository, the list or the machines", () => {
+    const memory = memoryMeter();
+    const recorder = dispatchMetrics(memory.meter);
+    const run = { repository: REPO, runId: 100, runAttempt: 1 };
+    const base: PassReport = {
+      at: 0,
+      read: 0,
+      listed: true,
+      viewed: [REPO],
+      jobs: [],
+      asked: [],
+      stopped: false,
+      steps: [],
+      adopted: [],
+      destroys: [],
+      removals: [],
+      made: [],
+      waits: [],
+      wanted: [{ run, rank: 1, jobs: 1, line: 1 }],
+      first: { runs: 1, made: 0, total: 0, bad: 0, error: null },
+      failures: [],
+      lives: [],
+      cut: false,
+    };
+    const none = { wanted: [], first: { runs: 0, made: 0, total: 0, bad: 0, error: null } };
+    const count = (change: Partial<PassReport>): number => {
+      recorder.record({ ends: [], addresses: [], traffic: [] }, note(0, 0), { report: { ...base, ...change }, seconds: 1, machines: [], jobs: [] });
+      return memory.points.filter((point) => point.name === PASS_METRICS.firstRuns).reduce((sum, point) => sum + point.value, 0);
+    };
+    expect(count({})).toBe(1);
+    for (const gap of [{ viewed: [] }, { first: { ...none.first, error: "no disk" } }, { listed: false }, { stopped: null }, { stopped: true }]) {
+      expect(count({ ...none, ...gap })).toBe(1);
+      expect(count({})).toBe(1);
+    }
+    // A run that left the list in a full pass, and then comes back, starts to want a machine again.
+    expect(count(none)).toBe(1);
+    expect(count({})).toBe(2);
+  });
+
+  it("gives the time of each start, with the mark of a spare", () => {
+    const memory = memoryMeter();
+    const starts = [
+      { machine: "rd-1", size: "small", spare: true, seconds: 4 },
+      { machine: "rd-2", size: null, spare: false, seconds: 40 },
+    ];
+    dispatchMetrics(memory.meter).record({ ends: [], addresses: [], traffic: [], starts }, note(0, 0));
+    expect(memory.points).toEqual([
+      { name: MACHINE_START_METRIC, value: 4, attributes: { [MACHINE_SPARE_ATTRIBUTE]: true, [ATTRIBUTES.size]: "small" } },
+      { name: MACHINE_START_METRIC, value: 40, attributes: { [MACHINE_SPARE_ATTRIBUTE]: false } },
+    ]);
+  });
+
+  it("gives the highest memory of each machine in bytes, with the name of its job", () => {
+    const memory = memoryMeter();
+    const peaks = [
+      { machine: "rd-1", size: "small", job: "e2e", guestMb: 1_024 },
+      { machine: "rd-2", size: null, job: null, guestMb: 3 },
+    ];
+    dispatchMetrics(memory.meter).record({ ends: [], addresses: [], traffic: [], peaks }, note(0, 0));
+    expect(memory.points).toEqual([
+      { name: MACHINE_MEMORY_METRIC, value: 1_073_741_824, attributes: { [ATTRIBUTES.size]: "small", [JOB_NAME_ATTRIBUTE]: "e2e" } },
+      { name: MACHINE_MEMORY_METRIC, value: 3_145_728, attributes: {} },
+    ]);
+  });
+
   it("uses the meter of the process when there is no other meter, and does nothing without an OpenTelemetry SDK", () => {
-    expect(() => dispatchMetrics().record({ ends: [{ machine: "a", size: "small", end: "job.completed", addressed: true }], addresses: [] }, note(0, 0))).not.toThrow();
+    expect(() => dispatchMetrics().record({ ends: [{ machine: "a", size: "small", end: "job.completed", addressed: true }], addresses: [], traffic: [] }, note(0, 0))).not.toThrow();
   });
 
   it("has a saved query with the threshold of each alarm", () => {
@@ -161,6 +260,33 @@ describe("dispatchMetrics", () => {
       { kind: "machines.unregistered", query: "max(runner_dispatch_machine_unregistered) >= 3" },
       { kind: "jobs.starved", query: "max(runner_dispatch_job_starved) >= 3600" },
     ]);
+  });
+});
+
+describe("a program with spares", () => {
+  const settings = { ...(doc()["settings"] as object), spares: { small: 1 } };
+
+  it("gives the counts of the spares to the gauges and to the log, one time for each change", async () => {
+    const at = await programWith("192.0.2.9", { over: { settings } });
+    await at.run(5);
+    const gauges = (): unknown => [SPARE_METRICS.wanted, SPARE_METRICS.ready, SPARE_METRICS.total].map((name) => at.memory.gauges()[name]);
+    expect(gauges()).toEqual([1, 0, 1]);
+    await at.run(60);
+    expect(gauges()).toEqual([1, 1, 1]);
+    const logged = at.lines.flatMap((line) => (line.event === "pass" && line.report.spares !== undefined ? [line.report.spares] : []));
+    expect(logged.map((each) => each.ready)).toContain(1);
+    expect(logged.length).toBeLessThan(8);
+  });
+
+  it("has no gauge of the spares without the field", async () => {
+    const at = await programWith("192.0.2.9");
+    await at.run(5);
+    expect(Object.keys(at.memory.gauges()).filter((name) => name.includes("spare"))).toEqual([]);
+  });
+
+  it("refuses the field with no Proxmox VE", () => {
+    const read = parseProgram(doc({ settings, proxmox: undefined, folder: { root: "/run/runner-dispatch/folders" } }));
+    expect(read.ok ? [] : read.problems).toEqual(["The settings have the field spares, but the document has no field proxmox. Only Proxmox VE makes spares."]);
   });
 });
 

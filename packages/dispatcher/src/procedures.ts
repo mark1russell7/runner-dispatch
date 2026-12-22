@@ -3,11 +3,13 @@
  *
  * The procedure `dispatcher.status` gives each runner machine, its job and the trust rule of its run, and the jobs that wait or are held.
  * The procedure `dispatcher.alarms` gives the value, the threshold and the state of each alarm.
+ * The procedure `dispatcher.starts` gives the last starts, thus a peer can count the double starts.
  * Each of them reads the memory of the dispatcher, and it changes nothing.
  */
 import { ALARM_KINDS, ALARM_RULES, DISPATCH_STATUS_FORMAT, MACHINE_STATES, type AlarmKind, type DispatchStatus } from "@mark1russell7/runner-dispatch";
 import { defineProcedure, type AnyProcedure, type ProcedureModule } from "@procedures/client";
 import * as z from "zod";
+import { startsProcedure, type StartSource } from "./starts.ts";
 import type { AlarmValues } from "./telemetry.ts";
 
 /** This constant is the path of the status procedure. */
@@ -27,7 +29,7 @@ const admission = z
     z.object({ trusted: z.literal(false), refusals: z.array(refusal).readonly() }).readonly(),
   ])
   .nullable();
-const waitReason = z.enum(["trust", "label", "stop", "provider", "backoff", "capacity", "after"]);
+const waitReason = z.enum(["trust", "label", "stop", "provider", "backoff", "capacity", "slots", "after", "claim", "arbiter"]);
 
 /** This schema is the status record `dispatch-status/1`, as the procedure gives it. */
 const statusSchema = z
@@ -65,6 +67,18 @@ const statusSchema = z
           .readonly(),
       )
       .readonly(),
+    doubleStarts: z
+      .object({ count: z.number().int().min(0), dispatchers: z.array(z.string()).readonly() })
+      .readonly()
+      .nullable()
+      .optional(),
+    slots: z
+      .object({
+        grant: z.object({ epoch: z.number().int().min(0), seq: z.number().int().min(0), slots: z.number().int().min(0) }).readonly().nullable(),
+        used: z.number().int().min(0).nullable(),
+      })
+      .readonly()
+      .optional(),
   })
   .readonly();
 
@@ -148,8 +162,12 @@ export function alarmsProcedure(source: AlarmSource): AnyProcedure {
  *
  * @param source - The dispatcher, or another source of its status
  * @param alarms - The source of the alarms. Without it, the module does not have the procedure `dispatcher.alarms`.
- * @returns The module `dispatcher`, with the procedure `dispatcher.status` and the procedure `dispatcher.alarms`
+ * @param starts - The memory of the last starts. Without it, the module does not have the procedure `dispatcher.starts`.
+ * @returns The module `dispatcher`, with the procedures of its sources
  */
-export function dispatcherModule(source: StatusSource, alarms?: AlarmSource): ProcedureModule {
-  return { name: "dispatcher", procedures: [statusProcedure(source), ...(alarms === undefined ? [] : [alarmsProcedure(alarms)])] };
+export function dispatcherModule(source: StatusSource, alarms?: AlarmSource, starts?: StartSource): ProcedureModule {
+  return {
+    name: "dispatcher",
+    procedures: [statusProcedure(source), ...(alarms === undefined ? [] : [alarmsProcedure(alarms)]), ...(starts === undefined ? [] : [startsProcedure(starts)])],
+  };
 }

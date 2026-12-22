@@ -2,18 +2,14 @@ import { DOUBLE_STARTS_FORMAT, MACHINE_MEASURE_FORMAT, type DoubleStarts, type M
 import { callerOf, metricsInterceptor, tracingInterceptor, type InvocationSpan } from "@procedures/client";
 import { describe, expect, it } from "vitest";
 import {
-  DOUBLE_STARTS_DISPATCHERS_METRIC,
   DOUBLE_STARTS_LOGS_MAX,
-  DOUBLE_STARTS_METRIC,
   DOUBLE_STARTS_PATH,
   doubleStartsOfLogs,
   doubleStartsProcedure,
   measuresModule,
-  observeDoubleStarts,
-  type GaugeMeter,
-  type GaugeResult,
   type LogDoubleStarts,
 } from "./double-starts.ts";
+import { DOUBLE_STARTS_DISPATCHERS_METRIC, DOUBLE_STARTS_METRIC, observeDoubleStarts, type GaugeMeter, type GaugeResult } from "./telemetry.ts";
 
 /** This function gives the log line of a machine that a dispatcher asked for a job, as the program writes it. */
 const started = (machine: string, jobId: number): string => {

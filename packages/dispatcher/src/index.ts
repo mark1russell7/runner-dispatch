@@ -2,6 +2,8 @@ import { randomBytes } from "node:crypto";
 import { delay, platformClock } from "@mark1russell7/algebra/clock";
 import {
   createDispatcher,
+  type ClaimAnswer,
+  type ClaimRequest,
   type Dispatcher,
   type DispatchSettings,
   type JobSource,
@@ -9,10 +11,13 @@ import {
   type MachineTimes,
   type PassFailure,
   type PassReport,
+  type SlotGrant,
   type TrustRules,
 } from "@mark1russell7/runner-dispatch";
 import { daemon, localDev, realClock, service, workerLoop } from "@mark1russell7/service";
 import type { CheckFn, Clock, Profile, ServiceBuilder } from "@mark1russell7/service";
+import { context, ROOT_CONTEXT, type Context } from "@opentelemetry/api";
+import { tracedPass } from "./telemetry.ts";
 
 const s = (value: number) => ({ value, unit: "s" });
 
@@ -110,6 +115,10 @@ export interface Options {
   readonly stopped: (signal: AbortSignal) => boolean | Promise<boolean>;
   /** This function reads the text of the first list at a path, or it gives `null` when the file is not there. Settings with the field `firstFile` need it. */
   readonly firstList?: ((path: string, signal: AbortSignal) => Promise<string | null>) | undefined;
+  /** This function reads the grant of slots of the host. It throws when there is no grant. Without it, only the capacity of the settings is the limit. */
+  readonly slots?: ((signal: AbortSignal) => Promise<SlotGrant>) | undefined;
+  /** This function asks the arbiter for the claim of one job. Without it, the dispatcher makes a machine with no claim. */
+  readonly claim?: ((request: ClaimRequest, signal: AbortSignal) => Promise<ClaimAnswer>) | undefined;
   /** This field has the times of the loop. */
   readonly loop: LoopTimes;
   /** This profile gives the phases of the shutdown and the effect of a second signal. */
@@ -120,6 +129,8 @@ export interface Options {
   readonly onError?: ((error: unknown, failures: number) => void) | undefined;
   /** This clock is the clock of the loop and of the dispatcher. Give the same clock to `run()`. The default is `realClock`. */
   readonly clock?: Clock | undefined;
+  /** This function gives the wall time in milliseconds of the Unix epoch. The records of two dispatchers then have one clock. The default is `Date.now`. */
+  readonly wall?: (() => number) | undefined;
   /** This function gives the random numbers of the jitter, from 0 up to 1. The default is `Math.random`. */
   readonly random?: (() => number) | undefined;
   /** This function gives the last part of the name of a new machine. The default is `randomSuffix`. */
@@ -157,7 +168,7 @@ const failureText = (failures: readonly PassFailure[]): string => {
  * @throws RangeError when the trust rules, the times of a machine or the settings are not valid
  */
 export const dispatcherFor = (
-  options: Pick<Options, "rules" | "times" | "settings" | "source" | "provider" | "stopped" | "firstList" | "clock" | "suffix">,
+  options: Pick<Options, "rules" | "times" | "settings" | "source" | "provider" | "stopped" | "firstList" | "slots" | "claim" | "clock" | "wall" | "suffix">,
 ): Dispatcher<AbortSignal> => {
   const clock = options.clock ?? realClock;
   return createDispatcher<AbortSignal>({
@@ -167,9 +178,12 @@ export const dispatcherFor = (
     source: options.source,
     provider: options.provider,
     now: () => clock.now(),
+    wall: options.wall ?? Date.now,
     suffix: options.suffix ?? randomSuffix,
     stopped: options.stopped,
     firstList: options.firstList,
+    slots: options.slots,
+    claim: options.claim,
   });
 };
 
@@ -179,6 +193,7 @@ export const dispatcherFor = (
  *
  * - A pass with a failed request is a failure of the loop. The loop then waits longer before the next pass.
  * - The check `passes-progress` fails when no pass ended in the time `pass`. It gates the liveness of the service.
+ * - Each pass has a span `runner_dispatch.pass`. The functions `onReport` and `onError` operate in the context of the pass.
  * - A shutdown leaves each machine. The next start of the service finds each machine in the list of the provider.
  *
  * @param options - The parts of a dispatcher, the times of its loop and the profile of its shutdown
@@ -196,6 +211,10 @@ export const declare = (options: Options): ServiceBuilder => {
   const stall = options.times.pass * 1000;
   const progress: CheckFn = () => (mark === null || clock.now() - mark <= stall ? "ok" : "error");
 
+  // The loop tells an error after the span of its pass ended. The context of the pass gives the error record the same trace.
+  let passContext: Context = ROOT_CONTEXT;
+  const { onError } = options;
+
   const loop = workerLoop(
     {
       worker_sleep: s(options.loop.sleep),
@@ -209,8 +228,14 @@ export const declare = (options: Options): ServiceBuilder => {
       iteration: async ({ signal }): Promise<void> => {
         mark ??= clock.now();
         try {
-          const report = await dispatcher.pass(signal);
-          options.onReport(report);
+          const report = await tracedPass(
+            options.settings.prefix,
+            () => {
+              passContext = context.active();
+              return dispatcher.pass(signal);
+            },
+            options.onReport,
+          );
           if (report.cut) throw new Error("The signal stopped the pass before each request started.");
           if (report.failures.length > 0) throw new Error(failureText(report.failures));
         } finally {
@@ -219,7 +244,7 @@ export const declare = (options: Options): ServiceBuilder => {
       },
       clock,
       random: options.random,
-      onError: options.onError,
+      onError: onError === undefined ? undefined : (error, failures) => context.with(passContext, () => onError(error, failures)),
     },
   );
 
@@ -247,13 +272,15 @@ export const declare = (options: Options): ServiceBuilder => {
 };
 
 export { ALARMS_PATH, alarmsProcedure, dispatcherModule, STATUS_PATH, statusProcedure, type AlarmSource, type AlarmStatus, type StatusSource } from "./procedures.ts";
+export { askArbiter, CLAIMS_PATH, claimsModule, memoryArbiter, type ClaimArbiter, type ClaimCall } from "./claims.ts";
+export { doubleStartWatch, startBook, STARTS_PATH, startsProcedure, type DoubleStartWatch, type StartBook, type StartSource } from "./starts.ts";
 export { diagnosticLogger, STATUS_BASE_PATH, STATUS_CALL_LIMIT_MS, STATUS_DEFAULT_HOST, STATUS_HOST, statusHost, type StatusHostOptions } from "./status-host.ts";
 
 /** This constant is the default count of passes of a round, at most. */
 export const ROUND_PASSES = 30;
 
 /** This type has the parts of a dispatcher for a round: the options of the service, with no loop and no profile. */
-export type RoundParts = Pick<Options, "rules" | "times" | "settings" | "source" | "provider" | "stopped" | "firstList" | "onReport" | "clock" | "suffix">;
+export type RoundParts = Pick<Options, "rules" | "times" | "settings" | "source" | "provider" | "stopped" | "firstList" | "slots" | "claim" | "onReport" | "clock" | "wall" | "suffix">;
 
 /** These are the options of a round. */
 export interface RoundOptions extends RoundParts {
@@ -323,28 +350,17 @@ export const round = async (options: RoundOptions, signal: AbortSignal): Promise
   if (typeof options.sleep !== "number" || !Number.isFinite(options.sleep) || options.sleep < 0) throw new RangeError("The sleep of a round is not a number from 0.");
   const clock = options.clock ?? platformClock();
   const wait = options.wait ?? ((ms: number, stop: AbortSignal) => delay(clock, ms, stop));
-  const dispatcher = createDispatcher<AbortSignal>({
-    rules: options.rules,
-    times: options.times,
-    settings: options.settings,
-    source: options.source,
-    provider: options.provider,
-    now: () => clock.now(),
-    suffix: options.suffix ?? randomSuffix,
-    stopped: options.stopped,
-    firstList: options.firstList,
-  });
+  const dispatcher = dispatcherFor({ ...options, clock });
   let failures = 0;
   for (let pass = 1; ; pass += 1) {
     if (signal.aborted) return { passes: pass - 1, end: "signal", failures };
     let report: PassReport;
     try {
-      report = await dispatcher.pass(signal);
+      report = await tracedPass(options.settings.prefix, () => dispatcher.pass(signal), options.onReport);
     } catch (error) {
       if (signal.aborted) return { passes: pass, end: "signal", failures };
       throw error;
     }
-    options.onReport(report);
     if (report.failures.length > 0) failures += 1;
     if (signal.aborted) return { passes: pass, end: "signal", failures };
     if (settled(report)) return { passes: pass, end: "settled", failures };

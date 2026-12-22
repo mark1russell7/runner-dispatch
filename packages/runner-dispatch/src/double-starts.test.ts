@@ -1,7 +1,7 @@
 import { seedOf } from "@mark1russell7/rigor-generators";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { countDoubleStarts, dispatcherOf, DOUBLE_STARTS_FORMAT, isJobStart } from "./double-starts.ts";
+import { countDoubleStarts, dispatcherOf, DOUBLE_STARTS_FORMAT, isJobStart, lifetimeOf } from "./double-starts.ts";
 import { MACHINE_MEASURE_FORMAT, type MachineMeasure } from "./measures.ts";
 
 const REPO = "octo/app";
@@ -32,6 +32,7 @@ describe("countDoubleStarts: the fixtures", () => {
       dispatchers: ["rda", "rdb"],
       jobs: 2,
       count: 1,
+      unproven: 1,
       doubles: [
         {
           run: { repository: REPO, runId: 100, runAttempt: 1 },
@@ -47,7 +48,7 @@ describe("countDoubleStarts: the fixtures", () => {
 
   it("gives the count 0 when no job id is in the records of the two dispatchers", () => {
     const records = [start("rda-100-1-00000000", 7), start("rdb-100-1-00000000", 8), start("rda-100-1-00000001", 9)];
-    expect(countDoubleStarts(records)).toEqual({ format: DOUBLE_STARTS_FORMAT, dispatchers: ["rda", "rdb"], jobs: 3, count: 0, doubles: [] });
+    expect(countDoubleStarts(records)).toEqual({ format: DOUBLE_STARTS_FORMAT, dispatchers: ["rda", "rdb"], jobs: 3, count: 0, unproven: 0, doubles: [] });
     expect(countDoubleStarts([]).count).toBe(0);
   });
 
@@ -86,6 +87,56 @@ describe("countDoubleStarts: the fixtures", () => {
   it("gives the prefix of a machine name as its dispatcher", () => {
     expect(dispatcherOf("rda-100-1-00000000")).toBe("rda");
     expect(dispatcherOf("rda")).toBe("rda");
+  });
+});
+
+/** This function gives the record of a machine that was there from one wall time to another, on a dispatcher whose clock started at `epoch`. */
+const lived = (machine: string, jobId: number, from: number, to: number | null, epoch: number): MachineMeasure =>
+  start(machine, jobId, { epoch, asked: from - epoch, ended: null, end: null, destroyed: to === null ? null : { after: to - epoch - 1, at: to - epoch } });
+
+describe("countDoubleStarts: the lives of the machines", () => {
+  const first = lived("rda-100-1-00000000", 7, 1_000_000, 1_060_000, 900_000);
+
+  it("does not count two machines of two dispatchers when the first ended before the second started, although their own clocks overlap", () => {
+    // On the clocks of the processes, the lives are 100 to 160 s and 100 to 130 s. On the wall clock, one ends before the other starts.
+    const second = lived("rdb-100-1-00000000", 7, 1_070_000, 1_100_000, 970_000);
+    expect([first.asked, second.asked]).toEqual([100_000, 100_000]);
+    expect(countDoubleStarts([first, second])).toMatchObject({ count: 0, unproven: 0, jobs: 1, dispatchers: ["rda", "rdb"] });
+  });
+
+  it("counts two machines that were there at one time, although their own clocks do not overlap", () => {
+    const second = lived("rdb-100-1-00000000", 7, 1_050_000, 1_100_000, 0);
+    expect(countDoubleStarts([first, second])).toMatchObject({ count: 1, unproven: 0 });
+  });
+
+  it("takes a machine with no end as there until now, and the end of its work as its end when the provider still shows it", () => {
+    expect(countDoubleStarts([lived("rdb-100-1-00000000", 7, 900_000, null, 0), first]).count).toBe(1);
+    const done = { ...lived("rdb-100-1-00000000", 7, 900_000, null, 0), ended: { after: 940_000, at: 950_000 } };
+    expect(countDoubleStarts([done, first]).count).toBe(0);
+    expect(lifetimeOf(done)).toEqual({ from: 900_000, to: 950_000 });
+  });
+
+  it("keeps a pair with no wall time in the count, and tells it as not proven", () => {
+    expect(countDoubleStarts([first, start("rdb-100-1-00000000", 7)])).toMatchObject({ count: 1, unproven: 1 });
+    expect(lifetimeOf(start("rdb-100-1-00000000", 7))).toBeNull();
+  });
+
+  it("names only the machines that were there together with a machine of another dispatcher", () => {
+    const early = lived("rda-100-1-00000001", 7, 500_000, 600_000, 400_000);
+    const second = lived("rdb-100-1-00000000", 7, 1_050_000, 1_100_000, 0);
+    expect(countDoubleStarts([early, first, second]).doubles[0]?.starts.map((each) => each.machine)).toEqual(["rda-100-1-00000000", "rdb-100-1-00000000"]);
+  });
+
+  it("counts the jobs with an overlap on the wall clock, for each start of the clocks", () => {
+    const life = fc.record({ prefix: fc.constantFrom("rda", "rdb"), job: fc.integer({ min: 1, max: 4 }), from: fc.integer({ min: 0, max: 100 }), length: fc.integer({ min: 1, max: 40 }) });
+    fc.assert(
+      fc.property(fc.array(life, { maxLength: 12 }), fc.integer({ min: 0, max: 1e6 }), fc.integer({ min: 0, max: 1e6 }), (rows, a, b) => {
+        const list = rows.map((row, at) => lived(`${row.prefix}-100-1-${String(at).padStart(8, "0")}`, row.job, row.from + 1e6, row.from + 1e6 + row.length, row.prefix === "rda" ? a : b));
+        const pairs = rows.flatMap((x) => rows.filter((y) => x.prefix < y.prefix && x.job === y.job && x.from < y.from + y.length && y.from < x.from + x.length).map(() => x.job));
+        expect(countDoubleStarts(list).count).toBe(new Set(pairs).size);
+      }),
+      { seed: SEED, numRuns: 500 },
+    );
   });
 });
 

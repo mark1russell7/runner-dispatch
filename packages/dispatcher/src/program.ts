@@ -8,34 +8,38 @@ import {
   noteReport,
   parseDispatchSettings,
   parseMachineTimes,
+  parseSlotGrant,
   parseTrustRules,
-  type AlarmChange,
   type AlarmState,
+  type ClaimAnswer,
   type DispatchSettings,
-  type JobMeasure,
-  type JobSpans,
-  type MachineMeasure,
+  type DispatchStatus,
   type MachineProvider,
-  type MachineSpans,
   type MachineTimes,
   type MeasureState,
   type PassReport,
-  type PeerMeasure,
+  type SlotGrant,
   type TrustRules,
 } from "@mark1russell7/runner-dispatch";
 import { createFolderProvider, type FolderStore } from "@mark1russell7/runner-dispatch/folder";
-import { checkRunnerGroup, createGitHubSource, type GitHubApi, type PartialJobList, type PartialRunList, type RunnerGroupCheck } from "@mark1russell7/runner-dispatch/github";
+import { checkRunnerGroup, createGitHubSource, type GitHubApi, type RunnerGroupCheck } from "@mark1russell7/runner-dispatch/github";
 import { createProxmoxProvider, type MachineFiles, type ProxmoxSize, type VmidRange } from "@mark1russell7/runner-dispatch/proxmox";
-import { checkPrivileges, createProxmoxClient, isProxmoxToken, proxmoxUrlProblems, type PrivilegeCheck, type ProxmoxTransport } from "@mark1russell7/runner-dispatch/proxmox-client";
-import { lint } from "@mark1russell7/service";
+import { checkPrivileges, createProxmoxClient, isProxmoxToken, proxmoxUrlProblems, type ProxmoxTransport } from "@mark1russell7/runner-dispatch/proxmox-client";
+import { lint, realClock } from "@mark1russell7/service";
 import type { Clock, Finding, Lifecycle, ProcessPort, Scenario, ServiceBuilder, ServiceDescription } from "@mark1russell7/service";
 import { probeServer } from "@mark1russell7/service/http";
+import { metrics } from "@opentelemetry/api";
 import type { ProcedureHost } from "@procedures/peer";
-import { declare, dispatcherFor, loopProblems, PROFILES, withDrain, type LoopTimes, type RoundParts, type RoundResult } from "./index.ts";
+import { declare, dispatcherFor, loopProblems, PROFILES, withDrain, type LoopTimes, type RoundParts } from "./index.ts";
+import { askArbiter, CLAIM_TIMEOUT_MS, type ClaimCall } from "./claims.ts";
+import { emitLogLine, type LogLine } from "./log-line.ts";
 import { dispatcherModule } from "./procedures.ts";
 import { createAlarmPush, type AlarmPush } from "./push.ts";
+import { doubleStartWatch, startBook, type DoubleStartWatch, type PeerStarts } from "./starts.ts";
 import { STATUS_DEFAULT_HOST, statusHost } from "./status-host.ts";
-import { dispatchMetrics, emitAlarmEvent, NO_ALARMS, type AlarmValues, type DispatchMeter, type DispatchMetrics } from "./telemetry.ts";
+import { claimMetrics, dispatchMetrics, emitAlarmEvent, METER_NAME, NO_ALARMS, observeDoubleStarts, slotMetrics, spareMetrics, type AlarmValues, type ClaimMetrics, type DispatchMeter, type DispatchMetrics, type SlotMetrics, type SpareMetrics } from "./telemetry.ts";
+
+export type { LogLine } from "./log-line.ts";
 
 const s = (value: number) => ({ value, unit: "s" });
 
@@ -94,6 +98,8 @@ export interface ProgramProxmox {
   readonly vmids: VmidRange | null;
   /** This field is the first three bytes of the MAC address of each machine, or `null` for the MAC address that Proxmox VE gives. */
   readonly macPrefix: string | null;
+  /** This field is `false` when the provider does not read the memory of the machines. */
+  readonly memory: boolean;
 }
 
 /** This record tells where the program writes the folder of each machine. A starter on the host starts each runner from its folder. */
@@ -147,6 +153,30 @@ export interface Program {
   readonly status: ProgramStatus | null;
   /** This field tells where the push of an alarm goes, or `null` for no push. */
   readonly push: ProgramPush | null;
+  /** This field tells where the program reads the starts of the other dispatchers, or `null` for no live count of the double starts. */
+  readonly doubleStarts: ProgramDoubleStarts | null;
+  /** This field tells where the program reads its grant of slots, or `null` for the capacity of the settings only. */
+  readonly slots: ProgramSlots | null;
+  /** This field tells where the arbiter of the claims is, or `null` for a dispatcher that makes machines with no claim. */
+  readonly claims: ProgramClaims | null;
+}
+
+/** This record tells where the arbiter of the claims is. */
+export interface ProgramClaims {
+  /** This field is the base URL of the host with the procedure `claims.take`. */
+  readonly url: string;
+}
+
+/** This record tells where the program reads the grant of the host. */
+export interface ProgramSlots {
+  /** This field is the absolute path of the file with the document `slot-grant/1`. The program reads it at each pass. */
+  readonly file: string;
+}
+
+/** This record names the other dispatchers of the live count of the double starts. */
+export interface ProgramDoubleStarts {
+  /** This list has the base URL of the status host of each peer, for example `http://192.0.2.7:9465/api`. */
+  readonly peers: readonly string[];
 }
 
 /** This record tells where the push of an alarm goes. The topic of ntfy is a secret, thus it is not in the document. */
@@ -168,7 +198,7 @@ export interface Secrets {
   readonly ntfy?: string | null;
 }
 
-const PROGRAM_KEYS: readonly string[] = ["format", "rules", "times", "settings", "loop", "profile", "drain", "stop", "github", "proxmox", "folder", "probes", "status", "push"];
+const PROGRAM_KEYS: readonly string[] = ["format", "rules", "times", "settings", "loop", "profile", "drain", "stop", "github", "proxmox", "folder", "probes", "status", "push", "doubleStarts", "slots", "claims"];
 
 /**
  * This constant is the longest drain of a program, in seconds.
@@ -177,10 +207,15 @@ const PROGRAM_KEYS: readonly string[] = ["format", "rules", "times", "settings",
 export const MAX_DRAIN = 60;
 const FOLDER_KEYS: readonly string[] = ["root"];
 const GITHUB_KEYS: readonly string[] = ["url", "organization", "runnerGroup", "publicRepositories"];
-const PROXMOX_KEYS: readonly string[] = ["url", "pool", "sizes", "files", "vmids", "macPrefix"];
+const PROXMOX_KEYS: readonly string[] = ["url", "pool", "sizes", "files", "vmids", "macPrefix", "memory"];
 const PROBES_KEYS: readonly string[] = ["host", "port"];
 const STATUS_KEYS: readonly string[] = ["host", "port"];
 const PUSH_KEYS: readonly string[] = ["server"];
+const DOUBLE_STARTS_KEYS: readonly string[] = ["peers"];
+const SLOTS_KEYS: readonly string[] = ["file"];
+const CLAIMS_KEYS: readonly string[] = ["url"];
+/** This constant is the most peers of the live count of the double starts. */
+export const MAX_PEERS = 8;
 /** These are the characters of a topic of ntfy that the procedure `notify.send` takes. */
 const NTFY_TOPIC = /^[A-Za-z0-9_-]{1,64}$/;
 const LOOP_KEYS: readonly string[] = ["sleep", "bound", "retry", "retryMax", "close"];
@@ -245,6 +280,8 @@ function readProxmox(value: unknown, problems: string[]): ProgramProxmox | null 
   if (vmids !== null && !isRecord(vmids)) problems.push("The field proxmox.vmids is not an object.");
   const macPrefix = value["macPrefix"] ?? null;
   if (macPrefix !== null && typeof macPrefix !== "string") problems.push("The field proxmox.macPrefix is not a text.");
+  const memory = value["memory"] ?? true;
+  if (typeof memory !== "boolean") problems.push("The field proxmox.memory is not true or false.");
   return {
     url: String(value["url"]),
     pool: String(value["pool"]),
@@ -252,6 +289,7 @@ function readProxmox(value: unknown, problems: string[]): ProgramProxmox | null 
     files: isRecord(files) ? (files as unknown as MachineFiles) : null,
     vmids: isRecord(vmids) ? (vmids as unknown as VmidRange) : null,
     macPrefix: typeof macPrefix === "string" ? macPrefix : null,
+    memory: memory !== false,
   };
 }
 
@@ -307,6 +345,52 @@ function readPush(value: unknown, problems: string[]): ProgramPush | null {
     problems.push("The field push.server is not an http or https URL with no query and no user.");
   }
   return { server: typeof server === "string" ? server.replace(/\/+$/, "") : null };
+}
+
+/** This function tells if a value is the base URL of a procedures host: an http or https URL with no query and no user. */
+const isHostUrl = (value: unknown): value is string => typeof value === "string" && /^https?:\/\/[^\s/?#@]+(\/[^\s?#]*)?$/.test(value);
+
+function readDoubleStarts(value: unknown, problems: string[]): ProgramDoubleStarts | null {
+  if (value === undefined || value === null) return null;
+  if (!isRecord(value)) {
+    problems.push("The field doubleStarts is not an object.");
+    return null;
+  }
+  problems.push(...unknownKeys(value, DOUBLE_STARTS_KEYS, "field doubleStarts"));
+  const peers: readonly unknown[] = Array.isArray(value["peers"]) ? value["peers"] : [];
+  if (peers.length < 1 || peers.length > MAX_PEERS || !peers.every(isHostUrl)) {
+    problems.push(`The field doubleStarts.peers is not a list of 1 to ${MAX_PEERS} http or https URLs with no query and no user.`);
+  }
+  return { peers: peers.map((peer) => String(peer).replace(/\/+$/, "")) };
+}
+
+function readSlots(value: unknown, problems: string[]): ProgramSlots | null {
+  if (value === undefined || value === null) return null;
+  if (!isRecord(value)) {
+    problems.push("The field slots is not an object.");
+    return null;
+  }
+  problems.push(...unknownKeys(value, SLOTS_KEYS, "field slots"));
+  if (!isAbsolutePath(value["file"])) problems.push("The field slots.file is not an absolute path.");
+  return { file: String(value["file"]) };
+}
+
+function readClaims(value: unknown, problems: string[]): ProgramClaims | null {
+  if (value === undefined || value === null) return null;
+  if (!isRecord(value)) {
+    problems.push("The field claims is not an object.");
+    return null;
+  }
+  problems.push(...unknownKeys(value, CLAIMS_KEYS, "field claims"));
+  if (!isHostUrl(value["url"])) problems.push("The field claims.url is not an http or https URL with no query and no user.");
+  return { url: String(value["url"]).replace(/\/+$/, "") };
+}
+
+/** This function reads the text of a grant. It throws for a text that is not a grant, and the dispatcher then keeps the grant that it has. */
+function grantOf(text: string): SlotGrant {
+  const read = parseSlotGrant(JSON.parse(text));
+  if (!read.ok) throw new TypeError(read.problems.join(" "));
+  return read.grant;
 }
 
 function readLoop(value: unknown, problems: string[]): LoopTimes | null {
@@ -367,6 +451,10 @@ export function parseProgram(value: unknown): Result<Program> {
     problems.push(`The field status.port is the port of the probes: ${status.port}. Give each server its own port.`);
   }
   const push = readPush(value["push"], problems);
+  const doubleStarts = readDoubleStarts(value["doubleStarts"], problems);
+  const slots = readSlots(value["slots"], problems);
+  const claims = readClaims(value["claims"], problems);
+  if (settings.ok && settings.settings.spares !== undefined && !hasProxmox) problems.push("The settings have the field spares, but the document has no field proxmox. Only Proxmox VE makes spares.");
   if (settings.ok && proxmox !== null) {
     for (const size of settings.settings.sizes) {
       if (!Object.hasOwn(proxmox.sizes, size)) problems.push(`The size ${size} of the settings has no template in the field proxmox.sizes.`);
@@ -392,6 +480,9 @@ export function parseProgram(value: unknown): Result<Program> {
       probes,
       status,
       push,
+      doubleStarts,
+      slots,
+      claims,
     },
   };
 }
@@ -427,22 +518,6 @@ export function readSecrets(env: Readonly<Record<string, string | undefined>>, n
   return { ok: true, value: { github, proxmox, ...(ntfy === null ? {} : { ntfy }) } };
 }
 
-/** This record is one line of the log of a program. No line has a secret or a one-job configuration. */
-export type LogLine =
-  | { readonly event: "pass"; readonly report: Omit<PassReport, "lives" | "jobs">; readonly machines: number; readonly jobs: number }
-  | { readonly event: "machine-measure"; readonly record: MachineMeasure; readonly spans: MachineSpans }
-  | { readonly event: "job-measure"; readonly record: JobMeasure; readonly spans: JobSpans }
-  | { readonly event: "peer-measure"; readonly record: PeerMeasure }
-  | { readonly event: "alarm"; readonly alarm: AlarmChange }
-  | { readonly event: "privileges"; readonly check: PrivilegeCheck }
-  | { readonly event: "pass-failed"; readonly failures: number; readonly text: string }
-  | { readonly event: "problem"; readonly text: string }
-  | { readonly event: "partial-run-list"; readonly list: PartialRunList }
-  | { readonly event: "partial-job-list"; readonly list: PartialJobList }
-  | { readonly event: "runner-group"; readonly check: RunnerGroupCheck }
-  | { readonly event: "round"; readonly result: RoundResult }
-  | { readonly event: "declaration"; readonly findings: readonly Pick<Finding, "rule" | "scope" | "verdict">[] };
-
 /** These are the ports of a program: the clients of the two APIs, the stop file, the log, and the parts of a test. */
 export interface ProgramPorts {
   /** This function makes the client of the REST API of GitHub. */
@@ -455,12 +530,20 @@ export interface ProgramPorts {
   readonly exists: (path: string) => Promise<boolean>;
   /** This function reads the text of the first list. It gives `null` when the file is not there. The program uses it only for settings with the field `firstFile`. */
   readonly firstList: (path: string, signal: AbortSignal) => Promise<string | null>;
-  /** This function writes one line of the log. */
+  /** This function reads the text of the grant of slots. It throws when the file is not there. The program uses it only with the field `slots`. */
+  readonly slotGrant: (path: string, signal: AbortSignal) => Promise<string>;
+  /** This function writes one line of the log. The program also writes each line of the service as an OpenTelemetry log record. */
   readonly log: (line: LogLine) => void;
   /** This meter is for a test. The default is the meter of the one OpenTelemetry context of the process. */
   readonly meter?: DispatchMeter | undefined;
   /** This clock is for a test. The default is the clock of the platform. */
   readonly clock?: Clock | undefined;
+  /** This function is for a test. It gives the wall time in milliseconds of the Unix epoch. The default is `Date.now`. */
+  readonly wall?: (() => number) | undefined;
+  /** This function is for a test. It reads the starts of one peer. The default is a call over HTTP. */
+  readonly peerStarts?: PeerStarts | undefined;
+  /** This function asks the arbiter for a claim. The default is an HTTP call. The program uses it only with the field `claims`. */
+  readonly claim?: ClaimCall | undefined;
   /** This process is for a test. The default is the process of Node.js. */
   readonly process?: ProcessPort | undefined;
   /** This function is for a test. It gives the random numbers of the jitter. */
@@ -484,21 +567,32 @@ export interface Prepared {
   readonly alarms: () => AlarmValues;
   /** This function waits until each push of an alarm that started has its end. */
   readonly pushes: () => Promise<void>;
+  /** This field is the live count of the double starts, or `null` for a program with no field `doubleStarts`. */
+  readonly doubleStarts: DoubleStartWatch | null;
   /** This field is the read-only HTTP host of the procedures, or `null` for a program with no field `status`. The service starts it. */
   readonly status: ProcedureHost | null;
 }
 
 /**
  * This function tells if a pass did something. A log keeps only these passes and the passes that change a count or a fault.
- * The counts are those of the waits and of the other dispatchers. The fault is that of the first list.
+ * The counts are those of the waits and of the other dispatchers. The fault is that of the first list or of the grant.
  */
 const busy = (report: PassReport): boolean =>
   report.stopped !== false ||
   report.cut ||
-  report.steps.length + report.adopted.length + report.destroys.length + report.removals.length + report.made.length + report.failures.length > 0;
+  report.steps.length + report.adopted.length + report.destroys.length + report.removals.length + report.made.length + report.failures.length + (report.claims ?? []).length > 0;
 
-/** This function gives the fault of the first list of a pass as one text: the count of its bad lines and its error. */
-const firstFault = ({ first }: PassReport): string => (first === undefined ? "" : `${String(first.bad)} ${first.error ?? ""}`);
+/** This function gives the faults of the first list and of the grant of a pass as one text. The number of the grant and the counts of the spares are a part, thus each change of them is in the log. */
+const quietFault = ({ first, slots, spares }: PassReport): string =>
+  [
+    ...(first === undefined ? [] : [`${String(first.bad)} ${first.error ?? ""}`]),
+    ...(slots === undefined ? [] : [`${String(slots.grant?.epoch)}.${String(slots.grant?.seq)} ${slots.error ?? ""}`]),
+    ...(spares === undefined ? [] : [`${String(spares.wanted)} ${String(spares.ready)} ${String(spares.total)}`]),
+  ].join("\n");
+
+/** This function gives each text that no log record can have: the secrets, and the secret part of a token of Proxmox VE. */
+const secretTexts = ({ github, proxmox, ntfy }: Secrets): string[] =>
+  [github, proxmox, proxmox?.slice(proxmox.indexOf("=") + 1), ntfy].filter((text) => typeof text === "string" && text !== "") as string[];
 
 /** This function gives the text of an error, for a problem. */
 const textOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -517,6 +611,13 @@ const textOf = (error: unknown): string => (error instanceof Error ? error.messa
  * @throws Error when GitHub does not answer the check of the runner group. The text of the error has no secret.
  */
 export async function prepareProgram(program: Program, secrets: Secrets, ports: ProgramPorts): Promise<Result<Prepared>> {
+  const hidden = secretTexts(secrets);
+  /** This function writes a line of the service to the log of the program and as a log record. */
+  const log = (line: LogLine): void => {
+    ports.log(line);
+    emitLogLine(line, program.settings.prefix, hidden);
+  };
+  const clock = ports.clock ?? realClock;
   const api = ports.github({ url: program.github.url, token: secrets.github });
   let group: RunnerGroupCheck | null = null;
   if (program.github.organization !== null && program.github.runnerGroup !== null) {
@@ -542,13 +643,19 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
   // The first pass makes the instruments: `run()` sets the meter provider after this function. The API of the metrics
   // gives a meter with no effect before that, and such a meter stays with no effect.
   let recorder: DispatchMetrics | null = null;
-  const problem = (text: string): void => ports.log({ event: "problem", text });
+  let slotRecorder: SlotMetrics | null = null;
+  let claimRecorder: ClaimMetrics | null = null;
+  let spareRecorder: SpareMetrics | null = null;
+  const problem = (text: string): void => log({ event: "problem", text });
   let push: AlarmPush | null = null;
   let host: ProcedureHost | null = null;
+  const book = startBook();
+  const watch = program.doubleStarts === null ? null : doubleStartWatch({ peers: program.doubleStarts.peers, own: book, read: ports.peerStarts, problem });
   if (program.push !== null) {
     const topic = secrets.ntfy ?? null;
     if (topic === null) return { ok: false, problems: [`The variable ${SECRET_VARIABLES.ntfy} is not set.`] };
-    push = createAlarmPush({ topic, server: program.push.server, prefix: program.settings.prefix, onFailure: problem });
+    // The push writes its own error record. Thus the line of the problem goes only to the log.
+    push = createAlarmPush({ topic, server: program.push.server, prefix: program.settings.prefix, onFailure: (text) => ports.log({ event: "problem", text }) });
   }
   try {
     let provider: MachineProvider<AbortSignal>;
@@ -562,6 +669,7 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
         ...(program.proxmox.files === null ? {} : { files: program.proxmox.files }),
         ...(program.proxmox.vmids === null ? {} : { vmids: program.proxmox.vmids }),
         ...(program.proxmox.macPrefix === null ? {} : { macPrefix: program.proxmox.macPrefix }),
+        memory: program.proxmox.memory,
         problem,
       });
     } else if (program.folder !== null) {
@@ -571,11 +679,16 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
     }
     const source = createGitHubSource({
       api,
-      partial: (list) => ports.log({ event: "partial-run-list", list }),
-      partialJobs: (list) => ports.log({ event: "partial-job-list", list }),
+      partial: (list) => log({ event: "partial-run-list", list }),
+      partialJobs: (list) => log({ event: "partial-job-list", list }),
       ...(program.github.organization === null ? {} : { organization: program.github.organization }),
       ...(program.github.runnerGroup === null ? {} : { runnerGroup: program.github.runnerGroup }),
     });
+    const grantFile = program.slots?.file;
+    const arbiter = program.claims?.url;
+    const askClaim = ports.claim ?? askArbiter;
+    // A pass waits for the claims. Thus the time limit is not more than one half of the time of a pass.
+    const claimLimit = Math.min(CLAIM_TIMEOUT_MS, program.times.pass * 500);
     parts = {
       rules: program.rules,
       times: program.times,
@@ -584,6 +697,9 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
       provider,
       stopped: () => ports.exists(program.stop),
       firstList: ports.firstList,
+      slots: grantFile === undefined ? undefined : async (signal) => grantOf(await ports.slotGrant(grantFile, signal)),
+      // The dispatcher examines the shape of the answer.
+      claim: arbiter === undefined ? undefined : async (request, signal) => (await askClaim(arbiter, request, signal, claimLimit)) as ClaimAnswer,
       onReport: (report) => {
         // Each pass goes into the measures. A record goes to the log when its machine or its job is complete.
         const note = noteReport(measures, report);
@@ -592,24 +708,50 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
         const alarm = noteAlarms(alarms, report);
         alarms = alarm.state;
         values = alarm.values;
-        recorder ??= dispatchMetrics(ports.meter);
-        recorder.record(facts, alarm);
+        const machines = note.machines.map((record) => ({ record, spans: machineSpans(record) }));
+        const finished = note.jobs.map((record) => ({ record, spans: jobSpans(record) }));
+        if (recorder === null) {
+          recorder = dispatchMetrics(ports.meter);
+          if (watch !== null) observeDoubleStarts(ports.meter ?? metrics.getMeter(METER_NAME), () => watch.last());
+        }
+        recorder.record(facts, alarm, {
+          report,
+          seconds: (clock.now() - report.at) / 1000,
+          machines: machines.map(({ record, spans }) => ({ size: record.size, spans })),
+          jobs: finished.map(({ spans }) => spans),
+        });
+        if (report.slots !== undefined) {
+          slotRecorder ??= slotMetrics(program.settings.prefix, ports.meter);
+          slotRecorder.record(report.slots);
+        }
+        if (report.claims !== undefined) {
+          claimRecorder ??= claimMetrics(program.settings.prefix, ports.meter);
+          claimRecorder.record(report.claims);
+        }
+        if (report.spares !== undefined) {
+          spareRecorder ??= spareMetrics(ports.meter);
+          spareRecorder.record(report.spares);
+        }
         for (const change of alarm.changes) {
-          ports.log({ event: "alarm", alarm: change });
+          log({ event: "alarm", alarm: change });
           emitAlarmEvent(change, program.settings.prefix);
         }
         push?.note(alarm, report.at);
-        for (const record of note.machines) ports.log({ event: "machine-measure", record, spans: machineSpans(record) });
-        for (const record of note.jobs) ports.log({ event: "job-measure", record, spans: jobSpans(record) });
-        if (note.peers !== undefined) ports.log({ event: "peer-measure", record: note.peers });
-        const nextFault = firstFault(report);
+        book.note(note);
+        watch?.note(report.at);
+        for (const { record, spans } of machines) log({ event: "machine-measure", record, spans });
+        for (const { record, spans } of finished) log({ event: "job-measure", record, spans });
+        if (note.peers !== undefined) log({ event: "peer-measure", record: note.peers });
+        const nextFault = quietFault(report);
         if (!busy(report) && report.waits.length === waits && nextFault === fault && note.peers === undefined) return;
         waits = report.waits.length;
         fault = nextFault;
-        const { lives, jobs, ...rest } = report;
-        ports.log({ event: "pass", report: rest, machines: lives.length, jobs: jobs.length });
+        // A read of the memory goes to the record of its machine, not to the line of the pass.
+        const { lives, jobs, memory: _memory, ...rest } = report;
+        log({ event: "pass", report: rest, machines: lives.length, jobs: jobs.length });
       },
       clock: ports.clock,
+      wall: ports.wall,
       suffix: ports.suffix,
     };
     // The host of the procedures reads the same dispatcher as the loop. Thus a status tells the state of the last pass.
@@ -619,12 +761,17 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
       dispatcher,
       loop: program.loop,
       profile: program.drain === undefined ? PROFILES[program.profile] : withDrain(PROFILES[program.profile], program.drain),
-      onError: (error, failures) => ports.log({ event: "pass-failed", failures, text: textOf(error) }),
+      onError: (error, failures) => log({ event: "pass-failed", failures, text: textOf(error) }),
       random: ports.random,
     });
     if (program.probes !== null) builder = builder.healthServer(probeServer({ host: program.probes.host, port: program.probes.port, server_retry_after: s(1) }));
     if (program.status !== null && dispatcher !== undefined) {
-      host = statusHost({ module: dispatcherModule(dispatcher, { alarms: () => values }), host: program.status.host, port: program.status.port });
+      const status = (): DispatchStatus => {
+        if (watch === null) return dispatcher.status();
+        const last = watch.last();
+        return { ...dispatcher.status(), doubleStarts: last === null ? null : { count: last.count, dispatchers: last.dispatchers } };
+      };
+      host = statusHost({ module: dispatcherModule({ status }, { alarms: () => values }, book), host: program.status.host, port: program.status.port });
       builder = host.declare(builder);
     }
   } catch (error) {
@@ -639,7 +786,7 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
   if (violated.length > 0) {
     return { ok: false, problems: violated.map((finding) => `The declaration violates the rule ${finding.rule} at ${finding.scope}.`) };
   }
-  return { ok: true, value: { builder, parts, description, findings, group, alarms: () => values, pushes: async () => push?.settled(), status: host } };
+  return { ok: true, value: { builder, parts, description, findings, group, alarms: () => values, pushes: async () => push?.settled(), doubleStarts: watch, status: host } };
 }
 
 /**
