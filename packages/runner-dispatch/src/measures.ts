@@ -1,7 +1,7 @@
 import type { JobSight, PassReport, PeerReport } from "./dispatcher.ts";
 import { MACHINE_EVENTS, type MachineEvent, type MachineState } from "./lifecycle.ts";
 import { isObject, isRepositoryName } from "./policy.ts";
-import type { JobStatus } from "./ports.ts";
+import type { JobStatus, Traffic } from "./ports.ts";
 import { foldName, isId, sameName, sameRun, type RunKey } from "./records.ts";
 
 /** This constant is the format of a record of a machine. */
@@ -71,6 +71,11 @@ export interface MachineMeasure {
    * A record with no read does not have it.
    */
   readonly guestPeakMb?: number;
+  /**
+   * This optional field is the network traffic of the machine from its start to the last read that showed it as operating.
+   * The machine can have more traffic after that read, thus each count is a lower limit. It is absent when no read showed the traffic.
+   */
+  readonly traffic?: Traffic;
 }
 
 /** This record has the times of one job, as the views of the dispatcher show it. Each time is in milliseconds of the clock of the dispatcher. */
@@ -312,6 +317,14 @@ export function noteReport(state: MeasureState, report: PassReport): MeasureNote
     machines.set(sight.runner, { ...record, job: sight.name });
   }
 
+  for (const { machine, received, sent } of report.traffic ?? []) {
+    const record = machines.get(machine);
+    if (record === undefined) continue;
+    // The counts of a machine only grow. A read with a smaller count is old, or it is from a machine that started again.
+    const old = record.traffic ?? { received: 0, sent: 0 };
+    machines.set(machine, { ...record, traffic: { received: Math.max(old.received, received), sent: Math.max(old.sent, sent) } });
+  }
+
   const finishedMachines: MachineMeasure[] = [];
   const openMachines: MachineMeasure[] = [];
   for (const record of machines.values()) {
@@ -493,6 +506,12 @@ export function isMoment(value: unknown): value is Moment {
 
 const isMomentOrNull = (value: unknown): boolean => value === null || isMoment(value);
 
+/** This function tells if a value is a record of the traffic of a machine: two counts of bytes. */
+const isTraffic = (value: unknown): boolean => {
+  const counts = fieldsOf<Traffic>(value);
+  return counts !== null && [counts.received, counts.sent].every((each) => Number.isSafeInteger(each) && (each as number) >= 0);
+};
+
 /**
  * This function tells if a value is a record `machine-measure/1`. It examines the format, the run, the event and each time.
  * A program that reads the records from a log uses it.
@@ -513,6 +532,7 @@ export function isMachineMeasure(value: unknown): value is MachineMeasure {
   if (record.spare !== undefined && record.spare !== true) return false;
   if (record.job !== undefined && typeof record.job !== "string") return false;
   if (record.guestPeakMb !== undefined && !isMegabytes(record.guestPeakMb)) return false;
+  if (record.traffic !== undefined && !isTraffic(record.traffic)) return false;
   return [record.made, record.registered, record.started, record.ended, record.destroyed].every(isMomentOrNull);
 }
 

@@ -162,12 +162,12 @@ describe("machineFacts", () => {
       state = note.state;
       return given;
     });
-    const none = { ends: [], addresses: [] };
+    const none = { ends: [], addresses: [], traffic: [] };
     expect(facts).toEqual([
       none,
       none,
-      { ends: [], addresses: [{ machine: "rd-1", size: "small", seconds: 9 }] },
-      { ends: [{ machine: "rd-1", size: "small", end: "timer.register", addressed: true }], addresses: [] },
+      { ends: [], addresses: [{ machine: "rd-1", size: "small", seconds: 9 }], traffic: [] },
+      { ends: [{ machine: "rd-1", size: "small", end: "timer.register", addressed: true }], addresses: [], traffic: [] },
       none,
       none,
     ]);
@@ -227,6 +227,27 @@ describe("machineFacts", () => {
       ],
       undefined,
     ]);
+  });
+
+  it("gives the traffic of a machine one time, in the pass that completes its record", () => {
+    const traffic = (received: number, sent: number) => [{ machine: "rd-1", received, sent }];
+    const reports = [
+      reportOf({ at: 0, made: [measureOf("rd-1")], asked: [{ machine: "rd-1", at: 0 }], lives: [lifeOf("rd-1", "asked")] }),
+      reportOf({ at: 1, traffic: traffic(500, 20), lives: [lifeOf("rd-1", "made")] }),
+      reportOf({ at: 2, traffic: traffic(9_000, 30), lives: [lifeOf("rd-1", "busy")] }),
+      // An old read has smaller counts. The record keeps the largest counts.
+      reportOf({ at: 3, traffic: traffic(700, 25), steps: [step("rd-1", "busy", "job.completed", "done")], lives: [lifeOf("rd-1", "done")] }),
+      reportOf({ at: 4, steps: [step("rd-1", "done", "provider.destroyed", "destroyed")] }),
+      reportOf({ at: 5 }),
+    ];
+    let state = EMPTY_MEASURES;
+    const facts = reports.map((report) => {
+      const note = noteReport(state, report);
+      const given = machineFacts(state, note).traffic;
+      state = note.state;
+      return given;
+    });
+    expect(facts).toEqual([[], [], [], [], [{ machine: "rd-1", size: "small", received: 9_000, sent: 30 }], []]);
   });
 
   it("tells a machine with no address, and a machine with no read", () => {

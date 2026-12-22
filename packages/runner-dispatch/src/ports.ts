@@ -132,6 +132,14 @@ export interface MachineMemory {
   readonly guestMb: number;
 }
 
+/** This record is the network traffic of a machine since its start, as its host counts it. The counts include the traffic on the local network. */
+export interface Traffic {
+  /** This field is the count of the bytes that the machine got, for example its downloads. */
+  readonly received: number;
+  /** This field is the count of the bytes that the machine sent. */
+  readonly sent: number;
+}
+
 /** This record is one machine of the provider, with its status. */
 export interface ProviderMachine {
   /** This field is the record of the machine, as the dispatcher gave it. */
@@ -148,6 +156,8 @@ export interface ProviderMachine {
   readonly spare?: true;
   /** This optional field is the memory of the machine at this list. A provider that did not read the memory does not give it. */
   readonly memory?: MachineMemory;
+  /** This optional field is the network traffic of the machine since its start. It is absent when the provider did not read it. */
+  readonly traffic?: Traffic;
 }
 
 /** This record counts the spares of a provider. A spare is a machine that started before its job, and it has no job and no credential. */

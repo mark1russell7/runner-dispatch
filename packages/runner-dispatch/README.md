@@ -686,6 +686,16 @@ A machine with no IPv4 address cannot connect its runner. The Proxmox provider t
 - The field `address` of a listed machine is the time in seconds. It is `null` while the machine has no address, and it is absent when the provider does not know it.
 - The field `addresses` of the report of a pass has each machine whose address the provider knows or did not find. The record `machine-measure/1` keeps it in its field `address`.
 
+### The network traffic of a machine
+
+Proxmox VE counts the bytes of the network of each VM from its start. The provider reads the counts from the list of the VMs, thus they need no request.
+
+- The field `traffic` of a listed machine has `received` and `sent`, in bytes. `received` is the traffic that went to the machine.
+- The field is absent when the machine does not operate, or when a count is not readable.
+- The record `machine-measure/1` keeps the largest counts in its field `traffic`. The machine can have more traffic after the last read, thus each count is a lower limit.
+- The counts include the traffic on the local network. A cache on the local network thus does not decrease `received` of a machine.
+- One machine does one job. Thus the traffic of a machine is the traffic of its boot and of its job.
+
 ### The alarms
 
 `noteAlarms` adds the report of one pass to the state of the alarms. It is a function with no effect.
@@ -709,7 +719,7 @@ for (const change of note.changes) log(change.text);
 - The time of `jobs.starved` does not run while a machine does a job. Thus a job of two hours gives no alarm.
 - A job that waits because of the trust rules, its labels, the stop switch or `settings.after` does not count.
 - The state is only in the process. After a new start, each alarm starts at 0.
-- `machineFacts` gives the ended machines and the first addresses of one pass, for the metrics of a program.
+- `machineFacts` gives the ended machines, the first addresses and the traffic of one pass, for the metrics of a program.
 
 ### The summary of the measures
 
@@ -728,6 +738,7 @@ summary.job.queue; // { count: 120, open: 3, quantiles: [{ p: 0.5, low: 41000, h
 - The low bound is the quantile of the low bounds of the spans, and the high bound is the quantile of their high bounds.
 - Each span holds its true time. Thus each pair of bounds holds the true quantile, because a sort keeps the order of each pair.
 - A span with no high bound counts in `open`. When such spans have the rank of a quantile, the quantile has no high bound.
+- The optional field `traffic` has the sum and the quantiles of the bytes that the machines got and sent. It is absent when no record has them.
 - `isMachineMeasure`, `isJobMeasure` and `isMoment` examine a record that comes from a log or from JSON.
 
 A property test holds the bounds: for random times and random spans that hold them, each pair of bounds holds the true quantile.

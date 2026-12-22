@@ -18,7 +18,7 @@ import {
 } from "./plan.ts";
 import { parseTrustRules, show, TRUST_RULES_FORMAT, type TrustRules } from "./policy.ts";
 import { inRequestSpan, noteAnswer, repositoryAttributes, REQUEST_ATTRIBUTES, runAttributes } from "./request-span.ts";
-import type { JobSource, JobStatus, MachineProvider, ProviderMachine, SpareCount, StopSignal, ViewAnswer, ViewRequest } from "./ports.ts";
+import type { JobSource, JobStatus, MachineProvider, ProviderMachine, SpareCount, StopSignal, Traffic, ViewAnswer, ViewRequest } from "./ports.ts";
 import { runLabel, sameName, sameRun, type MachineRecord, type RunKey, type RunRecord } from "./records.ts";
 import { machineName, parsePeerName, runnerLabels, settingsProblems, type DispatchSettings } from "./settings.ts";
 import { compareGrant, parseSlotGrant, SLOT_GRANT_FORMAT, type SlotGrant, type SlotRead, type SlotReport } from "./slots.ts";
@@ -104,6 +104,12 @@ export interface MemoryRead {
   readonly guestMb: number;
 }
 
+/** This record is the network traffic of one machine since its start, as a read of the provider showed it. */
+export interface MachineTraffic extends Traffic {
+  /** This field is the name of the machine. */
+  readonly machine: string;
+}
+
 /** This record tells what the provider knows of the first address of one machine. */
 export interface MachineAddress {
   /** This field is the name of the machine. */
@@ -177,6 +183,8 @@ export interface PassReport {
   readonly asked: readonly MachineAsk[];
   /** This optional list has the address of each machine that the provider read. It is there only when the provider read one. */
   readonly addresses?: readonly MachineAddress[];
+  /** This optional list has the network traffic of each machine that the provider read. It is there only when the provider read one. */
+  readonly traffic?: readonly MachineTraffic[];
   /** This field is `true` when the stop switch was on. It is `null` when the pass could not read the switch. */
   readonly stopped: boolean | null;
   /** This list has each transition of the pass, in its sequence. */
@@ -456,6 +464,10 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
       address === undefined ? [] : [{ machine: machine.name, seconds: address }],
     );
 
+    const traffic = (machines ?? []).flatMap(({ machine, traffic: counts }): MachineTraffic[] =>
+      counts === undefined ? [] : [{ machine: machine.name, received: counts.received, sent: counts.sent }],
+    );
+
     for (const [jobId, until] of others) if (until <= at) others.delete(jobId);
     const planned = plan(
       state,
@@ -624,6 +636,7 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
       ...(memory.length > 0 ? { memory } : {}),
       asked,
       ...(addresses.length === 0 ? {} : { addresses }),
+      ...(traffic.length === 0 ? {} : { traffic }),
       stopped,
       steps,
       adopted: planned.adopted,

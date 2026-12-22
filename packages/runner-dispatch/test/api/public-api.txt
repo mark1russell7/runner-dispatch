@@ -15,6 +15,7 @@ type AlarmKind: build/index.d.ts#AlarmKind
 type AlarmNote: build/index.d.ts#AlarmNote
 type AlarmRules: build/index.d.ts#AlarmRules
 type AlarmState: build/index.d.ts#AlarmState
+type ByteSummary: build/index.d.ts#ByteSummary
 CHECK_SETTINGS_FORMAT: build/ports.chunk.d.ts#CHECK_SETTINGS_FORMAT
 CLAIM_OUTCOMES: build/index.d.ts#CLAIM_OUTCOMES
 type CheckRefusal: build/ports.chunk.d.ts#CheckRefusal
@@ -95,6 +96,8 @@ type MachineStep: build/index.d.ts#MachineStep
 type MachineSummary: build/index.d.ts#MachineSummary
 type MachineTimes: build/index.d.ts#MachineTimes
 type MachineTimesResult: build/index.d.ts#MachineTimesResult
+type MachineTotalTraffic: build/index.d.ts#MachineTotalTraffic
+type MachineTraffic: build/index.d.ts#MachineTraffic
 type MachineWait: build/index.d.ts#MachineWait
 type MeasureNote: build/index.d.ts#MeasureNote
 type MeasureRecords: build/index.d.ts#MeasureRecords
@@ -153,6 +156,8 @@ type StatusInput: build/index.d.ts#StatusInput
 type StopSignal: build/ports.chunk.d.ts#StopSignal
 type SummaryOptions: build/index.d.ts#SummaryOptions
 TRUST_RULES_FORMAT: build/ports.chunk.d.ts#TRUST_RULES_FORMAT
+type Traffic: build/ports.chunk.d.ts#Traffic
+type TrafficSummary: build/index.d.ts#TrafficSummary
 type TrustRules: build/ports.chunk.d.ts#TrustRules
 type TrustRulesResult: build/ports.chunk.d.ts#TrustRulesResult
 type ViewAnswer: build/ports.chunk.d.ts#ViewAnswer
@@ -559,6 +564,15 @@ interface AlarmState {
   readonly on: readonly AlarmKind[];
 }
 
+### build/index.d.ts#ByteSummary
+interface ByteSummary {
+  readonly total: number;
+  readonly quantiles: readonly {
+    readonly p: number;
+    readonly bytes: number;
+  }[];
+}
+
 ### build/index.d.ts#CLAIM_OUTCOMES
 export declare const CLAIM_OUTCOMES: readonly ClaimOutcome[];
 
@@ -878,6 +892,7 @@ interface MachineFacts {
   readonly addresses: readonly MachineFirstAddress[];
   readonly starts?: readonly MachineStart[];
   readonly peaks?: readonly MachinePeak[];
+  readonly traffic: readonly MachineTotalTraffic[];
 }
 
 ### build/index.d.ts#MachineFirstAddress
@@ -913,6 +928,7 @@ interface MachineMeasure {
   readonly spare?: true;
   readonly job?: string;
   readonly guestPeakMb?: number;
+  readonly traffic?: Traffic;
 }
 
 ### build/index.d.ts#MachinePeak
@@ -981,6 +997,17 @@ type MachineTimesResult = {
   readonly problems: readonly string[];
 };
 
+### build/index.d.ts#MachineTotalTraffic
+interface MachineTotalTraffic extends Traffic {
+  readonly machine: string;
+  readonly size: string | null;
+}
+
+### build/index.d.ts#MachineTraffic
+interface MachineTraffic extends Traffic {
+  readonly machine: string;
+}
+
 ### build/index.d.ts#MachineWait
 interface MachineWait {
   readonly timer: string;
@@ -1023,6 +1050,7 @@ interface MeasureSummary {
   readonly machine: MachineSummary;
   readonly job: JobSummary;
   readonly starts?: StartSummary;
+  readonly traffic?: TrafficSummary;
 }
 
 ### build/index.d.ts#MemoryRead
@@ -1076,6 +1104,7 @@ interface PassReport {
   readonly memory?: readonly MemoryRead[];
   readonly asked: readonly MachineAsk[];
   readonly addresses?: readonly MachineAddress[];
+  readonly traffic?: readonly MachineTraffic[];
   readonly stopped: boolean | null;
   readonly steps: readonly LifeStep[];
   readonly adopted: readonly string[];
@@ -1289,6 +1318,13 @@ interface StatusInput {
 ### build/index.d.ts#SummaryOptions
 interface SummaryOptions {
   readonly levels?: readonly number[];
+}
+
+### build/index.d.ts#TrafficSummary
+interface TrafficSummary {
+  readonly count: number;
+  readonly received: ByteSummary;
+  readonly sent: ByteSummary;
 }
 
 ### build/index.d.ts#ViewRead
@@ -1541,6 +1577,7 @@ interface ProviderMachine {
   readonly address?: number | null;
   readonly spare?: true;
   readonly memory?: MachineMemory;
+  readonly traffic?: Traffic;
 }
 
 ### build/ports.chunk.d.ts#Refusal
@@ -1633,6 +1670,12 @@ interface StopSignal {
 
 ### build/ports.chunk.d.ts#TRUST_RULES_FORMAT
 declare const TRUST_RULES_FORMAT = "trust-rules/1";
+
+### build/ports.chunk.d.ts#Traffic
+interface Traffic {
+  readonly received: number;
+  readonly sent: number;
+}
 
 ### build/ports.chunk.d.ts#TrustRules
 interface TrustRules {
@@ -2192,6 +2235,9 @@ interface FakeVm {
   memory: number;
   boot: number;
   uptime: number;
+  netin: number;
+  netout: number;
+  download: number;
   address: string | null;
   net0: string;
   readonly scsi0: string;

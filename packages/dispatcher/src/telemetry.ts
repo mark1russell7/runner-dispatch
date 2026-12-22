@@ -47,6 +47,15 @@ export const JOB_NAME_ATTRIBUTE = "cicd.pipeline.task.name";
 /** This constant is the name of the attribute that is `true` for a machine from a spare. The count of the histogram then gives the part of the starts with a spare. */
 export const MACHINE_SPARE_ATTRIBUTE = "runner_dispatch.machine.spare";
 
+/** This constant is the name of the histogram of the bytes that a machine got from the network in its life. */
+export const MACHINE_RECEIVED_METRIC = "runner_dispatch.machine.received";
+
+/** This constant is the name of the histogram of the bytes that a machine sent to the network in its life. */
+export const MACHINE_SENT_METRIC = "runner_dispatch.machine.sent";
+
+/** This constant has the limits of the buckets of the traffic: from 10 MB to 20 GB. */
+const TRAFFIC_BUCKETS = [1e7, 3e7, 1e8, 2e8, 5e8, 1e9, 2e9, 5e9, 1e10, 2e10];
+
 /** This constant has the name of the gauge of the value of each alarm. */
 export const ALARM_METRICS: Readonly<Record<AlarmKind, string>> = Object.freeze({
   "machines.unregistered": "runner_dispatch.machine.unregistered",
@@ -306,6 +315,16 @@ export function dispatchMetrics(meter: DispatchMeter = metrics.getMeter(METER_NA
     unit: "By",
     advice: { explicitBucketBoundaries: [0.5, 1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32, 64].map((gib) => gib * 2 ** 30) },
   });
+  const received = meter.createHistogram(MACHINE_RECEIVED_METRIC, {
+    description: "The bytes that a machine got from the network, from its start to the last read of the provider.",
+    unit: "By",
+    advice: { explicitBucketBoundaries: TRAFFIC_BUCKETS },
+  });
+  const sent = meter.createHistogram(MACHINE_SENT_METRIC, {
+    description: "The bytes that a machine sent to the network, from its start to the last read of the provider.",
+    unit: "By",
+    advice: { explicitBucketBoundaries: TRAFFIC_BUCKETS },
+  });
   let values: AlarmValues = NO_ALARMS;
   meter
     .createObservableGauge(ALARM_METRICS["machines.unregistered"], {
@@ -359,6 +378,10 @@ export function dispatchMetrics(meter: DispatchMeter = metrics.getMeter(METER_NA
       for (const each of facts.addresses) address.record(each.seconds, sized(each.size));
       for (const each of facts.starts ?? []) start.record(each.seconds, { [MACHINE_SPARE_ATTRIBUTE]: each.spare, ...sized(each.size) });
       for (const each of facts.peaks ?? []) memory.record(each.guestMb * 2 ** 20, { ...sized(each.size), ...(each.job === null ? {} : { [JOB_NAME_ATTRIBUTE]: each.job }) });
+      for (const each of facts.traffic) {
+        received.record(each.received, sized(each.size));
+        sent.record(each.sent, sized(each.size));
+      }
     },
   };
 }

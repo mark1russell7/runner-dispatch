@@ -2,6 +2,7 @@ import type { PassReport } from "./dispatcher.ts";
 import type { MachineEvent } from "./lifecycle.ts";
 import type { MeasureNote, MeasureState } from "./measures.ts";
 import type { WaitReason } from "./plan.ts";
+import type { Traffic } from "./ports.ts";
 
 /**
  * This type names an alarm of the dispatcher:
@@ -162,6 +163,14 @@ export interface MachinePeak {
   readonly guestMb: number;
 }
 
+/** This record is the network traffic of one machine whose record is complete. */
+export interface MachineTotalTraffic extends Traffic {
+  /** This field is the name of the machine. */
+  readonly machine: string;
+  /** This field is the size class of the machine. It is `null` when the records do not have it. */
+  readonly size: string | null;
+}
+
 /** This record has the facts of one pass for the metrics of the machines. */
 export interface MachineFacts {
   /** This list has the end of each machine that ended its work in the pass. */
@@ -172,10 +181,13 @@ export interface MachineFacts {
   readonly starts?: readonly MachineStart[];
   /** This optional list has the peak memory of each machine whose record became complete in the pass. It is there only when a record has a peak. */
   readonly peaks?: readonly MachinePeak[];
+  /** This list has the network traffic of each machine whose record the pass completed. A machine with no read of its traffic is not in it. */
+  readonly traffic: readonly MachineTotalTraffic[];
 }
 
 /**
- * This function gives the ends, the first addresses, the starts and the memory peaks that one pass added to the measures. Each fact is in only one pass.
+ * This function gives the ends, the first addresses, the starts, the memory peaks and the traffic that one pass added to the measures.
+ * Each fact is in only one pass.
  *
  * @param before - The memory of the measures before the pass
  * @param note - The result of `noteReport` for the pass
@@ -201,5 +213,6 @@ export function machineFacts(before: MeasureState, note: MeasureNote): MachineFa
   const peaks = note.machines.flatMap(({ machine, size, job, guestPeakMb }): MachinePeak[] =>
     guestPeakMb === undefined ? [] : [{ machine, size, job: job ?? null, guestMb: guestPeakMb }],
   );
-  return { ends, addresses, ...(starts.length === 0 ? {} : { starts }), ...(peaks.length === 0 ? {} : { peaks }) };
+  const traffic = note.machines.flatMap(({ machine, size, traffic: counts }): MachineTotalTraffic[] => (counts === undefined ? [] : [{ machine, size, ...counts }]));
+  return { ends, addresses, traffic, ...(starts.length === 0 ? {} : { starts }), ...(peaks.length === 0 ? {} : { peaks }) };
 }

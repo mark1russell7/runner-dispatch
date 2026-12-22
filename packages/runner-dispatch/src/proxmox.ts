@@ -1,6 +1,6 @@
 import { checkSettingsDocument } from "./check.ts";
 import { isObject, isRepositoryName, show } from "./policy.ts";
-import type { MachineMemory, MachineProvider, MachineStatus, ProviderMachine, SpareCount, StopSignal } from "./ports.ts";
+import type { MachineMemory, MachineProvider, MachineStatus, ProviderMachine, SpareCount, StopSignal, Traffic } from "./ports.ts";
 import { isId, type MachineRecord } from "./records.ts";
 
 /** This type is the method of a request to the API of Proxmox VE. */
@@ -354,6 +354,7 @@ interface Row {
   readonly lock: string;
   readonly tags: readonly string[];
   readonly uptime: number;
+  readonly traffic: Traffic | null;
 }
 
 /** This function gives the VMID of each template of the list that has the tag of the current template. */
@@ -363,6 +364,18 @@ const currentOf = (data: unknown): ReadonlySet<number> =>
       isObject(item) && item["template"] === 1 && isVmid(item["vmid"]) && tagsOf(item["tags"]).includes(CURRENT_TEMPLATE_TAG) ? [item["vmid"]] : [],
     ),
   );
+
+/** This function tells if a value is a count of bytes. */
+const isCount = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+
+/**
+ * This function gives the traffic of a VM that operates. Proxmox VE counts it from the start of the VM, and a stopped VM has the count 0.
+ * Its field `netin` has the bytes that went to the guest. It gives `null` when a count is not readable.
+ */
+const trafficOf = (item: Readonly<Record<string, unknown>>): Traffic | null => {
+  const { netin: received, netout: sent } = item;
+  return item["status"] === "running" && isCount(received) && isCount(sent) ? { received, sent } : null;
+};
 
 /** This function gives the text of a value, or the empty text. */
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
@@ -393,6 +406,7 @@ function rowsOf(data: unknown, pool: string, range: VmidRange | undefined): Row[
       lock: text(item["lock"]),
       tags: tagsOf(item["tags"]),
       uptime: typeof uptime === "number" ? uptime : 0,
+      traffic: trafficOf(item),
     });
   }
   return rows;
@@ -477,6 +491,7 @@ interface Spare extends Leaving {
  * - The method `spares` keeps booted machines with no job. The method `make` gives such a machine its name and its record, thus the job does not wait for a boot.
  * - The method `machines` also reads the addresses of each operating machine that this provider made, until it has an IPv4 address.
  *   A read that fails does not stop the list.
+ * - The method `machines` gives the network traffic of each operating machine. The counts are in the list of the VMs, thus they need no request.
  *
  * @param options - The client of the API, the pool, the sizes, the range of the VMIDs, the paths of the files and the receiver of the problems
  * @returns The provider
@@ -1017,7 +1032,8 @@ export function createProxmoxProvider<Signal extends StopSignal = StopSignal>(op
         if (status === null || status === undefined) return;
         const memory = memories[index];
         const address = addresses.get(each.machine.name);
-        shown.push({ machine: each.machine, status, ...(address === undefined ? {} : { address }), ...(memory === null || memory === undefined ? {} : { memory }), ...(taken.has(each.machine.name) ? { spare: true as const } : {}) });
+        const traffic = each.row?.traffic ?? null;
+        shown.push({ machine: each.machine, status, ...(address === undefined ? {} : { address }), ...(traffic === null ? {} : { traffic }), ...(memory === null || memory === undefined ? {} : { memory }), ...(taken.has(each.machine.name) ? { spare: true as const } : {}) });
       });
       for (const name of taken.keys()) if (!shown.some((each) => each.machine.name === name) && !making.has(name)) taken.delete(name);
       for (const name of addresses.keys()) if (!shown.some((each) => each.machine.name === name) && !making.has(name)) addresses.delete(name);
@@ -1061,7 +1077,7 @@ export function createProxmoxProvider<Signal extends StopSignal = StopSignal>(op
           const runs = spare.stage === "running";
           spare.stage = "ending";
           // The memory of the spare is for a machine now, thus the stop does not wait for the next list.
-          if (runs) await leave(spare, spare.name, { vmid: spare.vmid, node: size.node, name: spare.name, status: "running", lock: "", tags: [], uptime: 0 }, signal);
+          if (runs) await leave(spare, spare.name, { vmid: spare.vmid, node: size.node, name: spare.name, status: "running", lock: "", tags: [], uptime: 0, traffic: null }, signal);
         }
       }
       // A spare that leaves still has its memory. Thus a new spare waits for its end.

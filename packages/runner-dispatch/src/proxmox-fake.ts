@@ -30,6 +30,12 @@ export interface FakeVm {
   boot: number;
   /** This field is the count of the ticks from the start of the QEMU process. One tick is one second of its uptime. */
   uptime: number;
+  /** This field is the count of the bytes that went to the guest since the start of the QEMU process. */
+  netin: number;
+  /** This field is the count of the bytes that the guest sent since the start of the QEMU process. One tick adds 1. */
+  netout: number;
+  /** This field is the count of the bytes that go to the guest in one tick. A test sets it. */
+  download: number;
   /** This field is the IPv4 address that the guest agent shows, or `null` when the DHCP server gave none. */
   address: string | null;
   /**
@@ -172,6 +178,9 @@ export function fakeProxmox(options: FakeProxmoxOptions): FakeProxmox {
     memory: 1024,
     boot: 0,
     uptime: 0,
+    netin: 0,
+    netout: 0,
+    download: 0,
     address: options.address === undefined ? `192.0.2.${vmid % 256}` : options.address(vmid),
     net0: `virtio=${fakeMac((macs += 1))},bridge=vmbr0,firewall=1`,
     scsi0: `${FAKE_STORAGE}:${template ? "base" : "vm"}-${vmid}-disk-0,size=8G`,
@@ -198,6 +207,8 @@ export function fakeProxmox(options: FakeProxmoxOptions): FakeProxmox {
     for (const vm of vms.values()) {
       if (vm.status !== "running") continue;
       vm.uptime += 1;
+      vm.netin += vm.download;
+      vm.netout += 1;
       if (vm.boot > 0) vm.boot -= 1;
     }
     for (const task of tasks.values()) {
@@ -227,6 +238,9 @@ export function fakeProxmox(options: FakeProxmoxOptions): FakeProxmox {
           name: vm.name,
           status: vm.status,
           uptime: vm.status === "running" ? vm.uptime : 0,
+          // Proxmox VE counts from the start of the VM, and it gives 0 for a stopped VM.
+          netin: vm.status === "running" ? vm.netin : 0,
+          netout: vm.status === "running" ? vm.netout : 0,
           template: vm.template ? 1 : 0,
           ...(vm.pool === null ? {} : { pool: vm.pool }),
           ...(vm.tags.length === 0 ? {} : { tags: vm.tags.join(";") }),
