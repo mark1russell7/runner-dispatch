@@ -90,6 +90,8 @@ export interface Observation {
   readonly first?: readonly FirstEntry[];
   /** This optional field is the count of the slots that the host grants. Without it, only the capacity of the settings is the limit. */
   readonly slots?: number;
+  /** This optional list has the ids of the jobs that a different dispatcher has the claim of. Such a job gets no machine in the pass. */
+  readonly claimed?: readonly number[];
 }
 
 /** This record has the documents that a dispatcher follows. */
@@ -154,8 +156,10 @@ export interface PlannedRemoval {
  * - `capacity`: the dispatcher has its largest count of machines.
  * - `slots`: the dispatcher has a machine in each slot that the host grants, or it has no grant.
  * - `after`: the job did not wait for the time `after` of the settings.
+ * - `claim`: a different dispatcher has the claim of the job.
+ * - `arbiter`: the arbiter of the claims gave no answer.
  */
-export type WaitReason = "trust" | "label" | "stop" | "provider" | "backoff" | "capacity" | "slots" | "after";
+export type WaitReason = "trust" | "label" | "stop" | "provider" | "backoff" | "capacity" | "slots" | "after" | "claim" | "arbiter";
 
 /** This record tells that queued jobs of a run get no machine in a pass. */
 export interface PlannedWait {
@@ -206,7 +210,8 @@ export interface Plan {
   readonly covered?: number;
 }
 
-const WAIT_TEXT: Readonly<Record<Exclude<WaitReason, "trust">, string>> = Object.freeze({
+/** This record has the text of each reason of a wait. The text of the reason `trust` comes from the refusals. */
+export const WAIT_TEXT: Readonly<Record<Exclude<WaitReason, "trust">, string>> = Object.freeze({
   label: "The job names a label that is not the run label or a size of the settings.",
   stop: "The stop switch is on, or the dispatcher cannot read it.",
   provider: "The provider gave no list of its machines.",
@@ -214,6 +219,8 @@ const WAIT_TEXT: Readonly<Record<Exclude<WaitReason, "trust">, string>> = Object
   capacity: "The dispatcher has its largest count of machines.",
   slots: "The dispatcher has a machine in each slot that the host grants, or it has no grant.",
   after: "The job did not wait for the time after of the settings yet.",
+  claim: "A different dispatcher has the claim of the job.",
+  arbiter: "The arbiter of the claims gave no answer. The dispatcher makes no machine without a claim.",
 });
 
 const WAITING: readonly MachineState[] = Object.freeze(["asked", "made", "registered"]);
@@ -319,6 +326,7 @@ function scopeKey(observation: RepositoryObservation): string | null {
  *   Thus a peer that registered a runner and then stopped does not hold the job.
  * - With the time `after`, a job gets a machine only when the memory has it for this time. The machines that wait go to the oldest jobs.
  * - With the count `slots` of the host, it asks for no machine above this count. A machine above the count goes on to the end of its work.
+ * - A job of the list `claimed` gets no machine. The machine of the other dispatcher and its registration count one time.
  * - It removes each runner registration of the dispatcher that has no job and no machine that works. It removes a registration of a scope one time.
  *
  * @param state - The memory of the dispatcher
@@ -449,6 +457,7 @@ export function plan(state: DispatchState, seen: Observation, config: DispatchCo
   const firstSeen = (run: RunKey, jobId: number): number =>
     state.queued?.find((each) => each.jobId === jobId && sameRun(each.run, run))?.at ?? now;
   let covered = 0;
+  const claimed = new Set(seen.claimed ?? []);
   for (const place of seen.views) {
     const scope = scopeKey(place);
     if (place.view === null || scope === null) continue;
@@ -497,11 +506,15 @@ export function plan(state: DispatchState, seen: Observation, config: DispatchCo
           const loose = Math.min(short - sized, peers.loose);
           peers.loose -= loose;
           covered += sized + loose;
-          const need = short - sized - loose;
+          const left = short - sized - loose;
+          // A registration of a peer can be for a claimed job. Thus the claims do not decrease the count a second time.
+          const free = starts.filter((job) => !claimed.has(job.jobId));
+          const need = Math.max(0, Math.min(left, free.length - waiting.length));
+          if (left > need) waits.push({ run: key, jobs: left - need, reason: "claim", text: WAIT_TEXT.claim });
           // The machines that wait are for the jobs that came first. Thus the jobs with no machine are the newest jobs.
           const young = (job: QueuedJob): boolean => now - job.at < (settings.after ?? 0) * 1000;
-          const early = starts.filter(young).length;
-          const rest = starts.slice(starts.length - need);
+          const early = free.filter(young).length;
+          const rest = free.slice(free.length - need);
           const ids = [...rest.filter((job) => !young(job)), ...rest.filter(young)].map((job) => job.jobId);
           if (need > 0) wanted.push({ run: key, size, line, need, early: Math.min(need, early), ids });
         }
@@ -524,7 +537,7 @@ export function plan(state: DispatchState, seen: Observation, config: DispatchCo
 
   // The requests for machines, to the capacity. Each line of the first list is one group, and the other runs are the last group.
   // A group gets its machines before the next group. The runs of one group get one machine each in turn.
-  const block = (run: RunKey): Exclude<WaitReason, "trust" | "label" | "capacity" | "slots" | "after"> | null => {
+  const block = (run: RunKey): "stop" | "provider" | "backoff" | null => {
     if (seen.stopped !== false) return "stop";
     if (seen.machines === null) return "provider";
     const failed = failures.find((each) => sameRun(each.run, run));

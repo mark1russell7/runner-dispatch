@@ -1,3 +1,4 @@
+import { claimSeconds, readClaimAnswer, type ClaimAnswer, type ClaimAsk, type ClaimRequest } from "./claims.ts";
 import { parseFirstList, type FirstList } from "./first-list.ts";
 import { advance, startLife, waitOf, type MachineTimes } from "./lifecycle.ts";
 import {
@@ -5,6 +6,7 @@ import {
   plan,
   runOf,
   EMPTY_STATE,
+  WAIT_TEXT,
   type DispatchLife,
   type DispatchState,
   type LifeStep,
@@ -54,10 +56,16 @@ export interface DispatcherOptions<Signal extends StopSignal = StopSignal> {
    * With it, the dispatcher makes a machine only in a slot of the newest grant that it read. The capacity of the settings stays a limit.
    */
   readonly slots?: ((signal: Signal) => SlotGrant | Promise<SlotGrant>) | undefined;
+  /**
+   * This optional function asks the arbiter for the claim of one job. It throws when the arbiter gives no answer.
+   * With it, the dispatcher makes a machine only for a job that it has the claim of. Without an answer, it makes no machine.
+   * Give the function a time limit that is shorter than the time `pass` of a machine.
+   */
+  readonly claim?: ((request: ClaimRequest, signal: Signal) => ClaimAnswer | Promise<ClaimAnswer>) | undefined;
 }
 
 /** This type names a request of a pass. */
-export type PassRequest = "stop-switch" | "machines" | "view" | "destroy" | "remove" | "register" | "make";
+export type PassRequest = "stop-switch" | "machines" | "view" | "destroy" | "remove" | "claim" | "register" | "make";
 
 /** This record is one request of a pass that failed. */
 export interface PassFailure {
@@ -170,6 +178,8 @@ export interface PassReport {
   readonly peers?: PeerReport;
   /** This optional field tells what the pass did with the grant of the host. It is there only with `slots` in the options. */
   readonly slots?: SlotReport;
+  /** This optional list has each request for a claim of the pass. It is there only with `claim` in the options. */
+  readonly claims?: readonly ClaimAsk[];
   /** This list has each request that failed. */
   readonly failures: readonly PassFailure[];
   /** This list has each machine of the memory after the pass. */
@@ -270,6 +280,8 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
   let firstTotal = 0;
   let held: SlotGrant | null = null;
   let counted = false;
+  /** This map has the end of each claim of a different dispatcher that the arbiter told, by the id of the job. */
+  const others = new Map<number, number>();
 
   /** This function reads the first list. A list that it cannot read is an empty list with its error: the order is a wish, and it must not stop a pass. */
   const firstOf = async (signal: Signal): Promise<FirstList & { readonly error: string | null }> => {
@@ -373,7 +385,20 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
       address === undefined ? [] : [{ machine: machine.name, seconds: address }],
     );
 
-    const planned = plan(state, { now: at, stopped, views, machines, first: first.entries, ...(granted === null ? {} : { slots: held?.slots ?? 0 }) }, { rules, times, settings });
+    for (const [jobId, until] of others) if (until <= at) others.delete(jobId);
+    const planned = plan(
+      state,
+      {
+        now: at,
+        stopped,
+        views,
+        machines,
+        first: first.entries,
+        ...(granted === null ? {} : { slots: held?.slots ?? 0 }),
+        ...(others.size === 0 ? {} : { claimed: [...others.keys()] }),
+      },
+      { rules, times, settings },
+    );
     state = planned.state;
     const steps: LifeStep[] = [...planned.steps];
     const destroys: string[] = [];
@@ -404,9 +429,36 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
         fail("remove", removal.name, error);
       }
     };
+    const claims: ClaimAsk[] = [];
+    const unclaimed: PlannedWait[] = [];
+    /** This function gives `true` when the dispatcher has the claim of the job of a request, or when the options have no arbiter. */
+    const claimOf = async ({ run, jobId }: PlannedMake): Promise<boolean> => {
+      if (options.claim === undefined) return true;
+      const from = options.now();
+      const note = (outcome: "refused" | "silent", holder: string | null): false => {
+        const reason = outcome === "refused" ? "claim" : "arbiter";
+        if (jobId !== undefined) claims.push({ jobId, outcome, holder, ms: options.now() - from });
+        unclaimed.push({ run, jobs: 1, reason, text: WAIT_TEXT[reason] });
+        return false;
+      };
+      try {
+        if (jobId === undefined) throw new RangeError("The plan gave no job id for the machine.");
+        const request: ClaimRequest = { repository: run.repository, jobId, holder: settings.prefix, seconds: claimSeconds(times) };
+        const answer = readClaimAnswer(await options.claim(request, signal), request);
+        if (!answer.granted) {
+          others.set(jobId, options.now() + answer.seconds * 1000);
+          return note("refused", answer.holder);
+        }
+        claims.push({ jobId, outcome: "granted", holder: answer.holder, ms: options.now() - from });
+        return true;
+      } catch (error) {
+        fail("claim", jobId === undefined ? runLabel(run) : String(jobId), error);
+        return note("silent", null);
+      }
+    };
     const taken = new Set(state.lives.map((each) => each.machine.name));
     const make = async (request: PlannedMake): Promise<void> => {
-      if (!open()) return;
+      if (!open() || !(await claimOf(request)) || !open()) return;
       const { run, size } = request;
       const label = runLabel(run);
       let name: string;
@@ -461,7 +513,8 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
     firstTotal += firstMade;
 
     let early = 0;
-    for (const wait of planned.waits) if (wait.reason === "after") early += wait.jobs;
+    const waits = [...planned.waits, ...unclaimed];
+    for (const wait of waits) if (wait.reason === "after") early += wait.jobs;
     const alone = settings.peers === undefined && settings.after === undefined;
 
     const report: PassReport = {
@@ -480,16 +533,17 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
       destroys,
       removals,
       made,
-      waits: planned.waits,
+      waits,
       wanted: planned.wanted,
       ...(firstFile === undefined ? {} : { first: { runs: firstRuns.length, made: firstMade, total: firstTotal, bad: first.bad, error: first.error } }),
       ...(alone ? {} : { peers: { covered: planned.covered ?? 0, after: early } }),
       ...(granted === null ? {} : { slots: { grant: held, ...granted, used: usedSlots() } }),
+      ...(options.claim === undefined ? {} : { claims }),
       failures,
       lives: state.lives,
       cut,
     };
-    last = { at, stopped, jobs, waits: planned.waits, runs: seen, ...(granted === null ? {} : { grant: held }) };
+    last = { at, stopped, jobs, waits, runs: seen, ...(granted === null ? {} : { grant: held }) };
     return report;
   };
 

@@ -61,7 +61,7 @@ export interface AlarmNote {
 }
 
 /** This list has the reasons of the waits that a working dispatcher ends. The other reasons are a decision: the trust rules, the labels, the stop switch or a peer. */
-const DEMAND: readonly WaitReason[] = ["provider", "backoff", "capacity", "slots"];
+const DEMAND: readonly WaitReason[] = ["provider", "backoff", "capacity", "slots", "arbiter"];
 
 const TEXT: Readonly<Record<AlarmKind, (value: number, threshold: number) => string>> = {
   "machines.unregistered": (value) =>

@@ -29,7 +29,7 @@ const admission = z
     z.object({ trusted: z.literal(false), refusals: z.array(refusal).readonly() }).readonly(),
   ])
   .nullable();
-const waitReason = z.enum(["trust", "label", "stop", "provider", "backoff", "capacity", "slots", "after"]);
+const waitReason = z.enum(["trust", "label", "stop", "provider", "backoff", "capacity", "slots", "after", "claim", "arbiter"]);
 
 /** This schema is the status record `dispatch-status/1`, as the procedure gives it. */
 const statusSchema = z

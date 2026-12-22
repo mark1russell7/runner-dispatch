@@ -4,7 +4,7 @@
  * The metrics go to the one OpenTelemetry context of the process. Without such a context, the meter of the API does nothing.
  * The gauges have the value of each alarm, thus a saved query of a metric store can give the same alarm with `ALARM_QUERIES`.
  */
-import { ALARM_RULES, type AlarmChange, type AlarmKind, type AlarmNote, type DoubleStarts, type MachineFacts, type SlotReport } from "@mark1russell7/runner-dispatch";
+import { ALARM_RULES, type AlarmChange, type AlarmKind, type AlarmNote, type ClaimAsk, type DoubleStarts, type MachineFacts, type SlotReport } from "@mark1russell7/runner-dispatch";
 import { logs, metrics, SeverityNumber, type Meter } from "@opentelemetry/api";
 
 /** This constant is the name of the meter and of the logger of the dispatcher. */
@@ -178,6 +178,62 @@ export function slotMetrics(prefix: string, meter: DispatchMeter = metrics.getMe
             : { "runner_dispatch.slot.epoch": slots.grant.epoch, "runner_dispatch.slot.seq": slots.grant.seq, "runner_dispatch.slot.count": slots.grant.slots }),
         },
       });
+    },
+  };
+}
+
+/** This constant is the name of the histogram of the time of a request for a claim. Its count by outcome gives the rate and the errors. */
+export const CLAIM_METRIC = "runner_dispatch.claim.duration";
+
+/** This constant is the name of the attribute of the outcome of a request for a claim. */
+export const CLAIM_OUTCOME_ATTRIBUTE = "runner_dispatch.claim.outcome";
+
+/** This constant is the event name of the log record of a refused claim. The start and the end of a silence of the arbiter have it too. */
+export const CLAIM_EVENT_NAME = "runner_dispatch.claim";
+
+/** This type records the requests for claims of each pass. */
+export interface ClaimMetrics {
+  /** This method records the requests of one pass. */
+  record(claims: readonly ClaimAsk[]): void;
+}
+
+/**
+ * This function makes the metric and the events of the claims.
+ * The event is a log record. The function writes it for each refused claim, and one time for the start and for the end of a silence.
+ *
+ * @param prefix - The prefix of the dispatcher
+ * @param meter - The meter. The default is the meter of the one OpenTelemetry context of the process.
+ * @returns The recorder of the claims
+ */
+export function claimMetrics(prefix: string, meter: DispatchMeter = metrics.getMeter(METER_NAME)): ClaimMetrics {
+  let silent = false;
+  const duration = meter.createHistogram(CLAIM_METRIC, {
+    description: "The time of a request for the claim of a job, by outcome.",
+    unit: "s",
+    advice: { explicitBucketBoundaries: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5] },
+  });
+  const emit = (ask: ClaimAsk, good: boolean, body: string): void =>
+    logs.getLogger(METER_NAME).emit({
+      eventName: CLAIM_EVENT_NAME,
+      severityNumber: good ? SeverityNumber.INFO : SeverityNumber.WARN,
+      severityText: good ? "INFO" : "WARN",
+      body,
+      attributes: {
+        "runner_dispatch.prefix": prefix,
+        [CLAIM_OUTCOME_ATTRIBUTE]: ask.outcome,
+        "runner_dispatch.claim.job_id": ask.jobId,
+        ...(ask.holder === null ? {} : { "runner_dispatch.claim.holder": ask.holder }),
+      },
+    });
+  return {
+    record(claims) {
+      for (const ask of claims) {
+        duration.record(ask.ms / 1000, { [CLAIM_OUTCOME_ATTRIBUTE]: ask.outcome });
+        const now = ask.outcome === "silent";
+        if (now !== silent) emit(ask, !now, now ? "The arbiter of the claims gave no answer. The dispatcher makes no machine." : "The arbiter of the claims gives answers again.");
+        silent = now;
+        if (ask.outcome === "refused") emit(ask, true, `The dispatcher ${ask.holder ?? ""} has the claim of the job ${String(ask.jobId)}.`);
+      }
     },
   };
 }

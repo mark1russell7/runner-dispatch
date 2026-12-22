@@ -16,11 +16,17 @@ type AlarmNote: build/index.d.ts#AlarmNote
 type AlarmRules: build/index.d.ts#AlarmRules
 type AlarmState: build/index.d.ts#AlarmState
 CHECK_SETTINGS_FORMAT: build/ports.chunk.d.ts#CHECK_SETTINGS_FORMAT
+CLAIM_OUTCOMES: build/index.d.ts#CLAIM_OUTCOMES
 type CheckRefusal: build/ports.chunk.d.ts#CheckRefusal
 type CheckRule: build/ports.chunk.d.ts#CheckRule
 type CheckSettings: build/ports.chunk.d.ts#CheckSettings
 type CheckSettingsDocument: build/ports.chunk.d.ts#CheckSettingsDocument
 type CheckSettingsResult: build/ports.chunk.d.ts#CheckSettingsResult
+type Claim: build/index.d.ts#Claim
+type ClaimAnswer: build/index.d.ts#ClaimAnswer
+type ClaimAsk: build/index.d.ts#ClaimAsk
+type ClaimOutcome: build/index.d.ts#ClaimOutcome
+type ClaimRequest: build/index.d.ts#ClaimRequest
 DISPATCH_CAPACITY_MAX: build/index.d.ts#DISPATCH_CAPACITY_MAX
 DISPATCH_SETTINGS_FORMAT: build/index.d.ts#DISPATCH_SETTINGS_FORMAT
 DISPATCH_STATUS_FORMAT: build/index.d.ts#DISPATCH_STATUS_FORMAT
@@ -151,6 +157,7 @@ admissionOf: build/index.d.ts#admissionOf
 advance: build/index.d.ts#advance
 checkJob: build/ports.chunk.d.ts#checkJob
 checkSettingsDocument: build/ports.chunk.d.ts#checkSettingsDocument
+claimSeconds: build/index.d.ts#claimSeconds
 compareGrant: build/index.d.ts#compareGrant
 countDoubleStarts: build/index.d.ts#countDoubleStarts
 createDispatcher: build/index.d.ts#createDispatcher
@@ -182,6 +189,7 @@ parseRunLabel: build/ports.chunk.d.ts#parseRunLabel
 parseSlotGrant: build/index.d.ts#parseSlotGrant
 parseTrustRules: build/ports.chunk.d.ts#parseTrustRules
 plan: build/index.d.ts#plan
+readClaimAnswer: build/index.d.ts#readClaimAnswer
 readJobRun: build/ports.chunk.d.ts#readJobRun
 runLabel: build/ports.chunk.d.ts#runLabel
 runnerLabels: build/index.d.ts#runnerLabels
@@ -193,6 +201,7 @@ startLife: build/index.d.ts#startLife
 statusOf: build/index.d.ts#statusOf
 summarizeMeasures: build/index.d.ts#summarizeMeasures
 summarizeSpans: build/index.d.ts#summarizeSpans
+takeClaim: build/index.d.ts#takeClaim
 waitOf: build/index.d.ts#waitOf
 
 ## ./github (build/github.d.ts): names
@@ -534,6 +543,43 @@ interface AlarmState {
   readonly on: readonly AlarmKind[];
 }
 
+### build/index.d.ts#CLAIM_OUTCOMES
+export declare const CLAIM_OUTCOMES: readonly ClaimOutcome[];
+
+### build/index.d.ts#Claim
+interface Claim {
+  readonly repository: string;
+  readonly jobId: number;
+  readonly holder: string;
+  readonly until: number;
+}
+
+### build/index.d.ts#ClaimAnswer
+interface ClaimAnswer {
+  readonly granted: boolean;
+  readonly holder: string;
+  readonly seconds: number;
+}
+
+### build/index.d.ts#ClaimAsk
+interface ClaimAsk {
+  readonly jobId: number;
+  readonly outcome: ClaimOutcome;
+  readonly holder: string | null;
+  readonly ms: number;
+}
+
+### build/index.d.ts#ClaimOutcome
+type ClaimOutcome = "granted" | "refused" | "silent";
+
+### build/index.d.ts#ClaimRequest
+interface ClaimRequest {
+  readonly repository: string;
+  readonly jobId: number;
+  readonly holder: string;
+  readonly seconds: number;
+}
+
 ### build/index.d.ts#DISPATCH_CAPACITY_MAX
 export declare const DISPATCH_CAPACITY_MAX = 1e3;
 
@@ -618,6 +664,7 @@ interface DispatcherOptions<Signal extends StopSignal = StopSignal> {
   readonly stopped: (signal: Signal) => boolean | Promise<boolean>;
   readonly firstList?: ((path: string, signal: Signal) => string | null | Promise<string | null>) | undefined;
   readonly slots?: ((signal: Signal) => SlotGrant | Promise<SlotGrant>) | undefined;
+  readonly claim?: ((request: ClaimRequest, signal: Signal) => ClaimAnswer | Promise<ClaimAnswer>) | undefined;
 }
 
 ### build/index.d.ts#DoubleStart
@@ -958,6 +1005,7 @@ interface Observation {
   readonly machines: readonly ProviderMachine[] | null;
   readonly first?: readonly FirstEntry[];
   readonly slots?: number;
+  readonly claimed?: readonly number[];
 }
 
 ### build/index.d.ts#PEER_MEASURE_FORMAT
@@ -992,13 +1040,14 @@ interface PassReport {
   readonly first?: FirstReport;
   readonly peers?: PeerReport;
   readonly slots?: SlotReport;
+  readonly claims?: readonly ClaimAsk[];
   readonly failures: readonly PassFailure[];
   readonly lives: readonly DispatchLife[];
   readonly cut: boolean;
 }
 
 ### build/index.d.ts#PassRequest
-type PassRequest = "stop-switch" | "machines" | "view" | "destroy" | "remove" | "register" | "make";
+type PassRequest = "stop-switch" | "machines" | "view" | "destroy" | "remove" | "claim" | "register" | "make";
 
 ### build/index.d.ts#PeerMeasure
 interface PeerMeasure extends PeerReport {
@@ -1189,7 +1238,7 @@ interface ViewRead {
 }
 
 ### build/index.d.ts#WaitReason
-type WaitReason = "trust" | "label" | "stop" | "provider" | "backoff" | "capacity" | "slots" | "after";
+type WaitReason = "trust" | "label" | "stop" | "provider" | "backoff" | "capacity" | "slots" | "after" | "claim" | "arbiter";
 
 ### build/index.d.ts#WantedRun
 interface WantedRun {
@@ -1204,6 +1253,9 @@ export declare function admissionOf(rules: TrustRules, run: RunRecord): Admissio
 
 ### build/index.d.ts#advance
 export declare function advance(life: MachineLife, event: MachineEvent, at: number): MachineStep | null;
+
+### build/index.d.ts#claimSeconds
+export declare function claimSeconds(times: MachineTimes): number;
 
 ### build/index.d.ts#compareGrant
 export declare function compareGrant(held: SlotGrant | null, next: SlotGrant): Exclude<SlotRead, "silent">;
@@ -1282,6 +1334,9 @@ export declare function parseSlotGrant(value: unknown): SlotGrantResult;
 ### build/index.d.ts#plan
 export declare function plan(state: DispatchState, seen: Observation, config: DispatchConfig): Plan;
 
+### build/index.d.ts#readClaimAnswer
+export declare function readClaimAnswer(value: unknown, request: ClaimRequest): ClaimAnswer;
+
 ### build/index.d.ts#runnerLabels
 export declare function runnerLabels(label: string, size: string): readonly string[];
 
@@ -1302,6 +1357,12 @@ export declare function summarizeMeasures(records: MeasureRecords, options?: Sum
 
 ### build/index.d.ts#summarizeSpans
 export declare function summarizeSpans(spans: readonly (Span | null)[], levels?: readonly number[]): SpanSummary | null;
+
+### build/index.d.ts#takeClaim
+export declare function takeClaim(book: readonly Claim[], request: ClaimRequest, now: number): {
+  readonly book: readonly Claim[];
+  readonly answer: ClaimAnswer;
+};
 
 ### build/index.d.ts#waitOf
 export declare function waitOf(state: MachineState, times: MachineTimes, fired?: number): MachineWait | null;

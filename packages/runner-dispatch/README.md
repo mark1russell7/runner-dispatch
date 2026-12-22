@@ -545,6 +545,23 @@ A host that lowers a grant waits for two facts in the status. The first is the n
 
 `parseSlotGrant` reads the document `slot-grant/1`, and `compareGrant` compares two grants. They have no effect.
 
+### The claims of the jobs
+
+Two dispatchers can see one queued job at the same time, and each starts a machine for it. The function `claim(request, signal)` in the options stops this.
+It asks one arbiter for the job before the registration and the machine.
+
+- The arbiter gives a job id to the first dispatcher that asks. Each other dispatcher gets a refusal until the end of the term.
+- The dispatcher that has the claim can ask again. Thus an answer that a cut link lost does no damage.
+- `claimSeconds(times)` gives the term. It is longer than two lives of a machine with no job. After a dispatcher stops for ever, a different dispatcher gets the job at the end of the term.
+- A refused job waits with the reason `claim`. The dispatcher does not ask for it again in the term, and it gives its places to the other jobs.
+- When the arbiter gives no answer, the dispatcher makes no machine. The job waits with the reason `arbiter`, and the report has the failure `claim`.
+- The machines that operate go on when the arbiter is silent.
+
+The claim is for a job id, and the source gives the jobs of a run to its runners. Thus a machine can do a different job of the same run and size.
+The field `claims` of the report has each request with its outcome and its time.
+
+`takeClaim` is the rule of the arbiter as a function with no effect. An arbiter keeps the new book in its log before it sends the answer.
+
 ### A pass
 
 ```ts
@@ -557,7 +574,7 @@ const report = await dispatcher.pass(signal);
 1. The pass reads the stop switch, the machines of the provider and the view of each repository of the trust rules. It uses `source.views` when the source has it, and else `source.view` for each repository.
 2. The pass makes the plan.
 3. The pass removes registrations and destroys machines. The two groups of requests start together.
-4. The pass makes a registration for each new machine, then it asks the provider for the machine.
+4. The pass takes the claim of the job when the options have `claim`. Then it makes a registration for each new machine and asks the provider for the machine.
 
 - A request that fails is in the list `failures` of the report. The pass does not throw for it, and the next pass tries again.
 - The text of a failure has no one-job configuration. Thus a log can keep each report.

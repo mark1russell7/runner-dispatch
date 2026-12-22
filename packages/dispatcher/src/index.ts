@@ -2,6 +2,8 @@ import { randomBytes } from "node:crypto";
 import { delay, platformClock } from "@mark1russell7/algebra/clock";
 import {
   createDispatcher,
+  type ClaimAnswer,
+  type ClaimRequest,
   type Dispatcher,
   type DispatchSettings,
   type JobSource,
@@ -113,6 +115,8 @@ export interface Options {
   readonly firstList?: ((path: string, signal: AbortSignal) => Promise<string | null>) | undefined;
   /** This function reads the grant of slots of the host. It throws when there is no grant. Without it, only the capacity of the settings is the limit. */
   readonly slots?: ((signal: AbortSignal) => Promise<SlotGrant>) | undefined;
+  /** This function asks the arbiter for the claim of one job. Without it, the dispatcher makes a machine with no claim. */
+  readonly claim?: ((request: ClaimRequest, signal: AbortSignal) => Promise<ClaimAnswer>) | undefined;
   /** This field has the times of the loop. */
   readonly loop: LoopTimes;
   /** This profile gives the phases of the shutdown and the effect of a second signal. */
@@ -162,7 +166,7 @@ const failureText = (failures: readonly PassFailure[]): string => {
  * @throws RangeError when the trust rules, the times of a machine or the settings are not valid
  */
 export const dispatcherFor = (
-  options: Pick<Options, "rules" | "times" | "settings" | "source" | "provider" | "stopped" | "firstList" | "slots" | "clock" | "wall" | "suffix">,
+  options: Pick<Options, "rules" | "times" | "settings" | "source" | "provider" | "stopped" | "firstList" | "slots" | "claim" | "clock" | "wall" | "suffix">,
 ): Dispatcher<AbortSignal> => {
   const clock = options.clock ?? realClock;
   return createDispatcher<AbortSignal>({
@@ -177,6 +181,7 @@ export const dispatcherFor = (
     stopped: options.stopped,
     firstList: options.firstList,
     slots: options.slots,
+    claim: options.claim,
   });
 };
 
@@ -254,6 +259,7 @@ export const declare = (options: Options): ServiceBuilder => {
 };
 
 export { ALARMS_PATH, alarmsProcedure, dispatcherModule, STATUS_PATH, statusProcedure, type AlarmSource, type AlarmStatus, type StatusSource } from "./procedures.ts";
+export { askArbiter, CLAIMS_PATH, claimsModule, memoryArbiter, type ClaimArbiter, type ClaimCall } from "./claims.ts";
 export { doubleStartWatch, startBook, STARTS_PATH, startsProcedure, type DoubleStartWatch, type StartBook, type StartSource } from "./starts.ts";
 export { diagnosticLogger, STATUS_BASE_PATH, STATUS_CALL_LIMIT_MS, STATUS_DEFAULT_HOST, STATUS_HOST, statusHost, type StatusHostOptions } from "./status-host.ts";
 
@@ -261,7 +267,7 @@ export { diagnosticLogger, STATUS_BASE_PATH, STATUS_CALL_LIMIT_MS, STATUS_DEFAUL
 export const ROUND_PASSES = 30;
 
 /** This type has the parts of a dispatcher for a round: the options of the service, with no loop and no profile. */
-export type RoundParts = Pick<Options, "rules" | "times" | "settings" | "source" | "provider" | "stopped" | "firstList" | "slots" | "onReport" | "clock" | "wall" | "suffix">;
+export type RoundParts = Pick<Options, "rules" | "times" | "settings" | "source" | "provider" | "stopped" | "firstList" | "slots" | "claim" | "onReport" | "clock" | "wall" | "suffix">;
 
 /** These are the options of a round. */
 export interface RoundOptions extends RoundParts {
@@ -331,19 +337,7 @@ export const round = async (options: RoundOptions, signal: AbortSignal): Promise
   if (typeof options.sleep !== "number" || !Number.isFinite(options.sleep) || options.sleep < 0) throw new RangeError("The sleep of a round is not a number from 0.");
   const clock = options.clock ?? platformClock();
   const wait = options.wait ?? ((ms: number, stop: AbortSignal) => delay(clock, ms, stop));
-  const dispatcher = createDispatcher<AbortSignal>({
-    rules: options.rules,
-    times: options.times,
-    settings: options.settings,
-    source: options.source,
-    provider: options.provider,
-    now: () => clock.now(),
-    wall: options.wall ?? Date.now,
-    suffix: options.suffix ?? randomSuffix,
-    stopped: options.stopped,
-    firstList: options.firstList,
-    slots: options.slots,
-  });
+  const dispatcher = dispatcherFor({ ...options, clock });
   let failures = 0;
   for (let pass = 1; ; pass += 1) {
     if (signal.aborted) return { passes: pass - 1, end: "signal", failures };

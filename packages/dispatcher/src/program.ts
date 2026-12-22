@@ -12,6 +12,7 @@ import {
   parseTrustRules,
   type AlarmChange,
   type AlarmState,
+  type ClaimAnswer,
   type DispatchSettings,
   type DispatchStatus,
   type JobMeasure,
@@ -36,11 +37,12 @@ import { probeServer } from "@mark1russell7/service/http";
 import { metrics } from "@opentelemetry/api";
 import type { ProcedureHost } from "@procedures/peer";
 import { declare, dispatcherFor, loopProblems, PROFILES, withDrain, type LoopTimes, type RoundParts, type RoundResult } from "./index.ts";
+import { askArbiter, CLAIM_TIMEOUT_MS, type ClaimCall } from "./claims.ts";
 import { dispatcherModule } from "./procedures.ts";
 import { createAlarmPush, type AlarmPush } from "./push.ts";
 import { doubleStartWatch, startBook, type DoubleStartWatch, type PeerStarts } from "./starts.ts";
 import { STATUS_DEFAULT_HOST, statusHost } from "./status-host.ts";
-import { dispatchMetrics, emitAlarmEvent, METER_NAME, NO_ALARMS, observeDoubleStarts, slotMetrics, type AlarmValues, type DispatchMeter, type DispatchMetrics, type SlotMetrics } from "./telemetry.ts";
+import { claimMetrics, dispatchMetrics, emitAlarmEvent, METER_NAME, NO_ALARMS, observeDoubleStarts, slotMetrics, type AlarmValues, type ClaimMetrics, type DispatchMeter, type DispatchMetrics, type SlotMetrics } from "./telemetry.ts";
 
 const s = (value: number) => ({ value, unit: "s" });
 
@@ -156,6 +158,14 @@ export interface Program {
   readonly doubleStarts: ProgramDoubleStarts | null;
   /** This field tells where the program reads its grant of slots, or `null` for the capacity of the settings only. */
   readonly slots: ProgramSlots | null;
+  /** This field tells where the arbiter of the claims is, or `null` for a dispatcher that makes machines with no claim. */
+  readonly claims: ProgramClaims | null;
+}
+
+/** This record tells where the arbiter of the claims is. */
+export interface ProgramClaims {
+  /** This field is the base URL of the host with the procedure `claims.take`. */
+  readonly url: string;
 }
 
 /** This record tells where the program reads the grant of the host. */
@@ -189,7 +199,7 @@ export interface Secrets {
   readonly ntfy?: string | null;
 }
 
-const PROGRAM_KEYS: readonly string[] = ["format", "rules", "times", "settings", "loop", "profile", "drain", "stop", "github", "proxmox", "folder", "probes", "status", "push", "doubleStarts", "slots"];
+const PROGRAM_KEYS: readonly string[] = ["format", "rules", "times", "settings", "loop", "profile", "drain", "stop", "github", "proxmox", "folder", "probes", "status", "push", "doubleStarts", "slots", "claims"];
 
 /**
  * This constant is the longest drain of a program, in seconds.
@@ -204,6 +214,7 @@ const STATUS_KEYS: readonly string[] = ["host", "port"];
 const PUSH_KEYS: readonly string[] = ["server"];
 const DOUBLE_STARTS_KEYS: readonly string[] = ["peers"];
 const SLOTS_KEYS: readonly string[] = ["file"];
+const CLAIMS_KEYS: readonly string[] = ["url"];
 /** This constant is the most peers of the live count of the double starts. */
 export const MAX_PEERS = 8;
 /** These are the characters of a topic of ntfy that the procedure `notify.send` takes. */
@@ -362,6 +373,17 @@ function readSlots(value: unknown, problems: string[]): ProgramSlots | null {
   return { file: String(value["file"]) };
 }
 
+function readClaims(value: unknown, problems: string[]): ProgramClaims | null {
+  if (value === undefined || value === null) return null;
+  if (!isRecord(value)) {
+    problems.push("The field claims is not an object.");
+    return null;
+  }
+  problems.push(...unknownKeys(value, CLAIMS_KEYS, "field claims"));
+  if (!isHostUrl(value["url"])) problems.push("The field claims.url is not an http or https URL with no query and no user.");
+  return { url: String(value["url"]).replace(/\/+$/, "") };
+}
+
 /** This function reads the text of a grant. It throws for a text that is not a grant, and the dispatcher then keeps the grant that it has. */
 function grantOf(text: string): SlotGrant {
   const read = parseSlotGrant(JSON.parse(text));
@@ -429,6 +451,7 @@ export function parseProgram(value: unknown): Result<Program> {
   const push = readPush(value["push"], problems);
   const doubleStarts = readDoubleStarts(value["doubleStarts"], problems);
   const slots = readSlots(value["slots"], problems);
+  const claims = readClaims(value["claims"], problems);
   if (settings.ok && proxmox !== null) {
     for (const size of settings.settings.sizes) {
       if (!Object.hasOwn(proxmox.sizes, size)) problems.push(`The size ${size} of the settings has no template in the field proxmox.sizes.`);
@@ -456,6 +479,7 @@ export function parseProgram(value: unknown): Result<Program> {
       push,
       doubleStarts,
       slots,
+      claims,
     },
   };
 }
@@ -531,6 +555,8 @@ export interface ProgramPorts {
   readonly wall?: (() => number) | undefined;
   /** This function is for a test. It reads the starts of one peer. The default is a call over HTTP. */
   readonly peerStarts?: PeerStarts | undefined;
+  /** This function asks the arbiter for a claim. The default is an HTTP call. The program uses it only with the field `claims`. */
+  readonly claim?: ClaimCall | undefined;
   /** This process is for a test. The default is the process of Node.js. */
   readonly process?: ProcessPort | undefined;
   /** This function is for a test. It gives the random numbers of the jitter. */
@@ -567,7 +593,7 @@ export interface Prepared {
 const busy = (report: PassReport): boolean =>
   report.stopped !== false ||
   report.cut ||
-  report.steps.length + report.adopted.length + report.destroys.length + report.removals.length + report.made.length + report.failures.length > 0;
+  report.steps.length + report.adopted.length + report.destroys.length + report.removals.length + report.made.length + report.failures.length + (report.claims ?? []).length > 0;
 
 /** This function gives the faults of the first list and of the grant of a pass as one text. The number of the grant is a part, thus a new grant is in the log. */
 const quietFault = ({ first, slots }: PassReport): string =>
@@ -619,6 +645,7 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
   // gives a meter with no effect before that, and such a meter stays with no effect.
   let recorder: DispatchMetrics | null = null;
   let slotRecorder: SlotMetrics | null = null;
+  let claimRecorder: ClaimMetrics | null = null;
   const problem = (text: string): void => ports.log({ event: "problem", text });
   let push: AlarmPush | null = null;
   let host: ProcedureHost | null = null;
@@ -656,6 +683,10 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
       ...(program.github.runnerGroup === null ? {} : { runnerGroup: program.github.runnerGroup }),
     });
     const grantFile = program.slots?.file;
+    const arbiter = program.claims?.url;
+    const askClaim = ports.claim ?? askArbiter;
+    // A pass waits for the claims. Thus the time limit is not more than one half of the time of a pass.
+    const claimLimit = Math.min(CLAIM_TIMEOUT_MS, program.times.pass * 500);
     parts = {
       rules: program.rules,
       times: program.times,
@@ -665,6 +696,8 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
       stopped: () => ports.exists(program.stop),
       firstList: ports.firstList,
       slots: grantFile === undefined ? undefined : async (signal) => grantOf(await ports.slotGrant(grantFile, signal)),
+      // The dispatcher examines the shape of the answer.
+      claim: arbiter === undefined ? undefined : async (request, signal) => (await askClaim(arbiter, request, signal, claimLimit)) as ClaimAnswer,
       onReport: (report) => {
         // Each pass goes into the measures. A record goes to the log when its machine or its job is complete.
         const note = noteReport(measures, report);
@@ -681,6 +714,10 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
         if (report.slots !== undefined) {
           slotRecorder ??= slotMetrics(program.settings.prefix, ports.meter);
           slotRecorder.record(report.slots);
+        }
+        if (report.claims !== undefined) {
+          claimRecorder ??= claimMetrics(program.settings.prefix, ports.meter);
+          claimRecorder.record(report.claims);
         }
         for (const change of alarm.changes) {
           ports.log({ event: "alarm", alarm: change });

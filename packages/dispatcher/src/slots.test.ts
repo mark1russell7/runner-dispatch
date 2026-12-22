@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
-import { createDispatcher, SLOT_GRANT_FORMAT } from "@mark1russell7/runner-dispatch";
+import { SLOT_GRANT_FORMAT } from "@mark1russell7/runner-dispatch";
 import type { GitHubApi } from "@mark1russell7/runner-dispatch/github";
 import { countingSuffix, fakeGitHubApi, fakeProxmox, fakeWorld } from "@mark1russell7/runner-dispatch/testing";
 import { fakeClock } from "@mark1russell7/service/testing";
@@ -11,6 +11,7 @@ import { callerOf } from "@procedures/client";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { nodePorts } from "./cli.ts";
 import { doc, REPO, SECRETS, wireOf } from "./fixtures.ts";
+import { dispatcherFor } from "./index.ts";
 import { dispatcherModule, STATUS_PATH } from "./procedures.ts";
 import { parseProgram, prepareProgram, type LogLine } from "./program.ts";
 import { SLOT_EVENT_NAME, SLOT_METRICS, SLOT_READ_ATTRIBUTE, slotMetrics, type DispatchMeter } from "./telemetry.ts";
@@ -53,7 +54,7 @@ const start = async () => {
   const prepared = await prepareProgram(read.value, SECRETS, ports);
   if (!prepared.ok) throw new Error(prepared.problems.join(" "));
   const { parts } = prepared.value;
-  const dispatcher = createDispatcher<AbortSignal>({ ...parts, now: () => clock.now(), suffix: countingSuffix() });
+  const dispatcher = dispatcherFor({ ...parts, clock, suffix: countingSuffix() });
   const pass = async (): Promise<void> => {
     parts.onReport(await dispatcher.pass(new AbortController().signal));
     await clock.advance(1000);

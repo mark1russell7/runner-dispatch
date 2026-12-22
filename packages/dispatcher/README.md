@@ -244,6 +244,24 @@ The file has the document `slot-grant/1`, for example `{ "format": "slot-grant/1
 - The gauges `runner_dispatch.slot.granted` and `runner_dispatch.slot.used` have the same two counts. The counter `runner_dispatch.slot.reads` has the reads by kind.
 - The event `runner_dispatch.slot` tells a new grant, a refused grant and the start of a silence.
 
+#### The claims of the jobs
+
+Two dispatchers can serve one repository. With the field `claims`, a dispatcher asks one arbiter for each job before it makes a machine:
+
+```json
+"claims": { "url": "http://192.0.2.7:9470/api" }
+```
+
+The arbiter is a procedures host with the procedure `claims.take`. `claimsModule(arbiter)` gives this procedure, and `takeClaim` of the library is its rule. Refer to [the rules of a claim](../runner-dispatch/README.md#the-claims-of-the-jobs).
+
+- Give the same URL to each dispatcher that serves the repository. A dispatcher with no field `claims` starts machines with no claim.
+- An arbiter must keep its claims through a new start. `memoryArbiter` keeps them only in the process, thus use it only for a trial.
+- The procedure writes and has no token. Bind the host of the arbiter to a private interface only.
+- A request has a limit of 5 seconds, and of one half of the time `pass`.
+- The histogram `runner_dispatch.claim.duration` has the requests by outcome: `granted`, `refused` and `silent`. Each call has a span.
+- The event `runner_dispatch.claim` tells a refused claim, and the start and the end of a silence of the arbiter.
+- When the arbiter is silent and jobs wait, the alarm `jobs.starved` starts after its time.
+
 #### The secrets
 
 The secrets come from the environment: `RUNNER_DISPATCH_GITHUB_TOKEN` and `RUNNER_DISPATCH_PROXMOX_TOKEN`. `readSecrets` names a variable in a problem, but not its value.
