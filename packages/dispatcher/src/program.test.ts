@@ -250,7 +250,7 @@ const portsOf = (api: GitHubApi<AbortSignal>, transport: ProxmoxTransport<AbortS
   const folders = fakeFolders();
   const ports: ProgramPorts = {
     github: (options) => {
-      opened.push(options);
+      opened.push({ url: options.url, token: options.token });
       return api;
     },
     proxmox: () => transport,

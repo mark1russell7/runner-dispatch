@@ -155,6 +155,9 @@ The program also records these metrics through `@opentelemetry/api`:
 | `runner_dispatch.first.bad_lines` | gauge | None |
 | `runner_dispatch.machine.phase.duration` | histogram, in seconds | The phase and the size |
 | `runner_dispatch.job.phase.duration` | histogram, in seconds | The phase |
+| `runner_dispatch.github.calls` | counter | The name of the call and its answer |
+| `runner_dispatch.github.remaining` | gauge | The resource of the limit, as GitHub names it |
+| `runner_dispatch.github.wait` | gauge, in seconds | None |
 | `http.client.request.duration` | histogram, in seconds | The method, the server and the status, from the semantic conventions |
 
 - The kind of an end is the event that ended the work of the machine, for example `job.completed`, `timer.register` or `provider.failed`.
@@ -165,6 +168,33 @@ The program also records these metrics through `@opentelemetry/api`:
 - No attribute of a metric has the name of a machine or the id of a run.
 - Each alarm that starts or stops is also an event: a log record with the event name `runner_dispatch.alarm`.
 - `ALARM_QUERIES` of `src/telemetry.ts` has one PromQL query for each alarm. The query gives a value only while its alarm is on.
+
+### The calls to GitHub
+
+The other clients of the same user share the primary limit of the token. Thus the program tells what its own calls cost:
+
+- `runner_dispatch.github.call` names the call: `runs`, `runs-newest`, `run`, `jobs`, `runners`, `runner-group`, `runner-group-repositories`, `register` or `remove`.
+- `runner_dispatch.github.answer` has one of these values:
+
+| Answer | Meaning |
+| --- | --- |
+| `ok` | A full answer. It counts against the primary limit |
+| `not-modified` | An answer 304. It costs nothing, and the client gives the stored answer |
+| `refused` | A refusal of GitHub for the rate |
+| `held` | The client did not send the call, because the wait for the rate was too long |
+| `error` | Each other status, and a call with no answer |
+
+A pass for one repository with no open run sends 7 calls. A pass adds one call for the jobs of each open run. In a pass with no change, each answer is a 304.
+
+After a refusal, or when no call is left, the client sends nothing until the time that GitHub gives. It uses `retry-after`, or `x-ratelimit-reset` when no call is left. The program then writes one line:
+
+```json
+{ "event": "github-wait", "wait": { "waitMs": 601000, "remaining": 0, "refusals": 1 } }
+```
+
+- A wait gives one line, not one line for each pass. It gives a new line only when its end moves by more than 5 s.
+- The passes in the wait fail, and they start no machine. The next pass after the wait reads each list again, thus no job is lost.
+- A query on `runner_dispatch.github.remaining` gives an alarm before the limit is used up.
 
 ### The spans and the log records
 
@@ -691,6 +721,10 @@ Tests hold the command line:
 - An error text with a token, in each form, gets the mark `[secret]` in place of the token.
 - A program on fakes makes a machine for a job, and a `SIGTERM` gives the exit code 0. No output has a token or a one-job configuration.
 - `restGitHubApi` sends the token, the user agent and the query, and it gives the stored answer for a 304.
+- A pass with no change gets only answers 304, and its view does not change. A list that changes after a 304 shows its new job.
+- When only page 2 of a list changes, the source joins the stored page 1 and the new page 2.
+- After a refusal, the client sends nothing until the reset time. The program then makes the machine of the job that waited.
+- A property test compares each view with a view of full answers, with refusals and a small store. No job is lost.
 - `fileExists` gives `false` for a file that is not there, and it gives each other error to the caller.
 - `readFirstList` gives the text of the file, and it gives `null` only for a file that is not there.
 - A round with `--round` gives the exit code 0 when it is settled or at a `SIGTERM`, and 3 with no settled pass.

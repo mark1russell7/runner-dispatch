@@ -14,6 +14,7 @@ import { isOrganizationName, judgeRunnerGroup, type RunnerGroupCheck } from "@ma
 import type { Clock } from "@mark1russell7/service";
 import { redactSecrets } from "@mark1russell7/text/redact";
 import { createRestClient, type RestClient, type RestMethod, type RestReply, type RestTransport } from "@procedures/gh";
+import { headerOf } from "./github-calls.ts";
 
 /** This constant is the format of the record of a probe. */
 export const PROBE_FORMAT = "github-probe/1";
@@ -242,22 +243,6 @@ export function parsePermissions(header: string): Permission[][] {
         }),
     )
     .filter((set) => set.length > 0);
-}
-
-/**
- * This function gives a header of a reply, with no difference between small and capital letters. Two values of one
- * header become one text with a comma.
- *
- * @param reply - The reply
- * @param name - The name of the header, in small letters
- * @returns The value, or `null`
- */
-export function headerOf(reply: RestReply, name: string): string | null {
-  for (const [key, value] of Object.entries(reply.headers)) {
-    if (key.toLowerCase() !== name) continue;
-    return typeof value === "string" ? value : value.join(", ");
-  }
-  return null;
 }
 
 /**

@@ -2,11 +2,11 @@ import { fakeClock, type FakeClock } from "@mark1russell7/service/testing";
 import type { RestReply, RestTransport } from "@procedures/gh";
 import { describe, expect, it } from "vitest";
 import { settle } from "./fixtures.ts";
+import { headerOf } from "./github-calls.ts";
 import { CONFIG, fakeGitHub, TOKEN, type FakeOptions } from "./probe-fake.ts";
 import {
   conditionalCost,
   groupFacts,
-  headerOf,
   parsePermissions,
   PROBE_LABEL,
   PROBE_ROUNDS,

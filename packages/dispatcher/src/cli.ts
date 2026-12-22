@@ -12,9 +12,10 @@
 import { access, readFile } from "node:fs/promises";
 import type { GitHubApi } from "@mark1russell7/runner-dispatch/github";
 import { redactSecrets } from "@mark1russell7/text/redact";
-import { createRestClient, httpTransport, type RestClientOptions } from "@procedures/gh";
-import { nodeProcess } from "@mark1russell7/service";
+import { createRestClient, httpTransport, RestRateError, type RestClientOptions } from "@procedures/gh";
+import { nodeProcess, realClock } from "@mark1russell7/service";
 import { nodeFolderStore } from "./folders.ts";
+import { countedExchange, countHeld, watchWaits, type GitHubWait } from "./github-calls.ts";
 import { tracedExchange } from "./http-span.ts";
 import { round, ROUND_PASSES } from "./index.ts";
 import { parseProgram, prepareProgram, privilegeProblems, readSecrets, runProgram, SECRET_VARIABLES, type LogLine, type ProgramPorts, type SecretNeeds } from "./program.ts";
@@ -112,17 +113,32 @@ export function nodeIo(): CliIo {
  * This function makes the GitHub API of the dispatcher on the REST client of `@procedures/gh`. The client adds the
  * token, sends a conditional request for a stored answer, and keeps the limits of the rate of GitHub.
  * Each exchange has a CLIENT span and a time in `http.client.request.duration`, with no header and no body.
+ * Each call counts in the metrics of `src/github-calls.ts` by its name and its answer.
  *
  * @param options - The options of the REST client
+ * @param onWait - The function that gets each wait for the rate of GitHub, one time
  * @returns The GitHub API
  */
-export function restGitHubApi(options: RestClientOptions): GitHubApi<AbortSignal> {
+export function restGitHubApi(options: RestClientOptions, onWait: (wait: GitHubWait) => void = () => {}): GitHubApi<AbortSignal> {
   const transport = options.transport ?? httpTransport;
-  const client = createRestClient({ ...options, transport: (exchange, signal) => tracedExchange(exchange, () => transport(exchange, signal)) });
+  const clock = options.clock ?? realClock;
+  const client = createRestClient({
+    ...options,
+    transport: (exchange, signal) => countedExchange(exchange, () => tracedExchange(exchange, () => transport(exchange, signal))),
+  });
+  const watch = watchWaits(() => clock.now(), onWait);
   return {
     async request(request, signal) {
-      const answer = await client.request({ method: request.method, path: request.path, query: request.query, body: request.body }, signal);
-      return { status: answer.status, body: answer.body };
+      try {
+        const answer = await client.request({ method: request.method, path: request.path, query: request.query, body: request.body }, signal);
+        return { status: answer.status, body: answer.body };
+      } catch (error) {
+        if (error instanceof RestRateError) countHeld(request.method, request.path, "status" in request.query);
+        throw error;
+      } finally {
+        const { blockedForMs, remaining, rateRefusals } = client.state();
+        watch({ waitMs: Math.ceil(blockedForMs), remaining, refusals: rateRefusals });
+      }
     },
   };
 }
@@ -176,7 +192,7 @@ export async function readFirstList(path: string, signal: AbortSignal): Promise<
  */
 export function nodePorts(write: (line: string) => void, over: Partial<ProgramPorts> = {}): ProgramPorts {
   return {
-    github: ({ url, token }) => restGitHubApi({ token, baseUrl: url, userAgent: USER_AGENT }),
+    github: ({ url, token, onWait }) => restGitHubApi({ token, baseUrl: url, userAgent: USER_AGENT }, onWait),
     proxmox: proxmoxTransport,
     folders: (root) => nodeFolderStore(root),
     exists: fileExists,
