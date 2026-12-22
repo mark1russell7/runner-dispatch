@@ -65,7 +65,22 @@ describe("parseDispatchSettings", () => {
     ["a negative time after", { ...DOC, after: -1 }, ["The field after is not a whole number of seconds from 0: a value of the type number."]],
     ["a time after with a part of a second", { ...DOC, after: 1.5 }, ["The field after is not a whole number of seconds from 0: a value of the type number."]],
     ["a time after that is a text", { ...DOC, after: "30" }, ['The field after is not a whole number of seconds from 0: "30".']],
+    ["spares that are a list", { ...DOC, spares: [1] }, ["The field spares is not an object: a value of the type object."]],
+    ["spares of an unknown size", { ...DOC, spares: { huge: 1 } }, ['The field spares names a size that is not in the list sizes: "huge".']],
+    ["a count of 0 spares", { ...DOC, spares: { small: 0 } }, ['The count of the spares of the size "small" is not a whole number from 1: a value of the type number.']],
+    ["more spares than the capacity", { ...DOC, spares: { small: 3, large: 2 } }, ["The field spares has 5 spares. It is more than the capacity 4."]],
   ];
+  it("reads the optional spares, and the settings do not change after it", () => {
+    const spares: Record<string, number> = { small: 1, large: 1 };
+    const read = parseDispatchSettings({ ...DOC, spares });
+    expect(read).toEqual({ ok: true, settings: { ...SETTINGS, spares: { small: 1, large: 1 } } });
+    spares["small"] = 9;
+    expect(read.ok && read.settings.spares).toEqual({ small: 1, large: 1 });
+    expect(read.ok && Object.isFrozen(read.settings.spares)).toBe(true);
+    const without = parseDispatchSettings(DOC);
+    expect(without.ok && "spares" in without.settings).toBe(false);
+  });
+
   it("reads the optional peers and the optional time after, and adds no field without them", () => {
     const peers = ["ci", "rd2"];
     const read = parseDispatchSettings({ ...DOC, peers, after: 30 });

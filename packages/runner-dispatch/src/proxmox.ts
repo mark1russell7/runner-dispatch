@@ -1,6 +1,6 @@
 import { checkSettingsDocument } from "./check.ts";
 import { isObject, isRepositoryName, show } from "./policy.ts";
-import type { MachineProvider, MachineStatus, ProviderMachine, StopSignal } from "./ports.ts";
+import type { MachineMemory, MachineProvider, MachineStatus, ProviderMachine, SpareCount, StopSignal } from "./ports.ts";
 import { isId, type MachineRecord } from "./records.ts";
 
 /** This type is the method of a request to the API of Proxmox VE. */
@@ -44,6 +44,11 @@ export interface ProxmoxSize {
   readonly node: string;
   /** This field is the VMID of the template. The provider makes a linked clone of it. */
   readonly template: number;
+  /**
+   * This optional field is the VMID of a second template of the size, on the same node. `refreshTemplate` builds the two in turn.
+   * The provider clones the one that has the tag of `CURRENT_TEMPLATE_TAG`. When none or each of the two has it, the provider clones `template`.
+   */
+  readonly secondTemplate?: number;
   /** This field is the count of the processor cores of the machine. When it is absent, the machine has the cores of the template. */
   readonly cores?: number;
   /** This field is the memory of the machine in MiB. When it is absent, the machine has the memory of the template. */
@@ -94,6 +99,11 @@ export interface ProxmoxProviderOptions<Signal extends StopSignal = StopSignal> 
    * When it is absent, each clone keeps the MAC address that Proxmox VE gives it.
    */
   readonly macPrefix?: string;
+  /**
+   * This field tells if the provider reads the memory of each operating machine at each list, through the guest agent.
+   * The read is `GET agent/file-read` of `/proc/meminfo`. The default is `true`.
+   */
+  readonly memory?: boolean;
   /** This function gets each problem of one machine that does not stop the list. A text has no credential. */
   readonly problem?: (text: string) => void;
 }
@@ -107,11 +117,31 @@ export const MACHINE_FILES: MachineFiles = Object.freeze({
 /** This constant is the format id of the record of a machine in the description of its VM. */
 export const MACHINE_DESCRIPTION_FORMAT = "runner-machine/1";
 
+/** This constant is the format id of the record of a spare in the description of its VM. */
+export const SPARE_DESCRIPTION_FORMAT = "runner-spare/1";
+
+/**
+ * This constant is the longest uptime of a spare, in seconds. The provider then destroys it and makes a new one.
+ * It is less than the 30 minutes after which the template stops a machine with no configuration.
+ */
+export const SPARE_SECONDS = 1500;
+
+/** This constant is the most calls of `spares` that the provider waits after a spare that failed. */
+const SPARE_REST_MAX = 32;
+
+/** This constant is the tag of the template that the provider clones, when a size has two templates. */
+export const CURRENT_TEMPLATE_TAG = "runner-current";
+
 /** This constant is the tag of a VM that has its configuration. */
 export const DELIVERED_TAG = "delivered";
 
 /** This constant is the largest content of one file write of the guest agent, in characters. */
 export const FILE_WRITE_LIMIT = 61_440;
+
+/** This constant is the path of the file in the machine that has the memory of the guest. */
+export const MEMINFO_FILE = "/proc/meminfo";
+
+const MEMINFO_LINE = /^(\w+):\s+(\d{1,15})\s+kB\s*$/;
 
 /** This constant is the count of the tries of the provider to find a free VMID for one machine. */
 export const VMID_TRIES = 8;
@@ -180,6 +210,27 @@ export function withMac(device: string, mac: string): string | null {
   const model = first.split("=")[0] ?? "";
   if (!/^[a-z][a-z0-9_-]*$/.test(model) || DEVICE_OPTIONS.has(model)) return null;
   return [`${model}=${mac}`, ...others].join(",");
+}
+
+/**
+ * This function gives the memory in use in a guest from the text of its `/proc/meminfo`: `MemTotal` minus `MemAvailable`.
+ * The kernel gives each value in KiB. The function gives MiB, rounded up. It does not throw.
+ *
+ * @param meminfo - The text of the file
+ * @returns The memory in use in MiB, or `null` when the text does not have the two values or has more available memory than total memory
+ */
+export function guestMemoryMb(meminfo: unknown): number | null {
+  if (typeof meminfo !== "string") return null;
+  const values = new Map<string, number>();
+  for (const line of meminfo.split("\n")) {
+    const match = MEMINFO_LINE.exec(line);
+    if (match !== null) values.set(match[1] ?? "", Number(match[2]));
+  }
+  const valueOf = (key: string): number | null => values.get(key) ?? null;
+  const total = valueOf("MemTotal");
+  const available = valueOf("MemAvailable");
+  if (total === null || available === null || available > total) return null;
+  return Math.ceil((total - available) / 1024);
 }
 
 /** This function tells if a value is the id of a task (a UPID) with no character that changes a path. */
@@ -258,6 +309,8 @@ function optionsProblems(options: ProxmoxProviderOptions<StopSignal>): string[] 
     }
     if (typeof size["node"] !== "string" || !NODE.test(size["node"])) problems.push(`${where} has a node that is not the name of a node.`);
     if (!isVmid(size["template"])) problems.push(`${where} has a template that is not a VMID.`);
+    const second = size["secondTemplate"];
+    if (second !== undefined && (!isVmid(second) || second === size["template"])) problems.push(`${where} has a second template that is not a VMID, or that is the first template.`);
     const cores = size["cores"];
     if (cores !== undefined && !(Number.isSafeInteger(cores) && (cores as number) >= 1 && (cores as number) <= 1024)) {
       problems.push(`${where} has a count of cores that is not a whole number from 1 to 1024.`);
@@ -273,8 +326,8 @@ function optionsProblems(options: ProxmoxProviderOptions<StopSignal>): string[] 
       problems.push("The field vmids does not have two VMIDs low and high, with low not more than high.");
     } else {
       for (const [name, size] of sizes) {
-        const template = isObject(size) ? size["template"] : undefined;
-        if (isVmid(template) && template >= range.low && template <= range.high) {
+        const templates = isObject(size) ? [size["template"], size["secondTemplate"]] : [];
+        if (templates.some((template) => isVmid(template) && template >= range.low && template <= range.high)) {
           problems.push(`The template of the size ${show(name)} is in the range of the field vmids.`);
         }
       }
@@ -300,7 +353,16 @@ interface Row {
   readonly status: string;
   readonly lock: string;
   readonly tags: readonly string[];
+  readonly uptime: number;
 }
+
+/** This function gives the VMID of each template of the list that has the tag of the current template. */
+const currentOf = (data: unknown): ReadonlySet<number> =>
+  new Set(
+    (Array.isArray(data) ? data : []).flatMap((item: unknown) =>
+      isObject(item) && item["template"] === 1 && isVmid(item["vmid"]) && tagsOf(item["tags"]).includes(CURRENT_TEMPLATE_TAG) ? [item["vmid"]] : [],
+    ),
+  );
 
 /** This function gives the text of a value, or the empty text. */
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
@@ -322,7 +384,16 @@ function rowsOf(data: unknown, pool: string, range: VmidRange | undefined): Row[
     const node = item["node"];
     if (!isVmid(vmid) || typeof node !== "string" || !NODE.test(node)) return null;
     if (range !== undefined && (vmid < range.low || vmid > range.high)) continue;
-    rows.push({ vmid, node, name: text(item["name"]), status: text(item["status"]), lock: text(item["lock"]), tags: tagsOf(item["tags"]) });
+    const uptime = item["uptime"];
+    rows.push({
+      vmid,
+      node,
+      name: text(item["name"]),
+      status: text(item["status"]),
+      lock: text(item["lock"]),
+      tags: tagsOf(item["tags"]),
+      uptime: typeof uptime === "number" ? uptime : 0,
+    });
   }
   return rows;
 }
@@ -373,11 +444,24 @@ interface Making {
   noted: boolean;
 }
 
-/** This record is a machine that the provider destroys. */
-interface Ending {
-  readonly machine: MachineRecord;
+/** This record is a VM that the provider destroys, with the task that it waits for. */
+interface Leaving {
   readonly vmid: number;
   task: string | null;
+}
+
+/** This record is a machine that the provider destroys. */
+interface Ending extends Leaving {
+  readonly machine: MachineRecord;
+}
+
+/** This record is a spare. Its uptime is that of the last list, or -1 before its start. */
+interface Spare extends Leaving {
+  readonly name: string;
+  readonly size: string;
+  readonly template: number;
+  stage: "cloning" | "starting" | "running" | "ending";
+  uptime: number;
 }
 
 /**
@@ -390,6 +474,7 @@ interface Ending {
  * - The provider stops and deletes only a VM of the pool with the record of the machine.
  * - With the option `vmids`, each machine gets a VMID of the range, and the provider does not see a VM outside the range.
  * - With the option `macPrefix`, each machine gets the MAC address of its VMID before its start.
+ * - The method `spares` keeps booted machines with no job. The method `make` gives such a machine its name and its record, thus the job does not wait for a boot.
  * - The method `machines` also reads the addresses of each operating machine that this provider made, until it has an IPv4 address.
  *   A read that fails does not stop the list.
  *
@@ -407,8 +492,23 @@ export function createProxmoxProvider<Signal extends StopSignal = StopSignal>(op
   const ending = new Map<string, Ending>();
   const picking = new Set<number>();
   const records = new Map<number, { readonly name: string; readonly machine: MachineRecord | null }>();
+  /** This set has the name of each machine that its last read of the memory failed. The provider tells only the first failure of a sequence. */
+  const unread = new Set<string>();
   /** This map has the time to the first address of each machine that this provider made. A machine with no read has the value `undefined`. */
   const addresses = new Map<string, number | null | undefined>();
+  /** This map has the spares by their VMID. No VM is a spare and a machine at one time. */
+  const spares = new Map<number, Spare>();
+  /** This map has the uptime of each spare at the time that a machine took it, by the name of the machine. */
+  const taken = new Map<string, number>();
+  /** This map has the count of the failures in a row of the spares of a size, and the count of the calls to wait. */
+  const rests = new Map<string, { readonly failures: number; left: number }>();
+
+  /** This set has the templates with the tag of the current template, as the last list shows them. */
+  let current: ReadonlySet<number> = new Set();
+
+  /** This function gives the template that a new clone of a size uses. */
+  const templateOf = ({ template, secondTemplate }: ProxmoxSize): number =>
+    secondTemplate !== undefined && current.has(secondTemplate) && !current.has(template) ? secondTemplate : template;
 
   const tell = (problem: string): void => {
     try {
@@ -422,9 +522,38 @@ export function createProxmoxProvider<Signal extends StopSignal = StopSignal>(op
   const vmPath = (node: string, vmid: number): string => `/nodes/${node}/qemu/${vmid}`;
   const said = (answer: ProxmoxAnswer): string => `the status ${answer.status}, ${show(answer.message)}`;
 
+  /** This function gives the description of a spare. It has each fact of the clone, thus a spare of a changed size does not fit. */
+  const spareDescription = (name: string, size: ProxmoxSize): string =>
+    JSON.stringify({
+      format: SPARE_DESCRIPTION_FORMAT,
+      size: name,
+      template: templateOf(size),
+      cores: size.cores ?? null,
+      memory: size.memory ?? null,
+      macPrefix: options.macPrefix ?? null,
+    });
+
+  /** This function adds a spare that a process before this one made. A spare that does not fit a size leaves. */
+  const adoptSpare = (row: Row, description: string): boolean => {
+    let value: unknown;
+    try {
+      value = JSON.parse(description);
+    } catch {
+      return false;
+    }
+    if (!isObject(value) || value["format"] !== SPARE_DESCRIPTION_FORMAT) return false;
+    const name = text(value["size"]);
+    const size = sizes.get(name);
+    const fits = size !== undefined && size.node === row.node && description.trim() === spareDescription(name, size);
+    const template = size === undefined ? 0 : templateOf(size);
+    spares.set(row.vmid, { vmid: row.vmid, name: row.name, size: name, template, task: null, stage: fits && row.status === "running" ? "running" : "ending", uptime: row.uptime });
+    return true;
+  };
+
   const list = async (signal: Signal): Promise<Row[]> => {
     const answer = await call("GET", "/cluster/resources", { type: "vm" }, signal);
     if (answer.status !== 200) throw new Error(`Proxmox VE did not list the VMs: ${said(answer)}.`);
+    current = currentOf(answer.data);
     const rows = rowsOf(answer.data, pool, options.vmids);
     if (rows === null) throw new Error("Proxmox VE gave a list of the VMs that is not readable.");
     return rows;
@@ -441,8 +570,10 @@ export function createProxmoxProvider<Signal extends StopSignal = StopSignal>(op
       if (GONE.test(answer.message)) return null;
       throw new Error(`Proxmox VE did not give the configuration of the VM ${row.vmid}: ${said(answer)}.`);
     }
+    if (adoptSpare(row, text(answer.data["description"]))) return null;
     const parsed = parseMachineDescription(answer.data["description"]);
-    const machine = parsed !== null && parsed.name === row.name ? parsed : null;
+    // The list of the cluster can show the old name of a spare for some seconds after a machine took it. The configuration has the new name.
+    const machine = parsed !== null && (parsed.name === row.name || parsed.name === answer.data["name"]) ? parsed : null;
     if (machine === null) tell(`The VM ${row.vmid} of the pool ${show(pool)} has no record of a machine with its name. The provider does not touch it.`);
     records.set(row.vmid, { name: row.name, machine });
     return machine;
@@ -474,6 +605,35 @@ export function createProxmoxProvider<Signal extends StopSignal = StopSignal>(op
     return false;
   };
 
+  /** This function sets the size and the network device of a new clone, and it starts the clone. It gives the task of the start, or the problem. */
+  const startClone = async (label: string, size: ProxmoxSize, row: Row, signal: Signal): Promise<{ readonly task: string } | { readonly problem: string }> => {
+    const name = show(label);
+    const change: Record<string, string | number> = {};
+    if (size.cores !== undefined) change["cores"] = size.cores;
+    if (size.memory !== undefined) change["memory"] = size.memory;
+    if (options.macPrefix !== undefined) {
+      // The same VMID gives the same MAC address, so the DHCP server gives the lease of the old machine again.
+      const config = await call("GET", `${vmPath(row.node, row.vmid)}/config`, {}, signal);
+      const device = config.status === 200 && isObject(config.data) ? config.data["net0"] : undefined;
+      const net0 = typeof device === "string" ? withMac(device, machineMac(options.macPrefix, row.vmid)) : null;
+      if (net0 === null) return { problem: `Proxmox VE gave no network device net0 of the machine ${name} that the provider can change: ${said(config)}.` };
+      change["net0"] = net0;
+    }
+    // A clone gets the tags of its template. A tag `delivered` of the template does not tell that this machine has its configuration.
+    if (row.tags.includes(DELIVERED_TAG)) {
+      const kept = row.tags.filter((tag) => tag !== DELIVERED_TAG);
+      if (kept.length > 0) change["tags"] = kept.join(";");
+      else change["delete"] = "tags";
+    }
+    if (Object.keys(change).length > 0) {
+      const answer = await call("PUT", `${vmPath(row.node, row.vmid)}/config`, change, signal);
+      if (answer.status !== 200) return { problem: `Proxmox VE did not set the size or the network device of the machine ${name}: ${said(answer)}.` };
+    }
+    const start = await call("POST", `${vmPath(row.node, row.vmid)}/status/start`, {}, signal);
+    if (start.status !== 200 || !isTask(start.data)) return { problem: `Proxmox VE did not start the machine ${name}: ${said(start)}.` };
+    return { task: start.data };
+  };
+
   /** This function moves a machine that the provider makes to its next step, and gives its status. */
   const advanceMaking = async (entry: Making, row: Row | null, signal: Signal): Promise<MachineStatus> => {
     const name = show(entry.machine.name);
@@ -487,30 +647,9 @@ export function createProxmoxProvider<Signal extends StopSignal = StopSignal>(op
         if (task.kind === "unknown") tell(`Proxmox VE did not give the state of the clone of the machine ${name}: ${task.text}.`);
         // The VM joins the pool at the end of the clone. Until the list shows it, the machine waits.
         if (task.kind !== "ok" || row === null) return "making";
-        const change: Record<string, string | number> = {};
-        if (entry.size.cores !== undefined) change["cores"] = entry.size.cores;
-        if (entry.size.memory !== undefined) change["memory"] = entry.size.memory;
-        if (options.macPrefix !== undefined) {
-          // The same VMID gives the same MAC address, so the DHCP server gives the lease of the old machine again.
-          const config = await call("GET", `${vmPath(row.node, row.vmid)}/config`, {}, signal);
-          const device = config.status === 200 && isObject(config.data) ? config.data["net0"] : undefined;
-          const net0 = typeof device === "string" ? withMac(device, machineMac(options.macPrefix, row.vmid)) : null;
-          if (net0 === null) return fail(entry, `Proxmox VE gave no network device net0 of the machine ${name} that the provider can change: ${said(config)}.`);
-          change["net0"] = net0;
-        }
-        // A clone gets the tags of its template. A tag `delivered` of the template does not tell that this machine has its configuration.
-        if (row.tags.includes(DELIVERED_TAG)) {
-          const kept = row.tags.filter((tag) => tag !== DELIVERED_TAG);
-          if (kept.length > 0) change["tags"] = kept.join(";");
-          else change["delete"] = "tags";
-        }
-        if (Object.keys(change).length > 0) {
-          const answer = await call("PUT", `${vmPath(row.node, row.vmid)}/config`, change, signal);
-          if (answer.status !== 200) return fail(entry, `Proxmox VE did not set the size or the network device of the machine ${name}: ${said(answer)}.`);
-        }
-        const start = await call("POST", `${vmPath(row.node, row.vmid)}/status/start`, {}, signal);
-        if (start.status !== 200 || !isTask(start.data)) return fail(entry, `Proxmox VE did not start the machine ${name}: ${said(start)}.`);
-        entry.stage = { kind: "starting", task: start.data };
+        const start = await startClone(entry.machine.name, entry.size, row, signal);
+        if ("problem" in start) return fail(entry, start.problem);
+        entry.stage = { kind: "starting", task: start.task };
         return "making";
       }
       case "starting": {
@@ -553,47 +692,138 @@ export function createProxmoxProvider<Signal extends StopSignal = StopSignal>(op
     }
   };
 
-  /** This function moves a machine that the provider destroys to its next step. It gives `null` when the machine is not there. */
-  const advanceEnding = async (entry: Ending, row: Row | null, signal: Signal): Promise<MachineStatus | null> => {
-    const name = show(entry.machine.name);
+  /** This function moves a VM that the provider destroys to its next step. It gives `true` when the VM is not there. */
+  const leave = async (entry: Leaving, label: string, row: Row | null, signal: Signal): Promise<boolean> => {
+    const name = show(label);
     if (entry.task !== null) {
       const task = await taskOf(entry.task, signal);
-      if (task.kind === "running") return "stopped";
+      if (task.kind === "running") return false;
       if (task.kind === "unknown") {
         tell(`Proxmox VE did not give the state of a task of the machine ${name}: ${task.text}.`);
-        return "stopped";
+        return false;
       }
       if (task.kind === "failed") tell(`A task of the machine ${name} failed: ${show(task.text)}.`);
       entry.task = null;
       // The row of this list can be older than the end of the task. Thus the next list reads the machine.
-      return "stopped";
+      return false;
     }
-    if (row === null) {
-      ending.delete(entry.machine.name);
-      records.delete(entry.vmid);
-      return null;
-    }
-    if (row.lock === "destroyed") return "stopped";
+    if (row === null) return true;
+    if (row.lock === "destroyed") return false;
     if (row.status === "running") {
       const answer = await call("POST", `${vmPath(row.node, row.vmid)}/status/stop`, {}, signal);
       if (answer.status === 200 && isTask(answer.data)) entry.task = answer.data;
       else tell(`Proxmox VE did not stop the machine ${name}: ${said(answer)}.`);
-      return "stopped";
+      return false;
     }
     // Another task holds the VM, for example a backup. The provider tries again at the next list.
-    if (row.lock !== "") return "stopped";
+    if (row.lock !== "") return false;
     const answer = await call("DELETE", vmPath(row.node, row.vmid), { purge: 1, "destroy-unreferenced-disks": 1 }, signal);
     if (answer.status === 200 && isTask(answer.data)) {
       entry.task = answer.data;
-      return "stopped";
+      return false;
     }
-    if (GONE.test(answer.message)) {
-      ending.delete(entry.machine.name);
-      records.delete(entry.vmid);
-      return null;
-    }
+    if (GONE.test(answer.message)) return true;
     tell(`Proxmox VE did not delete the machine ${name}: ${said(answer)}.`);
-    return "stopped";
+    return false;
+  };
+
+  /** This function moves a machine that the provider destroys to its next step. It gives `null` when the machine is not there. */
+  const advanceEnding = async (entry: Ending, row: Row | null, signal: Signal): Promise<MachineStatus | null> => {
+    if (!(await leave(entry, entry.machine.name, row, signal))) return "stopped";
+    ending.delete(entry.machine.name);
+    records.delete(entry.vmid);
+    return null;
+  };
+
+  /** This function ends the work on a spare that failed. The provider then waits for some calls before it makes a new spare of the size. */
+  const failSpare = (spare: { readonly size: string }, problem: string): void => {
+    const failures = (rests.get(spare.size)?.failures ?? 0) + 1;
+    rests.set(spare.size, { failures, left: Math.min(2 ** failures, SPARE_REST_MAX) });
+    tell(problem);
+  };
+
+  /** This function moves a spare to its next step. */
+  const advanceSpare = async (spare: Spare, row: Row | null, signal: Signal): Promise<void> => {
+    const what = `the spare machine ${show(spare.name)}`;
+    if ((spare.stage === "cloning" || spare.stage === "starting") && spare.task !== null) {
+      const step = spare.stage === "cloning" ? "clone" : "start";
+      const task = await taskOf(spare.task, signal);
+      if (task.kind === "unknown") tell(`Proxmox VE did not give the state of the ${step} of ${what}: ${task.text}.`);
+      if (task.kind === "failed") {
+        spare.stage = "ending";
+        spare.task = null;
+        failSpare(spare, `The ${step} of ${what} failed: ${show(task.text)}.`);
+      }
+      if (task.kind !== "ok") return;
+      if (spare.stage === "starting") {
+        spare.stage = "running";
+        spare.task = null;
+        spare.uptime = 0;
+        rests.delete(spare.size);
+        return;
+      }
+      const size = sizes.get(spare.size);
+      if (row === null || size === undefined) return;
+      const start = await startClone(spare.name, size, row, signal);
+      if ("problem" in start) {
+        spare.stage = "ending";
+        spare.task = null;
+        failSpare(spare, start.problem);
+      } else {
+        spare.stage = "starting";
+        spare.task = start.task;
+      }
+      return;
+    }
+    // A spare stops itself some minutes after this time. A machine must not take a spare that stops.
+    // A spare of a template that is not the current one leaves also. Thus the old template has no clones after some time.
+    const size = sizes.get(spare.size);
+    if (spare.stage === "running" && row !== null && row.status === "running" && row.uptime < SPARE_SECONDS && size !== undefined && spare.template === templateOf(size)) {
+      spare.uptime = row.uptime;
+      return;
+    }
+    spare.stage = "ending";
+    if (await leave(spare, spare.name, row, signal)) spares.delete(spare.vmid);
+  };
+
+  /** This function gives a machine the oldest spare of its size. It gives `null` when there is no such spare, or when Proxmox VE does not change the spare. */
+  const takeSpare = async (machine: MachineRecord, description: string, node: string, signal: Signal): Promise<Spare | null> => {
+    const [spare] = [...spares.values()].filter((each) => each.stage === "running" && each.size === machine.size).sort((a, b) => b.uptime - a.uptime);
+    if (spare === undefined) return null;
+    // No other request can take the spare from here. A spare with an unknown name after a failure leaves, because its VMID stays in the map.
+    spare.stage = "ending";
+    let reason: string;
+    try {
+      const answer = await call("PUT", `${vmPath(node, spare.vmid)}/config`, { name: machine.name, description }, signal);
+      if (answer.status === 200) {
+        spares.delete(spare.vmid);
+        return spare;
+      }
+      reason = said(answer);
+    } catch (error) {
+      reason = error instanceof Error ? show(error.message) : "no answer";
+    }
+    tell(`Proxmox VE did not give the spare machine ${show(spare.name)} to the machine ${show(machine.name)}: ${reason}.`);
+    return null;
+  };
+
+  /** This function starts the clone of one spare. */
+  const cloneSpare = async (name: string, size: ProxmoxSize, signal: Signal): Promise<void> => {
+    try {
+      const template = templateOf(size);
+      const vmid = await freeVmid(signal);
+      const label = `spare-${vmid}`;
+      let answer: ProxmoxAnswer;
+      try {
+        answer = await call("POST", `${vmPath(size.node, template)}/clone`, { newid: vmid, name: label, pool, description: spareDescription(name, size) }, signal);
+      } finally {
+        picking.delete(vmid);
+      }
+      if (answer.status === 200 && isTask(answer.data)) spares.set(vmid, { vmid, name: label, size: name, template, stage: "cloning", task: answer.data, uptime: -1 });
+      else failSpare({ size: name }, `Proxmox VE did not clone the template ${template} for a spare machine: ${said(answer)}.`);
+    } catch (error) {
+      failSpare({ size: name }, `The provider made no spare machine of the size ${show(name)}: ${error instanceof Error ? show(error.message) : "no answer"}.`);
+    }
   };
 
   /** This function moves a machine to its next step, and gives its status. It gives `null` when the machine is not there. */
@@ -619,7 +849,8 @@ export function createProxmoxProvider<Signal extends StopSignal = StopSignal>(op
       if (found !== true) return;
       const current = await call("GET", `${vmPath(row.node, row.vmid)}/status/current`, {}, signal);
       const uptime = current.status === 200 && isObject(current.data) ? current.data["uptime"] : undefined;
-      if (typeof uptime === "number" && Number.isFinite(uptime) && uptime >= 0) addresses.set(name, uptime);
+      // A spare started before its machine. Its time counts from the time that the machine took it.
+      if (typeof uptime === "number" && Number.isFinite(uptime) && uptime >= 0) addresses.set(name, Math.max(0, uptime - (taken.get(name) ?? 0)));
       // The machine has an address, thus the records do not tell that it has none.
       else addresses.set(name, undefined);
     } catch {
@@ -627,9 +858,34 @@ export function createProxmoxProvider<Signal extends StopSignal = StopSignal>(op
     }
   };
 
+  /**
+   * This function reads the memory of an operating machine through the guest agent. It does not throw.
+   * A failed read gives `null` and a problem. The next read tries again, and only the first failure of a sequence is a problem.
+   */
+  const readMemory = async (machine: MachineRecord, row: Row, signal: Signal): Promise<MachineMemory | null> => {
+    const name = machine.name;
+    let reason: string;
+    try {
+      const answer = await call("GET", `${vmPath(row.node, row.vmid)}/agent/file-read`, { file: MEMINFO_FILE }, signal);
+      const content = answer.status === 200 && isObject(answer.data) ? answer.data["content"] : undefined;
+      const guestMb = guestMemoryMb(content);
+      if (guestMb !== null) {
+        unread.delete(name);
+        return { guestMb };
+      }
+      reason = answer.status === 200 ? "the file has no MemTotal and MemAvailable" : said(answer);
+    } catch (error) {
+      if (signal.aborted) return null;
+      reason = error instanceof Error ? error.message : String(error);
+    }
+    if (!unread.has(name)) tell(`Proxmox VE did not give the memory of the machine ${show(name)}: ${reason}.`);
+    unread.add(name);
+    return null;
+  };
+
   /** This function tells if a VMID is taken by a machine of this provider that the list does not show yet. */
   const claimed = (vmid: number): boolean =>
-    picking.has(vmid) || [...making.values()].some((each) => each.vmid === vmid) || [...ending.values()].some((each) => each.vmid === vmid);
+    picking.has(vmid) || spares.has(vmid) || [...making.values()].some((each) => each.vmid === vmid) || [...ending.values()].some((each) => each.vmid === vmid);
 
   /** This function finds a VMID of the range that is free in Proxmox VE and not taken by a clone of this provider. */
   const freeInRange = async (range: VmidRange, signal: Signal): Promise<number> => {
@@ -675,11 +931,21 @@ export function createProxmoxProvider<Signal extends StopSignal = StopSignal>(op
       }
       const check = JSON.stringify(checkSettingsDocument(request.check));
       if (check.length > FILE_WRITE_LIMIT) throw new RangeError(`The document of the check is longer than ${FILE_WRITE_LIMIT} characters.`);
+      const spare = await takeSpare(machine, description, size.node, signal);
+      if (spare !== null) {
+        making.set(machine.name, { machine, size, vmid: spare.vmid, check, configuration, stage: { kind: "booting" }, noted: false });
+        // The list can show the name of the spare for some seconds. The record then gives the machine for this name also.
+        records.set(spare.vmid, { name: spare.name, machine });
+        addresses.set(machine.name, undefined);
+        taken.set(machine.name, spare.uptime);
+        return;
+      }
+      const template = templateOf(size);
       for (let attempt = 1; ; attempt += 1) {
         const vmid = await freeVmid(signal);
         let answer: ProxmoxAnswer;
         try {
-          answer = await call("POST", `${vmPath(size.node, size.template)}/clone`, { newid: vmid, name: machine.name, pool, description }, signal);
+          answer = await call("POST", `${vmPath(size.node, template)}/clone`, { newid: vmid, name: machine.name, pool, description }, signal);
         } finally {
           picking.delete(vmid);
         }
@@ -690,14 +956,14 @@ export function createProxmoxProvider<Signal extends StopSignal = StopSignal>(op
         }
         // Two clones can get the same free VMID. The clone that comes second fails, and it tries a new VMID.
         if (!TAKEN.test(answer.message) || attempt >= VMID_TRIES) {
-          throw new Error(`Proxmox VE did not clone the template ${size.template} for the machine ${show(machine.name)}: ${said(answer)}.`);
+          throw new Error(`Proxmox VE did not clone the template ${template} for the machine ${show(machine.name)}: ${said(answer)}.`);
         }
       }
     },
 
     async machines(signal) {
       const rows = await list(signal);
-      const found = await Promise.all(rows.map(async (row) => ({ row, machine: await recordOf(row, signal) })));
+      const found = await Promise.all(rows.filter((row) => !spares.has(row.vmid)).map(async (row) => ({ row, machine: await recordOf(row, signal) })));
       const byName = new Map<string, { readonly row: Row; readonly machine: MachineRecord }>();
       for (const each of found) {
         if (each.machine === null) continue;
@@ -726,15 +992,34 @@ export function createProxmoxProvider<Signal extends StopSignal = StopSignal>(op
           return status;
         }),
       );
+      await Promise.all(
+        [...spares.values()].map(async (spare) => {
+          try {
+            await advanceSpare(spare, rows.find((row) => row.vmid === spare.vmid) ?? null, signal);
+          } catch (error) {
+            // A spare is only a gain of time. Its problem does not stop the list, and the next list tries again.
+            tell(`The provider did not move the spare machine ${show(spare.name)}: ${error instanceof Error ? show(error.message) : "no answer"}.`);
+          }
+        }),
+      );
       const vmids = new Set(rows.map((row) => row.vmid));
       for (const vmid of records.keys()) if (!vmids.has(vmid)) records.delete(vmid);
+      // The provider reads the memory of each operating machine. A machine that it makes or destroys has no job.
+      const memories = await Promise.all(
+        steps.map(({ machine, row }, index) =>
+          options.memory !== false && statuses[index] === "operating" && row !== null && row.status === "running" ? readMemory(machine, row, signal) : null,
+        ),
+      );
+      for (const name of unread) if (!byName.has(name)) unread.delete(name);
       const shown: ProviderMachine[] = [];
       steps.forEach((each, index) => {
         const status = statuses[index];
         if (status === null || status === undefined) return;
+        const memory = memories[index];
         const address = addresses.get(each.machine.name);
-        shown.push({ machine: each.machine, status, ...(address === undefined ? {} : { address }) });
+        shown.push({ machine: each.machine, status, ...(address === undefined ? {} : { address }), ...(memory === null || memory === undefined ? {} : { memory }), ...(taken.has(each.machine.name) ? { spare: true as const } : {}) });
       });
+      for (const name of taken.keys()) if (!shown.some((each) => each.machine.name === name) && !making.has(name)) taken.delete(name);
       for (const name of addresses.keys()) if (!shown.some((each) => each.machine.name === name) && !making.has(name)) addresses.delete(name);
       return shown;
     },
@@ -751,7 +1036,7 @@ export function createProxmoxProvider<Signal extends StopSignal = StopSignal>(op
       let row: Row | null = null;
       let machine: MachineRecord | null = null;
       for (const each of rows) {
-        if (each.name !== name) continue;
+        if (spares.has(each.vmid) || (each.name !== name && records.get(each.vmid)?.machine?.name !== name)) continue;
         const record = await recordOf(each, signal);
         if (record !== null) {
           row = each;
@@ -766,6 +1051,33 @@ export function createProxmoxProvider<Signal extends StopSignal = StopSignal>(op
         ending.set(name, end);
       }
       await advanceEnding(end, row, signal);
+    },
+
+    async spares(counts, signal): Promise<SpareCount> {
+      const wanted = (name: string): number => counts[name] ?? 0;
+      for (const [name, size] of sizes) {
+        const own = [...spares.values()].filter((each) => each.size === name && each.stage !== "ending").sort((a, b) => b.uptime - a.uptime);
+        for (const spare of own.slice(wanted(name))) {
+          const runs = spare.stage === "running";
+          spare.stage = "ending";
+          // The memory of the spare is for a machine now, thus the stop does not wait for the next list.
+          if (runs) await leave(spare, spare.name, { vmid: spare.vmid, node: size.node, name: spare.name, status: "running", lock: "", tags: [], uptime: 0 }, signal);
+        }
+      }
+      // A spare that leaves still has its memory. Thus a new spare waits for its end.
+      let room = [...sizes.keys()].reduce((sum, name) => sum + wanted(name), 0) - spares.size;
+      for (const [name, size] of sizes) {
+        const missing = Math.min(room, wanted(name) - [...spares.values()].filter((each) => each.size === name).length);
+        if (missing <= 0) continue;
+        const rest = rests.get(name);
+        if (rest !== undefined && rest.left > 0) {
+          rest.left -= 1;
+          continue;
+        }
+        for (let step = 0; step < missing; step += 1) await cloneSpare(name, size, signal);
+        room -= missing;
+      }
+      return { ready: [...spares.values()].filter((each) => each.stage === "running").length, total: spares.size };
     },
   };
 }

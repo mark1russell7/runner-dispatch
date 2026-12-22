@@ -385,6 +385,7 @@ The settings are a JSON document with the format `dispatch-settings/1`. `parseDi
 | `firstFile` | Optional. The path of a text file with the runs that go first. Refer to [the first list](#the-first-list). |
 | `peers` | Optional. The prefixes of the other dispatchers of the same repositories. Refer to [the other dispatchers](#the-other-dispatchers). |
 | `after` | Optional. A whole number of seconds from 0. A job gets a machine only after it waited for this time. |
+| `spares` | Optional. The count of the spares of each size, for example `{ "small": 1 }`. Refer to [the spares](#the-spares). |
 
 - `machineName(prefix, run, suffix)` gives the name `<prefix>-<id of the run>-<try>-<suffix>`. The suffix is 8 digits of base 16.
 - The runner of a machine has the name of the machine. `parseMachineName` reads only a name that `machineName` gives for the prefix.
@@ -529,6 +530,55 @@ The report of a pass has the list `wanted` of the plan. With the setting `firstF
 | `bad` | The count of the bad lines of the file. |
 | `error` | The text of the error of the read, or `null`. |
 
+### The slots of a host
+
+The setting `capacity` is a constant. With the function `slots(signal)` in the options, the host of the machines also gives a limit: the count of the slots in its grant. A slot is the place of one machine.
+
+- A grant has an `epoch`, a sequence number `seq` and the count `slots`. The dispatcher follows the grant with the highest epoch, then the highest sequence number.
+- The dispatcher makes a machine only when it has fewer machines than slots. The capacity stays a limit too.
+- When a new grant has fewer slots, each machine goes on to the end of its work. No new machine starts in a slot that the dispatcher gave back.
+- When the function throws, the dispatcher keeps the grant that it has. It uses its slots and takes no more. The pass does not fail.
+- A dispatcher that starts has no grant. It adopts its machines, and it makes no machine before its first grant.
+- A job with no slot waits with the reason `slots`.
+
+The field `slots` of the status is the answer of the dispatcher to its host. It has the grant of the last pass that ended, and the count `used` of the machines.
+A host that lowers a grant waits for two facts in the status. The first is the number of the new grant. The second is a count `used` that fits it. Then no machine is in the slots that came back.
+
+`parseSlotGrant` reads the document `slot-grant/1`, and `compareGrant` compares two grants. They have no effect.
+
+### The spares
+
+A machine needs time for its clone and its boot, and the job waits for them. A spare is a machine that started before its job. The setting `spares` gives the count of the spares of each size.
+
+- A new job takes the oldest spare of its size. The provider gives the spare the name, the record and the files of the machine. Thus the job waits for no clone and no boot.
+- A spare does one job, as each machine does. The next pass starts a new spare.
+- A spare has no registration and no secret before its job.
+- The jobs come first. The spares get only the slots that are free after them, in the capacity and in the grant of the host.
+- When a job takes the last slot, a spare of a different size stops in the same pass. For some seconds, the host then has the two machines.
+- With the stop switch on, each spare stops.
+- The spares count as used slots in the field `slots` of the status.
+- The field `spares` of the report has the counts `wanted`, `ready` and `total`, and the machines that came from a spare.
+
+The provider must have the method `spares`. The [Proxmox provider](#the-spares-of-the-proxmox-provider) has it, and the folder provider does not.
+A record `machine-measure/1` has `spare: true` for a machine from a spare. The field `starts` of the summary then compares the start times of the two kinds.
+
+### The claims of the jobs
+
+Two dispatchers can see one queued job at the same time, and each starts a machine for it. The function `claim(request, signal)` in the options stops this.
+It asks one arbiter for the job before the registration and the machine.
+
+- The arbiter gives a job id to the first dispatcher that asks. Each other dispatcher gets a refusal until the end of the term.
+- The dispatcher that has the claim can ask again. Thus an answer that a cut link lost does no damage.
+- `claimSeconds(times)` gives the term. It is longer than two lives of a machine with no job. After a dispatcher stops for ever, a different dispatcher gets the job at the end of the term.
+- A refused job waits with the reason `claim`. The dispatcher does not ask for it again in the term, and it gives its places to the other jobs.
+- When the arbiter gives no answer, the dispatcher makes no machine. The job waits with the reason `arbiter`, and the report has the failure `claim`.
+- The machines that operate go on when the arbiter is silent.
+
+The claim is for a job id, and the source gives the jobs of a run to its runners. Thus a machine can do a different job of the same run and size.
+The field `claims` of the report has each request with its outcome and its time.
+
+`takeClaim` is the rule of the arbiter as a function with no effect. An arbiter keeps the new book in its log before it sends the answer.
+
 ### A pass
 
 ```ts
@@ -541,7 +591,7 @@ const report = await dispatcher.pass(signal);
 1. The pass reads the stop switch, the machines of the provider and the view of each repository of the trust rules. It uses `source.views` when the source has it, and else `source.view` for each repository.
 2. The pass makes the plan.
 3. The pass removes registrations and destroys machines. The two groups of requests start together.
-4. The pass makes a registration for each new machine, then it asks the provider for the machine.
+4. The pass takes the claim of the job when the options have `claim`. Then it makes a registration for each new machine and asks the provider for the machine.
 
 - A request that fails is in the list `failures` of the report. The pass does not throw for it, and the next pass tries again.
 - The text of a failure has no one-job configuration. Thus a log can keep each report.
@@ -616,6 +666,9 @@ for (const record of note.jobs) log(record, jobSpans(record));
 - The field `partial` names each run whose list of jobs was partial. A job that such a list leaves out does not end its record.
 - A view with such a list is not the last read before an event of a job. Thus the bounds start at the last view with full lists.
 - A record `peer-measure/1` has the counts of [the other dispatchers](#the-other-dispatchers). `noteReport` gives it in the field `peers` when a pass changed a count.
+- The optional field `guestPeakMb` of a machine record is the highest memory in use in the guest, in MiB. It comes from the field `memory` of the reports.
+- The provider reads the memory one time in each pass. Thus a short peak between two reads is not in `guestPeakMb`. A record with no read has no field.
+- The optional field `job` of a machine record is the name of the job of its runner in the workflow. The first view of the name gives it.
 
 A property test on the fake world holds the bounds. It has random times, slow reads, failed reads, partial lists of jobs and new starts of the dispatcher. Each true time is in its bounds.
 
@@ -681,7 +734,7 @@ A property test holds the bounds: for random times and random spans that hold th
 
 ### The double starts
 
-A double start is a job that got a machine from two dispatchers or more. `countDoubleStarts` counts them in the records `machine-measure/1` of the dispatchers. It is a function with no effect.
+A double start is a job that had machines of two dispatchers or more at one time. `countDoubleStarts` counts them in the records `machine-measure/1` of the dispatchers. It is a function with no effect.
 
 ```ts
 import { countDoubleStarts, isMachineMeasure } from "@mark1russell7/runner-dispatch";
@@ -697,6 +750,9 @@ starts.doubles; // [{ run, jobId: 7, starts: [{ dispatcher: "rda", machine: "rda
 - The runner of a machine can take a different job of its run. The id tells the job that the machine was for.
 - The dispatcher of a machine is the prefix of its name. Each dispatcher has its own prefix.
 - Two machines of one dispatcher for one job are not a double start: a machine that fails gets a new machine.
+- Two machines whose lives do not overlap are not a double start. `lifetimeOf` gives the life of a machine on the wall clock.
+- A record has the field `epoch` when the dispatcher has the option `wall`. The clock of `now` starts at a different time in each process.
+- A record with no `epoch` cannot show that its life does not overlap. The count keeps its job, and the field `unproven` counts such jobs.
 - A record with no `jobId`, an adopted machine and a request that the provider did not make are not starts.
 - A record of a machine that two logs have counts one time.
 
@@ -860,6 +916,13 @@ The option `macPrefix` is optional. It is the first three bytes of the MAC addre
 - Give each dispatcher on one network its own prefix.
 - The token needs the privilege `VM.Config.Network` on the pool for it. Without it, Proxmox VE refuses the change of `net0` with the status 403, and each machine stops with a problem.
 
+The option `memory` is optional. Its default is `true`:
+
+- At each list, the provider reads `/proc/meminfo` of each operating machine through the guest agent. The machine then has the field `memory`.
+- The token needs the privilege `VM.GuestAgent.FileRead` on the pool for it. Without it, each read fails with the status 403.
+- A failed read is not a failure of the list. The provider tells the first failed read of each sequence.
+- With `memory: false`, the provider sends no read.
+
 `api` is a client of the API. Its one method `request(request, signal)` gives the status, the message and the data of the answer. The client has these tasks:
 
 - It adds an API token in the header `Authorization`. A request with a token needs no CSRF token.
@@ -897,6 +960,7 @@ The transport sends the exchange with no change, and it does not follow a redire
 | Start | `POST /nodes/{node}/qemu/{vmid}/status/start` | The task of the start, then the guest agent |
 | Delivery | `POST /nodes/{node}/qemu/{vmid}/agent/file-write`, first for the settings of the check, then for the configuration | The answer |
 | Tag | `PUT /nodes/{node}/qemu/{vmid}/config` with the tag `delivered` | The answer |
+| Memory | At each list, for each operating machine: `GET /nodes/{node}/qemu/{vmid}/agent/file-read` with `file=/proc/meminfo` | The answer |
 | Destroy | `POST /nodes/{node}/qemu/{vmid}/status/stop`, then `DELETE /nodes/{node}/qemu/{vmid}` with `purge` and `destroy-unreferenced-disks` | The task of the stop, then the task of the delete |
 
 - `make` sends only the clone. Each call of `machines` reads the pool with `GET /cluster/resources?type=vm`, and it does the next step of each machine.
@@ -904,6 +968,20 @@ The transport sends the exchange with no change, and it does not follow a redire
 - A machine is `operating` only when it has the tag `delivered`. The provider adds the tag after the two file writes. Thus after a restart, a running machine with no tag is `stopped`.
 - The configuration goes in the body of one request: the file write to its path. No problem text and no error text has a part of it.
 - A destroy of a machine that is not there succeeds. The provider accepts a repeated destroy in each step.
+- The memory of a machine is `MemTotal` minus `MemAvailable` of `/proc/meminfo`, in MiB (`guestMemoryMb`). A failed read gives no memory and does not stop the list.
+- The provider tells only the first failed read of a sequence. The option `memory: false` stops the reads.
+
+### The spares of the Proxmox provider
+
+- A spare is a linked clone with the name `spare-<vmid>` and a record `runner-spare/1` in its description. It starts and boots, and it waits for its files.
+- To give a spare to a machine, the provider changes the name and the description of its VM. This is one request with the privilege `VM.Config.Options`.
+- When Proxmox VE refuses the change, the spare leaves and the machine gets a clone.
+- A spare leaves after `SPARE_SECONDS`, 25 minutes. The template stops a machine with no configuration after 30 minutes.
+- After a new start, the provider keeps the spares of its pool that fit their size. A spare with a different template, count of cores or memory leaves.
+- After a spare that failed, the provider waits for 2 passes, then for 4, to 32 passes at most.
+- The time to the first address of a machine from a spare starts when the machine takes the spare.
+
+Two dispatchers in one pool see the spares of each other. Thus give each one its own range `vmids`.
 
 ### The faults
 
@@ -944,6 +1022,7 @@ The program `runner-dispatch-build-template` makes such a template on a node of 
 runner-dispatch-build-template --ssh root@pve1           # builds the template 9000, or stops when it is there
 runner-dispatch-build-template --ssh root@pve1 --smoke   # starts one linked clone, checks it, and removes it
 runner-dispatch-build-template --smoke --clone 9001      # the same, with the VMID 9001 for the clone
+runner-dispatch-build-template --refresh 9000,9001       # builds the older of two templates again
 runner-dispatch-build-template --print-user-data         # writes the cloud-init file of the build boot
 ```
 
@@ -977,6 +1056,28 @@ The programs of a machine import only modules of Node.js and of this package, be
 
 A new version: `TEMPLATE_DOWNLOADS` has the URL and the hash of each download. A new runner program must pass the probes of the check on the machine first (R2 in `docs/ROADMAP.md`). The tests in `src/template.test.ts` start the build and the check of a clone on a stand-in node.
 
+### The refresh of the template
+
+A template gets old: its packages have no new security updates. With `--refresh`, the program builds a second template next to the one in use. A timer of the node can start it each night.
+
+```sh
+runner-dispatch-build-template --refresh 9000,9001 --pool runner-templates   # builds the older one of the two again
+```
+
+1. The current template is the one with the tag `runner-current`. Without a tag, it is the newest one.
+2. When the current template is younger than `--max-age` hours (default 20), nothing changes.
+3. The program deletes the other template, builds it again and checks one clone of it.
+4. When each check passes, the new template gets the tag, and the old one loses it. Otherwise the new template goes, and the current one stays.
+
+- Give a size the field `secondTemplate`, for example `{ "node": "pve1", "template": 9000, "secondTemplate": 9001 }`. The provider follows the tag at its next list.
+- The machines that operate keep their template. The spares of the old template leave, and new spares come from the current one.
+- The result `busy` tells that a clone still uses the old template. Then the exit code is 1, and the next refresh tries again.
+- Proxmox VE deletes the permissions of a VM together with the VM. Thus give the token its privileges on a pool of the templates, and give that pool with `--pool`. The pool of the machines is not good: the token can delete each VM in it.
+- The program does not touch a VM that does not have the tag `runner-dispatch`. For a template of an older build, add the tag by hand.
+- Do not start two refreshes at one time. A `oneshot` service with a timer obeys this rule.
+
+The function `refreshTemplate` of the entry `./template` is the same operation on a port.
+
 ### The privileges of the token
 
 Give these privileges to the token and to its user. A token with separate privileges gets only the privileges that its user also has.
@@ -985,13 +1086,15 @@ Give these privileges to the token and to its user. A token with separate privil
 | --- | --- | --- |
 | `/pool/{pool}` | `VM.Allocate`, `VM.Audit`, `VM.Config.CPU`, `VM.Config.Memory`, `VM.Config.Options`, `VM.PowerMgmt`, `VM.GuestAgent.FileWrite`, `VM.GuestAgent.Audit`, `Pool.Audit` | The clones and their steps |
 | `/pool/{pool}` | `VM.Config.Network`, only with the option `macPrefix` | The MAC address of each clone |
-| `/vms/{template}` | `VM.Clone`, `VM.Audit` | The source of each clone |
+| `/pool/{pool}` | `VM.GuestAgent.FileRead`, only with the option `memory` (the default) | The memory of each operating machine |
+| `/vms/{template}`, or `/pool/{pool of the templates}` | `VM.Clone`, `VM.Audit` | The source of each clone. [A refresh](#the-refresh-of-the-template) needs the pool. |
 | `/storage/{storage}` | `Datastore.AllocateSpace` | The disks of the clones |
 | `/sdn/zones/{zone}/{bridge}` | `SDN.Use` | The network bridge of the clones |
 
-- `checkPrivileges` of the entry `./proxmox-client` compares the token with the first three rows. It sends only `GET /access/permissions`, and it gives one problem for each missing privilege.
-- The options name no storage and no bridge. Thus `checkPrivileges` does not examine the last two rows.
-- These privilege names are the names of Proxmox VE 9. Proxmox VE 8 has no `VM.GuestAgent.*` privileges. There, `VM.Monitor` replaces the two, and it also permits each other command of the guest agent.
+- `checkPrivileges` of the entry `./proxmox-client` compares the token with each row. It sends only reads, and it gives one problem for each missing privilege.
+- The options name no storage and no bridge. Thus `checkPrivileges` reads the configuration of each template, and `templateNeeds` gives its last two rows.
+- `templateNeeds` takes only the bridges `vmbr<number>`, in the zone `localnetwork`. For a bridge with another name, examine the last row by hand.
+- These privilege names are the names of Proxmox VE 9. Proxmox VE 8 has no `VM.GuestAgent.*` privileges. There, `VM.Monitor` replaces them, and it also permits each other command of the guest agent.
 - A clone joins the pool only at the end of its task. Thus the provider keeps the task of each clone, and it reads the task with no privilege on the VM.
 - A stolen token can make, change, stop and delete the VMs of the pool, and write files into them. It cannot touch a VM outside the pool.
 

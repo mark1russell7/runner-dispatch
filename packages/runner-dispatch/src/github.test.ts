@@ -282,6 +282,22 @@ describe("createGitHubSource: the view", () => {
   });
 });
 
+describe("createGitHubSource: the name of a job", () => {
+  it.each<[string, unknown, string | undefined]>([
+    ["keeps the name of the job in its workflow", "test (ubuntu, 24)", "test (ubuntu, 24)"],
+    ["keeps a name of 256 characters", "n".repeat(256), "n".repeat(256)],
+    ["has no name for a name of 257 characters", "n".repeat(257), undefined],
+    ["has no name for an empty name", "", undefined],
+    ["has no name for a name that is not text", 7, undefined],
+    ["has no name when the answer has none", undefined, undefined],
+  ])("%s", async (_name, name, expected) => {
+    const at = repository([runJson(100)], { "100-1": [jobJson(1, 100, name === undefined ? {} : { name })] }, []);
+    const job = (await createGitHubSource({ api: at.api }).view(REPO, [], signal)).runs[0]?.jobs[0];
+    expect(job?.name).toBe(expected);
+    expect(job === undefined ? false : Object.hasOwn(job, "name")).toBe(expected !== undefined);
+  });
+});
+
 describe("createGitHubSource: the pages of a list", () => {
   /** This function makes a client whose list of queued runs has the pages of a function. */
   const paged = (page: (number: number) => GitHubAnswer): Scripted =>

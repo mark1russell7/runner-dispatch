@@ -39,6 +39,11 @@ export interface MachineMeasure {
   readonly asked: number | null;
   /** This optional field is the id of the queued job that the dispatcher asked the machine for. An adopted machine does not have it. */
   readonly jobId?: number;
+  /**
+   * This optional field is the wall time at the time 0 of the clock of the dispatcher, in milliseconds of the Unix epoch.
+   * A time of the record plus this field is a wall time. Without it, no reader can compare the times with the times of another dispatcher.
+   */
+  readonly epoch?: number;
   /** This field is the time that the machine operated. */
   readonly made: Moment | null;
   /** This field is the time that the runner of the machine connected. */
@@ -56,6 +61,16 @@ export interface MachineMeasure {
    * It is `null` when each read showed no address. It is absent when the provider did not read the addresses.
    */
   readonly address?: number | null;
+  /** This optional field is `true` for a machine that the provider made from a spare. Without it, the machine started for its job, or the records do not know. */
+  readonly spare?: true;
+  /** This optional field is the name of the job of the machine in its workflow. A record with no view of the name does not have it. */
+  readonly job?: string;
+  /**
+   * This optional field is the highest memory in use in the guest, in MiB, of each read of the machine.
+   * The provider reads the memory one time in each pass, thus a short peak between two reads is not in it.
+   * A record with no read does not have it.
+   */
+  readonly guestPeakMb?: number;
 }
 
 /** This record has the times of one job, as the views of the dispatcher show it. Each time is in milliseconds of the clock of the dispatcher. */
@@ -226,6 +241,7 @@ export function noteReport(state: MeasureState, report: PassReport): MeasureNote
       run: { repository: record.repository, runId: record.runId, runAttempt: record.runAttempt },
       asked: ask.at,
       ...(ask.jobId === undefined ? {} : { jobId: ask.jobId }),
+      ...(report.epoch === undefined ? {} : { epoch: report.epoch }),
       made: null,
       registered: null,
       started: null,
@@ -244,6 +260,7 @@ export function noteReport(state: MeasureState, report: PassReport): MeasureNote
       size: life?.machine.size ?? null,
       run: step.run,
       asked: null,
+      ...(report.epoch === undefined ? {} : { epoch: report.epoch }),
       made: null,
       registered: null,
       started: null,
@@ -274,6 +291,25 @@ export function noteReport(state: MeasureState, report: PassReport): MeasureNote
   for (const { machine, seconds } of report.addresses ?? []) {
     const record = machines.get(machine);
     if (record !== undefined && typeof record.address !== "number") machines.set(machine, { ...record, address: seconds });
+  }
+
+  for (const machine of report.spares?.machines ?? []) {
+    const record = machines.get(machine);
+    if (record !== undefined && record.spare === undefined) machines.set(machine, { ...record, spare: true });
+  }
+
+  // Each read of the memory can raise the peak of the record. A failed read gives no read, thus the peak stays.
+  for (const each of report.memory ?? []) {
+    const record = machines.get(each.machine);
+    if (record === undefined || !isMegabytes(each.guestMb)) continue;
+    if (record.guestPeakMb === undefined || each.guestMb > record.guestPeakMb) machines.set(each.machine, { ...record, guestPeakMb: each.guestMb });
+  }
+  // The runner of a machine has the name of the machine. The first name of its job stays.
+  for (const sight of report.jobs) {
+    if (sight.runner === null || typeof sight.name !== "string") continue;
+    const record = machines.get(sight.runner);
+    if (record === undefined || record.job !== undefined || !sameRun(record.run, sight)) continue;
+    machines.set(sight.runner, { ...record, job: sight.name });
   }
 
   const finishedMachines: MachineMeasure[] = [];
@@ -434,6 +470,9 @@ const isTime = (value: unknown): value is number => typeof value === "number" &&
 
 const isText = (value: unknown): value is string | null => value === null || typeof value === "string";
 
+/** This function tells if a value is an amount of memory in MiB: a finite number from 0. */
+const isMegabytes = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
+
 /** This type has the fields of the type `T`, each with an unknown value. A guard reads the fields of a value through it. */
 type Fields<T> = { readonly [K in keyof T]?: unknown };
 
@@ -468,8 +507,12 @@ export function isMachineMeasure(value: unknown): value is MachineMeasure {
   if (run === null || !isRepositoryName(run.repository) || !isId(run.runId) || !isId(run.runAttempt)) return false;
   if (record.asked !== null && !isTime(record.asked)) return false;
   if (record.jobId !== undefined && !isId(record.jobId)) return false;
+  if (record.epoch !== undefined && !isTime(record.epoch)) return false;
   if (record.end !== null && !(MACHINE_EVENTS as readonly unknown[]).includes(record.end)) return false;
   if (record.address !== undefined && record.address !== null && !(isTime(record.address) && record.address >= 0)) return false;
+  if (record.spare !== undefined && record.spare !== true) return false;
+  if (record.job !== undefined && typeof record.job !== "string") return false;
+  if (record.guestPeakMb !== undefined && !isMegabytes(record.guestPeakMb)) return false;
   return [record.made, record.registered, record.started, record.ended, record.destroyed].every(isMomentOrNull);
 }
 

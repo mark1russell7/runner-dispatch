@@ -11,7 +11,7 @@ import { doc, REPO, SECRETS, wireOf } from "./fixtures.ts";
 import { ALARMS_PATH, dispatcherModule, type AlarmStatus } from "./procedures.ts";
 import { parseProgram, prepareProgram, readSecrets, SECRET_VARIABLES, telemetryEnvironment, type LogLine, type Secrets } from "./program.ts";
 import { PUSH_RETRY_MS } from "./push.ts";
-import { ALARM_EVENT_NAME, ALARM_METRICS, ALARM_QUERIES, ATTRIBUTES, dispatchMetrics, MACHINE_ADDRESS_METRIC, MACHINE_ENDS_METRIC, PASS_METRICS, type DispatchMeter } from "./telemetry.ts";
+import { ALARM_EVENT_NAME, ALARM_METRICS, ALARM_QUERIES, ATTRIBUTES, dispatchMetrics, JOB_NAME_ATTRIBUTE, MACHINE_ADDRESS_METRIC, MACHINE_ENDS_METRIC, MACHINE_MEMORY_METRIC, MACHINE_SPARE_ATTRIBUTE, MACHINE_START_METRIC, PASS_METRICS, SPARE_METRICS, type DispatchMeter } from "./telemetry.ts";
 
 /** This record is one value of a counter or of a histogram. */
 interface Point {
@@ -65,6 +65,7 @@ const programWith = async (
     },
     exists: () => Promise.resolve(false),
     firstList: () => Promise.resolve(null),
+    slotGrant: () => Promise.reject(new Error("The test reads no grant.")),
     log: (line) => lines.push(line),
     ...(ownMeter ? { meter: memory.meter } : {}),
     clock,
@@ -147,6 +148,8 @@ describe("dispatchMetrics", () => {
     expect(Object.fromEntries(memory.units)).toEqual({
       [MACHINE_ENDS_METRIC]: "{machine}",
       [MACHINE_ADDRESS_METRIC]: "s",
+      [MACHINE_START_METRIC]: "s",
+      [MACHINE_MEMORY_METRIC]: "By",
       [ALARM_METRICS["machines.unregistered"]]: "{machine}",
       [ALARM_METRICS["jobs.starved"]]: "s",
       [PASS_METRICS.duration]: "s",
@@ -204,6 +207,32 @@ describe("dispatchMetrics", () => {
     expect(count({})).toBe(2);
   });
 
+  it("gives the time of each start, with the mark of a spare", () => {
+    const memory = memoryMeter();
+    const starts = [
+      { machine: "rd-1", size: "small", spare: true, seconds: 4 },
+      { machine: "rd-2", size: null, spare: false, seconds: 40 },
+    ];
+    dispatchMetrics(memory.meter).record({ ends: [], addresses: [], starts }, note(0, 0));
+    expect(memory.points).toEqual([
+      { name: MACHINE_START_METRIC, value: 4, attributes: { [MACHINE_SPARE_ATTRIBUTE]: true, [ATTRIBUTES.size]: "small" } },
+      { name: MACHINE_START_METRIC, value: 40, attributes: { [MACHINE_SPARE_ATTRIBUTE]: false } },
+    ]);
+  });
+
+  it("gives the highest memory of each machine in bytes, with the name of its job", () => {
+    const memory = memoryMeter();
+    const peaks = [
+      { machine: "rd-1", size: "small", job: "e2e", guestMb: 1_024 },
+      { machine: "rd-2", size: null, job: null, guestMb: 3 },
+    ];
+    dispatchMetrics(memory.meter).record({ ends: [], addresses: [], peaks }, note(0, 0));
+    expect(memory.points).toEqual([
+      { name: MACHINE_MEMORY_METRIC, value: 1_073_741_824, attributes: { [ATTRIBUTES.size]: "small", [JOB_NAME_ATTRIBUTE]: "e2e" } },
+      { name: MACHINE_MEMORY_METRIC, value: 3_145_728, attributes: {} },
+    ]);
+  });
+
   it("uses the meter of the process when there is no other meter, and does nothing without an OpenTelemetry SDK", () => {
     expect(() => dispatchMetrics().record({ ends: [{ machine: "a", size: "small", end: "job.completed", addressed: true }], addresses: [] }, note(0, 0))).not.toThrow();
   });
@@ -213,6 +242,33 @@ describe("dispatchMetrics", () => {
       { kind: "machines.unregistered", query: "max(runner_dispatch_machine_unregistered) >= 3" },
       { kind: "jobs.starved", query: "max(runner_dispatch_job_starved) >= 3600" },
     ]);
+  });
+});
+
+describe("a program with spares", () => {
+  const settings = { ...(doc()["settings"] as object), spares: { small: 1 } };
+
+  it("gives the counts of the spares to the gauges and to the log, one time for each change", async () => {
+    const at = await programWith("192.0.2.9", { over: { settings } });
+    await at.run(5);
+    const gauges = (): unknown => [SPARE_METRICS.wanted, SPARE_METRICS.ready, SPARE_METRICS.total].map((name) => at.memory.gauges()[name]);
+    expect(gauges()).toEqual([1, 0, 1]);
+    await at.run(60);
+    expect(gauges()).toEqual([1, 1, 1]);
+    const logged = at.lines.flatMap((line) => (line.event === "pass" && line.report.spares !== undefined ? [line.report.spares] : []));
+    expect(logged.map((each) => each.ready)).toContain(1);
+    expect(logged.length).toBeLessThan(8);
+  });
+
+  it("has no gauge of the spares without the field", async () => {
+    const at = await programWith("192.0.2.9");
+    await at.run(5);
+    expect(Object.keys(at.memory.gauges()).filter((name) => name.includes("spare"))).toEqual([]);
+  });
+
+  it("refuses the field with no Proxmox VE", () => {
+    const read = parseProgram(doc({ settings, proxmox: undefined, folder: { root: "/run/runner-dispatch/folders" } }));
+    expect(read.ok ? [] : read.problems).toEqual(["The settings have the field spares, but the document has no field proxmox. Only Proxmox VE makes spares."]);
   });
 });
 

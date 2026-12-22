@@ -181,6 +181,7 @@ export function nodePorts(write: (line: string) => void, over: Partial<ProgramPo
     folders: (root) => nodeFolderStore(root),
     exists: fileExists,
     firstList: readFirstList,
+    slotGrant: (path, signal) => readFile(path, { encoding: "utf8", signal }),
     log: (line: LogLine) => write(JSON.stringify(line)),
     ...over,
   };

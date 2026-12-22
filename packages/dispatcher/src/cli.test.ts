@@ -131,7 +131,7 @@ describe("main", () => {
 
   it("refuses a program with --check when the token has no privilege for the field macPrefix, and passes it without the field", async () => {
     const pool = Object.fromEntries(FAKE_POOL_PRIVILEGES.filter((each) => each !== "VM.Config.Network").map((each) => [each, 1 as const]));
-    const pve = pveWith({ "/pool/runners": pool, "/vms/9000": { "VM.Audit": 1, "VM.Clone": 1 } });
+    const pve = pveWith({ "/pool/runners": pool, "/vms/9000": { "VM.Audit": 1, "VM.Clone": 1 }, "/storage/local-lvm": { "Datastore.AllocateSpace": 1 }, "/sdn/zones/localnetwork/vmbr0": { "SDN.Use": 1 } });
     const check = async (over: Record<string, unknown>) => {
       const at = memoryIo({ [FILE]: JSON.stringify(doc({ proxmox: { ...(doc()["proxmox"] as object), ...over } })) });
       const code = await main([FILE, "--check"], at.io, { ...checkPorts(groupApi().api), proxmox: () => pve });
@@ -143,6 +143,20 @@ describe("main", () => {
       last: "privileges",
     });
     expect(await check({})).toEqual({ code: 0, err: [], last: "checked" });
+  });
+
+  it("refuses a program with --check when the token cannot read the memory of a machine, and passes it when the program does not read it", async () => {
+    const pool = Object.fromEntries(FAKE_POOL_PRIVILEGES.filter((each) => each !== "VM.GuestAgent.FileRead").map((each) => [each, 1 as const]));
+    const pve = pveWith({ "/pool/runners": pool, "/vms/9000": { "VM.Audit": 1, "VM.Clone": 1 }, "/storage/local-lvm": { "Datastore.AllocateSpace": 1 }, "/sdn/zones/localnetwork/vmbr0": { "SDN.Use": 1 } });
+    const check = async (over: Record<string, unknown>) => {
+      const at = memoryIo({ [FILE]: JSON.stringify(doc({ proxmox: { ...(doc()["proxmox"] as object), ...over } })) });
+      return { code: await main([FILE, "--check"], at.io, { ...checkPorts(groupApi().api), proxmox: () => pve }), err: at.err };
+    };
+    expect(await check({})).toEqual({
+      code: 1,
+      err: ["The token does not have the privilege VM.GuestAgent.FileRead or VM.Monitor on /pool/runners. The provider reads the memory of each machine with it."],
+    });
+    expect(await check({ memory: false })).toEqual({ code: 0, err: [] });
   });
 
   it("refuses a runner group that admits a repository that the program does not serve", async () => {

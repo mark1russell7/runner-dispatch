@@ -73,9 +73,12 @@ export {
   type DispatchSettings,
   type DispatchSettingsResult,
 } from "./settings.ts";
+export { CLAIM_OUTCOMES, claimSeconds, readClaimAnswer, takeClaim, type Claim, type ClaimAnswer, type ClaimAsk, type ClaimOutcome, type ClaimRequest } from "./claims.ts";
+export { compareGrant, parseSlotGrant, SLOT_GRANT_FORMAT, SLOT_READS, type SlotGrant, type SlotGrantResult, type SlotRead, type SlotReport, type SlotStatus } from "./slots.ts";
 export type {
   JobSource,
   JobStatus,
+  MachineMemory,
   MachineProvider,
   MachineRequest,
   MachineStatus,
@@ -86,6 +89,7 @@ export type {
   SourceJob,
   SourceRun,
   SourceRunner,
+  SpareCount,
   StopSignal,
   ViewAnswer,
   ViewRequest,
@@ -117,10 +121,12 @@ export {
   type JobSight,
   type MachineAddress,
   type MachineAsk,
+  type MemoryRead,
   type PassFailure,
   type PassReport,
   type PassRequest,
   type PeerReport,
+  type SpareReport,
 } from "./dispatcher.ts";
 export {
   admissionOf,
@@ -130,6 +136,7 @@ export {
   type Admission,
   type Admitted,
   type DispatchStatus,
+  type DoubleStartsStatus,
   type LastPass,
   type NotAdmitted,
   type QueueStatus,
@@ -174,6 +181,8 @@ export {
   type MachineEnd,
   type MachineFacts,
   type MachineFirstAddress,
+  type MachinePeak,
+  type MachineStart,
 } from "./alarm.ts";
 export {
   MEASURE_SUMMARY_FORMAT,
@@ -187,10 +196,12 @@ export {
   type Period,
   type QuantileBounds,
   type SpanSummary,
+  type StartSummary,
   type SummaryOptions,
 } from "./summary.ts";
 export {
   countDoubleStarts,
+  lifetimeOf,
   dispatcherOf,
   DOUBLE_STARTS_FORMAT,
   isJobStart,

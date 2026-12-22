@@ -135,6 +135,9 @@ The program also records these metrics through `@opentelemetry/api`:
 | --- | --- | --- |
 | `runner_dispatch.machine.ends` | counter | The kind of the end, the size, and the address: `present`, `absent` or `unknown` |
 | `runner_dispatch.machine.address.duration` | histogram, in seconds | The size |
+| `runner_dispatch.machine.start.duration` | histogram, in seconds | The size, and `runner_dispatch.machine.spare`: `true` for a machine from a spare |
+| `runner_dispatch.spare.wanted`, `.ready` and `.total` | gauges, only with `settings.spares` | None |
+| `runner_dispatch.machine.memory.peak` | histogram, in bytes | The size, and `cicd.pipeline.task.name`: the name of the job |
 | `runner_dispatch.machine.unregistered` | gauge | None |
 | `runner_dispatch.job.starved` | gauge, in seconds | None |
 | `runner_dispatch.pass.duration` | histogram, in seconds | The outcome of the pass: `ok`, `failed` or `cut` |
@@ -250,11 +253,62 @@ The entry `src/program.ts` joins the parts into one program. A program is one do
 - With an organization, the field `runnerGroup` is necessary. The field `github.url` has the default `https://api.github.com`.
 - The document has one provider: the field `proxmox` or the field `folder`. Refer to [the folder provider and the rounds](#the-folder-provider-and-the-rounds).
 - Each size of the settings has a template in `proxmox.sizes`. The field `proxmox.files` changes the two paths in the machine.
+- A size can have the field `secondTemplate`. Refer to [the refresh of the template](../runner-dispatch/README.md#the-refresh-of-the-template).
 - The field `proxmox.vmids` is optional, for example `{ "low": 9001, "high": 9099 }`. Each machine then gets a VMID of the range, and the provider does not touch a VM outside the range.
+- The field `proxmox.memory` is optional. The value `false` stops the reads of the memory of the machines. Without the field, the token needs the privilege `VM.GuestAgent.FileRead` on the pool.
 - The field `proxmox.macPrefix` is optional, for example `"02:72:64"`. Each machine then gets a fixed MAC address from its VMID, and a DHCP server gives the same VMID the same lease. Use it with `proxmox.vmids`. The token then also needs the privilege `VM.Config.Network` on the pool.
 - The field `push` is optional. Refer to [the push of an alarm](#the-push-of-an-alarm).
 - The field `probes` is optional. It starts a probe server of `@mark1russell7/service/http` on its port, with the default host `127.0.0.1`.
+- The field `doubleStarts` is optional. It starts [the live count of the double starts](#the-live-count-of-the-double-starts).
+- The field `slots` is optional. It limits the machines to [the slots that the host grants](#the-slots-that-the-host-grants).
 - The field `status` is optional. It starts [the status host](#the-status-host) on its port, with the default host `127.0.0.1`. Its port is not the port of the probes.
+
+#### The slots that the host grants
+
+A host can share its memory between the machines and other work. With the field `slots`, the program reads a grant at each pass:
+
+```json
+"slots": { "file": "/run/runner-dispatch/slots.json" }
+```
+
+The file has the document `slot-grant/1`, for example `{ "format": "slot-grant/1", "epoch": 4, "seq": 17, "slots": 3 }`. Refer to [the rules of a grant](../runner-dispatch/README.md#the-slots-of-a-host).
+
+- Write the new document to a temporary file in the same folder, then move it onto the old file.
+- The field `slots` of `dispatcher.status` has the grant that the last pass followed and the count of the machines.
+- The gauges `runner_dispatch.slot.granted` and `runner_dispatch.slot.used` have the same two counts. The counter `runner_dispatch.slot.reads` has the reads by kind.
+- The event `runner_dispatch.slot` tells a new grant, a refused grant and the start of a silence.
+
+#### The spares
+
+With the field `settings.spares`, the dispatcher keeps started machines for the next jobs:
+
+```json
+"settings": { "format": "dispatch-settings/1", "prefix": "rd", "capacity": 4, "sizes": ["small"], "standard": "small", "spares": { "small": 1 } }
+```
+
+- Only Proxmox VE makes spares. Refer to [the rules of a spare](../runner-dispatch/README.md#the-spares).
+- A spare uses the memory and the processors of its host while it waits. Thus start with one spare.
+- The histogram `runner_dispatch.machine.start.duration` compares the two kinds of a start. The first kind comes from a spare, and the second kind is a new clone.
+
+#### The claims of the jobs
+
+Two dispatchers can serve one repository. With the field `claims`, a dispatcher asks one arbiter for each job before it makes a machine:
+
+```json
+"claims": { "url": "http://192.0.2.7:9470/api" }
+```
+
+The arbiter is a procedures host with the procedure `claims.take`. `claimsModule(arbiter)` gives this procedure, and `takeClaim` of the library is its rule. Refer to [the rules of a claim](../runner-dispatch/README.md#the-claims-of-the-jobs).
+
+- Give the same URL to each dispatcher that serves the repository. A dispatcher with no field `claims` starts machines with no claim.
+- An arbiter must keep its claims through a new start. `memoryArbiter` keeps them only in the process, thus use it only for a trial.
+- The procedure writes and has no token. Bind the host of the arbiter to a private interface only.
+- A request has a limit of 5 seconds, and of one half of the time `pass`.
+- The histogram `runner_dispatch.claim.duration` has the requests by outcome: `granted`, `refused` and `silent`. Each call has a span.
+- The event `runner_dispatch.claim` tells a refused claim, and the start and the end of a silence of the arbiter.
+- When the arbiter is silent and jobs wait, the alarm `jobs.starved` starts after its time.
+
+#### The secrets
 
 The secrets come from the environment: `RUNNER_DISPATCH_GITHUB_TOKEN` and `RUNNER_DISPATCH_PROXMOX_TOKEN`. `readSecrets` names a variable in a problem, but not its value.
 A program with the folder provider needs no token of Proxmox VE. A program with the field `push` also needs `RUNNER_DISPATCH_NTFY_TOPIC`.
@@ -367,7 +421,7 @@ node src/bin.ts /etc/runner-dispatch/program.json --round
 - With `--check`, the command prepares the program and writes its log lines. It then writes the line `{"event":"checked"}` and stops before the first pass.
 - With `--check` and Proxmox VE, the command also compares the privileges of the token with the program. It writes the result in the line `privileges`.
 - A missing privilege gives a problem and the exit code 1. An example is `proxmox.macPrefix` with no `VM.Config.Network` on the pool.
-- The check does not examine the privileges on the storage and on the bridge, because the program does not name them.
+- The check reads the configuration of each template. Thus it also examines the privileges on the storage of its disks and on its bridge.
 - With `--round`, the command does one round of passes, then it stops. Refer to [the folder provider and the rounds](#the-folder-provider-and-the-rounds).
 - Without an option, the command starts the service. A `SIGTERM` or a `SIGINT` starts the shutdown of the service.
 - The exit code 0 is a stop with no error, a check with no problem or a settled round. The exit code 1 is a problem, and 2 is a bad command.
@@ -471,7 +525,7 @@ node src/measures-bin.ts dispatch.log --level 0.5 --level 0.95 > summary.json
 
 ### The count of the double starts
 
-With `--double-starts`, the command counts the jobs that got a machine from two dispatchers. Give it the logs of each dispatcher:
+With `--double-starts`, the command counts the jobs that had machines of two dispatchers at one time. Give it the logs of each dispatcher:
 
 ```sh
 node src/measures-bin.ts --double-starts first.log second.log > double-starts.json
@@ -499,6 +553,22 @@ The output of the procedure has the field `joined`. Its value is `false` for a c
 
 - The gauge `runner_dispatch.double_starts` gives the count. It gives no value for a count with no join.
 - The gauge `runner_dispatch.double_starts.dispatchers` gives the count of the dispatchers with a start. An alert on a value under 2 finds a count with no data.
+
+### The live count of the double starts
+
+A program with the field `doubleStarts` counts the double starts while it operates. The field names the status host of each other dispatcher:
+
+```json
+"doubleStarts": { "peers": ["http://192.0.2.7:9465/api"] }
+```
+
+- Each dispatcher keeps the records of its last 512 starts in memory. The procedure `dispatcher.starts` gives them on the status host.
+- After a pass, the program reads the starts of its peers, one time for each minute. A pass does not wait for the read.
+- The field `doubleStarts` of `dispatcher.status` has the count and the dispatchers of the last read. The two gauges have the same values.
+- The program writes a line `problem` for each new double start, and for each peer that gives no answer.
+- A peer with no answer gives no starts. Then the gauge of the count gives no value, and the gauge of the dispatchers is under 2.
+- The count compares wall times. Keep the clocks of the hosts in step, for example with NTP.
+- The memory of the starts ends with the process. The logs keep each record, thus the command above gives the count of a longer time.
 
 ## The probe of a credential
 

@@ -64,6 +64,16 @@ export interface MeasureSummary {
   readonly period: Period | null;
   readonly machine: MachineSummary;
   readonly job: JobSummary;
+  /** This optional field compares the start time of the machines from a spare with that of the other machines. It is there only when a record is from a spare. */
+  readonly starts?: StartSummary;
+}
+
+/** This record has the time from the request to the connection of the runner, for the two kinds of a start. */
+export interface StartSummary {
+  /** This field is the summary of the machines that the provider made from a spare. */
+  readonly spare: SpanSummary | null;
+  /** This field is the summary of the machines that started for their job. */
+  readonly fresh: SpanSummary | null;
 }
 
 /** This record has the records of the machines and of the jobs. */
@@ -128,6 +138,8 @@ export function summarizeMeasures(records: MeasureRecords, options: SummaryOptio
   const machines = records.machines.map(machineSpans);
   const jobs = records.jobs.map(jobSpans);
   const times = timesOf(records);
+  const startsOf = (spare: boolean): SpanSummary | null =>
+    summarizeSpans(records.machines.filter((record) => (record.spare === true) === spare).map((record) => machineSpans(record).start), levels);
   return {
     format: MEASURE_SUMMARY_FORMAT,
     machines: records.machines.length,
@@ -146,5 +158,6 @@ export function summarizeMeasures(records: MeasureRecords, options: SummaryOptio
       queue: summarizeSpans(jobs.map((each) => each.queue), levels),
       run: summarizeSpans(jobs.map((each) => each.run), levels),
     },
+    ...(records.machines.some((record) => record.spare === true) ? { starts: { spare: startsOf(true), fresh: startsOf(false) } } : {}),
   };
 }

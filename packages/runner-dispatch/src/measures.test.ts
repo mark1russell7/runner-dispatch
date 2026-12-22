@@ -44,6 +44,10 @@ interface StageOptions {
   readonly fault?: (request: string, target: string) => WorldFault | null;
   /** This function changes a view of the world, for example to a view with a partial list of jobs. */
   readonly edit?: (view: RepositoryView) => RepositoryView;
+  /** This function gives the memory in use of an operating machine at a list, in MiB, or `null` for a failed read. */
+  readonly memory?: (machine: string, now: number) => number | null;
+  /** This field is `true` when the view gives each job the name `job-<id>`. */
+  readonly names?: boolean;
 }
 
 /** This function gives a view whose runs have partial lists: each list leaves out the jobs that the function `hidden` names. */
@@ -82,7 +86,9 @@ const stage = (options: StageOptions = {}): Stage => {
     view: async (repository, runs, signal) => {
       await wait();
       const view = await world.source.view(repository, runs, signal);
-      return options.edit?.(view) ?? view;
+        const shown = options.edit?.(view) ?? view;
+        if (options.names !== true) return shown;
+        return { ...shown, runs: shown.runs.map((run) => ({ ...run, jobs: run.jobs.map((job) => ({ ...job, name: `job-${String(job.jobId)}` })) })) };
     },
     register: (request, signal) => world.source.register(request, signal),
     remove: (repository, runnerId, signal) => world.source.remove(repository, runnerId, signal),
@@ -91,7 +97,13 @@ const stage = (options: StageOptions = {}): Stage => {
     make: (request, signal) => world.provider.make(request, signal),
     machines: async (signal) => {
       await wait();
-      return world.provider.machines(signal);
+      const listed = await world.provider.machines(signal);
+      const memory = options.memory;
+      if (memory === undefined) return listed;
+      return listed.map((each) => {
+        const guestMb = each.status === "operating" ? memory(each.machine.name, clock.now()) : null;
+        return guestMb === null ? each : { ...each, memory: { guestMb } };
+      });
     },
     destroy: (name, signal) => world.provider.destroy(name, signal),
   };
@@ -437,4 +449,120 @@ describe("noteReport: random worlds", () => {
       { numRuns: 300, seed: 20261113 },
     );
   }, 120_000);
+});
+
+describe("noteReport: the memory peak and the job name of a machine", () => {
+  const open: MachineMeasure = {
+    format: "machine-measure/1",
+    machine: M0,
+    size: "small",
+    run: { repository: REPO, runId: 100, runAttempt: 1 },
+    asked: 0,
+    made: { after: 0, at: 1_000 },
+    registered: null,
+    started: null,
+    ended: null,
+    end: null,
+    destroyed: null,
+  };
+  /** This function gives a pass report with no event, and the reads of the memory. A read of `null` is a failed read: the report has no read. */
+  const pass = (at: number, guestMb: number | null, jobs: PassReport["jobs"] = []): PassReport => ({
+    at,
+    read: at,
+    listed: true,
+    viewed: [REPO],
+    jobs,
+    ...(guestMb === null ? {} : { memory: [{ machine: M0, guestMb }] }),
+    asked: [],
+    stopped: false,
+    steps: [],
+    adopted: [],
+    destroys: [],
+    removals: [],
+    made: [],
+    waits: [],
+    failures: [],
+    lives: [],
+    cut: false,
+  });
+  /** This function gives the record of the machine after the reports, through its destroy. */
+  const after = (reads: readonly (number | null)[], jobs: PassReport["jobs"] = []): MachineMeasure => {
+    let state: MeasureState = { ...EMPTY_MEASURES, machines: [open] };
+    // A report with no read of the provider keeps the record open. A report with a read and with no life of the machine completes it.
+    reads.forEach((guestMb, index) => {
+      state = noteReport(state, { ...pass(10_000 * (index + 1), guestMb, jobs), listed: false }).state;
+    });
+    const machines = noteReport(state, pass(10_000 * (reads.length + 1), null)).machines;
+    expect(machines).toHaveLength(1);
+    return machines[0]!;
+  };
+
+  it.each<[string, readonly (number | null)[], number | undefined]>([
+    ["a machine with three reads has the highest", [1200, 3100, 2500], 3100],
+    ["a failed read keeps the last peak", [1200, null, null], 1200],
+    ["a failed read between two reads does not lower the peak", [2000, null, 1500], 2000],
+    ["a read of 0 is a peak", [0], 0],
+    ["a record with no read has no field", [null, null], undefined],
+    ["a record with no pass has no field", [], undefined],
+  ])("%s", (_name, reads, peak) => {
+    const record = after(reads);
+    if (peak === undefined) expect(Object.hasOwn(record, "guestPeakMb")).toBe(false);
+    else expect(record.guestPeakMb).toBe(peak);
+  });
+
+  it("ignores a read of another machine and a read that is not an amount of memory", () => {
+    const state: MeasureState = { ...EMPTY_MEASURES, machines: [open] };
+    const report: PassReport = {
+      ...pass(10_000, null),
+      listed: false,
+      memory: [
+        { machine: "rd-other", guestMb: 5000 },
+        { machine: M0, guestMb: Number.NaN },
+        { machine: M0, guestMb: -1 },
+      ],
+    };
+    expect(noteReport(state, report).state.machines).toEqual([open]);
+  });
+
+  it("gets the reads of the provider through the dispatcher, and keeps the highest and the job name in the record of the destroyed machine", async () => {
+    const reads = new Map<number, number | null>([
+      [5000, 1800],
+      [10_000, null],
+    ]);
+    const at = stage({ names: true, memory: (_machine, now) => (reads.has(now) ? (reads.get(now) ?? null) : 900) });
+    addRun(at, 100, [9000]);
+    for (let pass = 0; pass < 6; pass += 1) await at.turn(5000);
+    // The machine operates from the pass at 5 s. The pass at 10 s has a failed read: its report has no read.
+    expect(at.reports.map((report) => [report.at, report.memory?.map((each) => each.guestMb) ?? []])).toEqual([
+      [0, []],
+      [5000, [1800]],
+      [10_000, []],
+      [15_000, [900]],
+      // The job ended, thus the machine does not operate: the provider gives no read.
+      [20_000, []],
+      [25_000, []],
+    ]);
+    expect(at.machines).toHaveLength(1);
+    expect(at.machines[0]).toMatchObject({ machine: M0, guestPeakMb: 1800, job: `job-${String(at.jobs[0]?.jobId)}` });
+    expect(at.machines[0]?.destroyed).not.toBeNull();
+  });
+
+  it("keeps the first name of the job of the runner of the machine, and only of its own run", () => {
+    const sight = (name: string | undefined, runId = 100): PassReport["jobs"][number] => ({
+      repository: REPO,
+      runId,
+      runAttempt: 1,
+      jobId: 7,
+      status: "in_progress",
+      runner: M0,
+      ...(name === undefined ? {} : { name }),
+    });
+    expect(after([1000], [sight("build")]).job).toBe("build");
+    expect(Object.hasOwn(after([1000], [sight(undefined)]), "job")).toBe(false);
+    expect(Object.hasOwn(after([1000], [sight("build", 101)]), "job")).toBe(false);
+    let state: MeasureState = { ...EMPTY_MEASURES, machines: [open] };
+    state = noteReport(state, { ...pass(10_000, null, [sight("build")]), listed: false }).state;
+    state = noteReport(state, { ...pass(20_000, null, [sight("test")]), listed: false }).state;
+    expect(state.machines[0]?.job).toBe("build");
+  });
 });

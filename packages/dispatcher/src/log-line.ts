@@ -15,7 +15,7 @@ import { METER_NAME, outcomeOf, reportAttributes } from "./telemetry.ts";
 
 /** This record is one line of the log of a program. No line has a secret or a one-job configuration. */
 export type LogLine =
-  | { readonly event: "pass"; readonly report: Omit<PassReport, "lives" | "jobs">; readonly machines: number; readonly jobs: number }
+  | { readonly event: "pass"; readonly report: Omit<PassReport, "lives" | "jobs" | "memory">; readonly machines: number; readonly jobs: number }
   | { readonly event: "machine-measure"; readonly record: MachineMeasure; readonly spans: MachineSpans }
   | { readonly event: "job-measure"; readonly record: JobMeasure; readonly spans: JobSpans }
   | { readonly event: "peer-measure"; readonly record: PeerMeasure }

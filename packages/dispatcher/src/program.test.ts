@@ -50,6 +50,7 @@ describe("parseProgram", () => {
     expect(read.value.proxmox?.files).toBeNull();
     expect(read.value.proxmox?.vmids).toBeNull();
     expect(read.value.proxmox?.macPrefix).toBeNull();
+    expect(read.value.proxmox?.memory).toBe(true);
     expect(read.value.settings.sizes).toEqual(["small"]);
     expect(read.value.times.pass).toBe(10);
     expect(read.value.profile).toBe("local");
@@ -62,7 +63,7 @@ describe("parseProgram", () => {
       doc({
         github: { url: "https://ghe.example/api/v3/", organization: "octo", runnerGroup: 3, publicRepositories: true },
         probes: { port: 9464 },
-        proxmox: { ...(doc()["proxmox"] as object), files, vmids, macPrefix: "02:72:64" },
+        proxmox: { ...(doc()["proxmox"] as object), files, vmids, macPrefix: "02:72:64", memory: false },
         stop: "C:\\runner-dispatch\\stop",
         profile: "daemon",
       }),
@@ -74,6 +75,7 @@ describe("parseProgram", () => {
     expect(read.value.proxmox?.files).toEqual(files);
     expect(read.value.proxmox?.vmids).toEqual(vmids);
     expect(read.value.proxmox?.macPrefix).toBe("02:72:64");
+    expect(read.value.proxmox?.memory).toBe(false);
     expect(read.value.profile).toBe("daemon");
   });
 
@@ -150,6 +152,7 @@ describe("parseProgram", () => {
     ["sizes that are not an object", doc({ proxmox: { url: PVE, pool: "runners", sizes: [] } }), "The field proxmox.sizes is not an object."],
     ["files that are not an object", doc({ proxmox: { url: PVE, pool: "runners", sizes: {}, files: "/run" } }), "The field proxmox.files is not an object."],
     ["VMIDs that are not an object", doc({ proxmox: { url: PVE, pool: "runners", sizes: {}, vmids: "9001-9099" } }), "The field proxmox.vmids is not an object."],
+    ["a memory field that is not true or false", doc({ proxmox: { url: PVE, pool: "runners", sizes: {}, memory: "no" } }), "The field proxmox.memory is not true or false."],
     ["a MAC prefix that is not a text", doc({ proxmox: { url: PVE, pool: "runners", sizes: {}, macPrefix: 2 } }), "The field proxmox.macPrefix is not a text."],
     ["a size of the settings with no template", doc({ proxmox: { url: PVE, pool: "runners", sizes: {} } }), "The size small of the settings has no template in the field proxmox.sizes."],
     ["no provider", doc({ proxmox: undefined }), "The document has no provider. Give the field proxmox or the field folder."],
@@ -257,6 +260,7 @@ const portsOf = (api: GitHubApi<AbortSignal>, transport: ProxmoxTransport<AbortS
     },
     exists: () => Promise.resolve(stop),
     firstList: () => Promise.reject(new Error("The test reads no first list.")),
+    slotGrant: () => Promise.reject(new Error("The test reads no grant.")),
     log: (line) => lines.push(line),
     signal: new AbortController().signal,
   };

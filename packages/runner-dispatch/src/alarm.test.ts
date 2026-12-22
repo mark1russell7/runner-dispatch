@@ -173,6 +173,62 @@ describe("machineFacts", () => {
     ]);
   });
 
+  it("gives the highest memory of a machine one time, when its record is complete", () => {
+    const at = (guestMb: number) => [{ machine: "rd-1", guestMb }, { machine: "rd-2", guestMb: 10 }];
+    const lives = [lifeOf("rd-1", "made"), lifeOf("rd-2", "made"), lifeOf("rd-3", "made")];
+    const reports = [
+      reportOf({ made: ["rd-1", "rd-2", "rd-3"].map((name) => measureOf(name)), asked: ["rd-1", "rd-2", "rd-3"].map((machine) => ({ machine, at: 0 })), lives }),
+      reportOf({ at: 1, memory: at(900), jobs: [{ ...RUN, jobId: 7, status: "in_progress", runner: "rd-1", name: "e2e" }], lives }),
+      reportOf({ at: 2, memory: at(2_500), lives }),
+      reportOf({ at: 3, memory: at(700), lives }),
+      reportOf({ at: 4, steps: ["rd-1", "rd-2", "rd-3"].map((name) => step(name, "done", "provider.destroyed", "destroyed")) }),
+      reportOf({ at: 5 }),
+    ];
+    let state = EMPTY_MEASURES;
+    const peaks = reports.map((report) => {
+      const note = noteReport(state, report);
+      const given = machineFacts(state, note).peaks;
+      state = note.state;
+      return given;
+    });
+    expect(peaks).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      [
+        { machine: "rd-1", size: "small", job: "e2e", guestMb: 2_500 },
+        { machine: "rd-2", size: "small", job: null, guestMb: 10 },
+      ],
+      undefined,
+    ]);
+  });
+
+  it("gives the start of a machine one time, with its spare", () => {
+    const registered = (name: string): LifeStep => step(name, "made", "runner.registered", "registered", 9_000);
+    const asked = [{ machine: "rd-1", at: 0 }, { machine: "rd-2", at: 0 }];
+    const reports = [
+      reportOf({ made: [measureOf("rd-1"), measureOf("rd-2")], asked, lives: [lifeOf("rd-1", "made"), lifeOf("rd-2", "made")] }),
+      reportOf({ at: 9_000, steps: [registered("rd-1"), registered("rd-2")], spares: { wanted: 1, ready: 0, total: 1, machines: ["rd-1"] }, lives: [lifeOf("rd-1", "registered"), lifeOf("rd-2", "registered")] }),
+      reportOf({ at: 18_000, lives: [lifeOf("rd-1", "registered"), lifeOf("rd-2", "registered")] }),
+    ];
+    let state = EMPTY_MEASURES;
+    const starts = reports.map((report) => {
+      const note = noteReport(state, report);
+      const given = machineFacts(state, note).starts;
+      state = note.state;
+      return given;
+    });
+    expect(starts).toEqual([
+      undefined,
+      [
+        { machine: "rd-1", size: "small", spare: true, seconds: 9 },
+        { machine: "rd-2", size: "small", spare: false, seconds: 9 },
+      ],
+      undefined,
+    ]);
+  });
+
   it("tells a machine with no address, and a machine with no read", () => {
     const end = (over: Partial<PassReport>) => {
       const note = noteReport(EMPTY_MEASURES, reportOf({ steps: [unregistered("rd-1")], lives: [lifeOf("rd-1", "done")], ...over }));

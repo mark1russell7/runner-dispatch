@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { MACHINE_LAYOUT } from "./machine.ts";
-import { MACHINE_FILES } from "./proxmox.ts";
+import { CURRENT_TEMPLATE_TAG, MACHINE_FILES } from "./proxmox.ts";
 import {
   BROWSER_TEST_PACKAGES,
   buildTemplate,
@@ -21,6 +21,8 @@ import {
   MACHINE_NODE,
   MACHINE_PROGRAM_NAMES,
   MACHINE_PROGRAMS,
+  REFRESH_HOURS,
+  refreshTemplate,
   runGuestSteps,
   SMOKE_CHECKS,
   smokeTemplate,
@@ -42,6 +44,9 @@ const fail = (code: number, stderr = "error"): CommandResult => ({ code, stdout:
 const exited = (result: CommandResult): CommandResult =>
   ok(JSON.stringify({ exitcode: result.code, exited: 1, "out-data": result.stdout, "err-data": result.stderr }));
 
+/** This constant is the time of the stand-in node at its start, in seconds. */
+const START = 1_800_000_000;
+
 type Guest = (argv: Argv) => CommandResult;
 
 /** This guest answers as a good build machine and a good clone. */
@@ -61,6 +66,12 @@ interface Vm {
   template: boolean;
   running: boolean;
   pings: number;
+  /** This field has the tags of the VM, with a semicolon between two. */
+  tags?: string;
+  /** This field is the time of the VM, in seconds. */
+  built?: number;
+  /** This field is `true` while a linked clone uses the disk of the template. */
+  linked?: boolean;
 }
 
 /** This record is a stand-in node of Proxmox VE. */
@@ -104,9 +115,9 @@ function fakeNode(settings: { guest?: Guest; agentAfter?: number; imageDigest?: 
         case "status":
           return target === undefined ? fail(2, "Configuration file does not exist") : ok(`status: ${target.running ? "running" : "stopped"}\n`);
         case "config":
-          return target === undefined ? fail(2, "Configuration file does not exist") : ok(`name: x\n${target.template ? "template: 1\n" : ""}`);
+          return target === undefined ? fail(2, "Configuration file does not exist") : ok(`meta: creation-qemu=10.1.2,ctime=${target.built ?? 0}\nname: x\n${target.tags === undefined ? "" : `tags: ${target.tags}\n`}${target.template ? "template: 1\n" : ""}`);
         case "create":
-          node.vms.set(Number(id), { template: false, running: false, pings: 0 });
+          node.vms.set(Number(id), { template: false, running: false, pings: 0, tags: args[args.indexOf("--tags") + 1] ?? "", built: START + node.clock / 1000 });
           return ok();
         case "clone":
           node.vms.set(Number(args[2]), { template: false, running: false, pings: 0 });
@@ -121,12 +132,15 @@ function fakeNode(settings: { guest?: Guest; agentAfter?: number; imageDigest?: 
           target.running = false;
           return ok();
         case "destroy":
+          if (target?.linked === true) return fail(255, `base volume 'local-lvm:base-${id ?? ""}-disk-0' is still in use by linked cloned`);
           return node.vms.delete(Number(id)) ? ok() : fail(2);
         case "template":
           if (target === undefined) return fail(2);
           target.template = true;
           return ok();
         case "set":
+          if (target !== undefined && args[2] === "--tags") target.tags = args[3] ?? "";
+          return target === undefined ? fail(2) : ok();
         case "disk":
           return target === undefined ? fail(2) : ok();
         case "guest": {
@@ -187,6 +201,7 @@ function fakeNode(settings: { guest?: Guest; agentAfter?: number; imageDigest?: 
       return ok();
     }
     if (command === "mkdir") return ok();
+    if (command === "date") return ok(`${START + Math.floor(node.clock / 1000)}\n`);
     return fail(127, `${command} is not on the node`);
   };
   const full = node as FakeNode;
@@ -535,6 +550,97 @@ describe("runGuestSteps", () => {
     await expect(runGuestSteps(node.host, 300, steps)).resolves.toBe("");
     expect(node.guestCalls.map((call) => call.argv[0])).toEqual(["cloud-init", "id"]);
     expect(node.lines).toEqual(["step 1 of 2: wait", "step 2 of 2: user"]);
+  });
+});
+
+describe("refreshTemplate", () => {
+  const slots = [9000, 9001] as const;
+  const CURRENT = `runner-dispatch;${CURRENT_TEMPLATE_TAG}`;
+  const HOUR = 3_600_000;
+  const tags = (node: FakeNode): (string | undefined)[] => slots.map((vmid) => node.vms.get(vmid)?.tags);
+
+  it("builds the two templates in turn, and the current one stays until the new one passed its checks", async () => {
+    const node = fakeNode();
+    await expect(refreshTemplate(node.host, { slots })).resolves.toMatchObject({ status: "rebuilt", current: 9000, hours: null, runnerVersion: TEMPLATE_DOWNLOADS.runner.version, checks: { pass: true } });
+    expect(tags(node)).toEqual([CURRENT, undefined]);
+
+    node.clock += (REFRESH_HOURS - 1) * HOUR;
+    const calls = node.calls.length;
+    await expect(refreshTemplate(node.host, { slots })).resolves.toMatchObject({ status: "fresh", current: 9000 });
+    // A fresh template needs three reads, and no change.
+    expect(node.calls.slice(calls).map((call) => call.argv.slice(0, 2).join(" "))).toEqual(["qm config", "qm config", "date +%s"]);
+
+    for (const [current, expected] of [[9001, ["runner-dispatch", CURRENT]], [9000, [CURRENT, "runner-dispatch"]]] as const) {
+      node.clock += 24 * HOUR;
+      await expect(refreshTemplate(node.host, { slots })).resolves.toMatchObject({ status: "rebuilt", current });
+      expect(tags(node)).toEqual(expected);
+      expect(slots.map((vmid) => node.vms.get(vmid)?.template)).toEqual([true, true]);
+    }
+    expect([...node.vms.keys()].sort()).toEqual([9000, 9001]);
+  });
+
+  it("keeps the current template when the new one does not pass a check, and removes the new one", async () => {
+    let good = true;
+    const node = fakeNode({ guest: (argv) => (argv[0] === "getent" && !good ? fail(2, "") : goodGuest(argv)) });
+    await refreshTemplate(node.host, { slots });
+    good = false;
+    node.clock += 24 * HOUR;
+    await expect(refreshTemplate(node.host, { slots })).resolves.toMatchObject({ status: "refused", current: 9000, checks: { pass: false } });
+    expect(tags(node)).toEqual([CURRENT, undefined]);
+    expect(node.vms.get(9000)?.template).toBe(true);
+  });
+
+  it("keeps the current template when a step of the build fails, and removes the rest of that build the next time", async () => {
+    let good = true;
+    const node = fakeNode({ guest: (argv) => (argv[0] === "runuser" && !good ? fail(1, "no space") : goodGuest(argv)) });
+    await refreshTemplate(node.host, { slots });
+    good = false;
+    node.clock += 24 * HOUR;
+    await expect(refreshTemplate(node.host, { slots })).rejects.toThrow("The VM 9001 stays for a read.");
+    expect(tags(node)).toEqual([CURRENT, "runner-dispatch"]);
+    good = true;
+    await expect(refreshTemplate(node.host, { slots })).resolves.toMatchObject({ status: "rebuilt", current: 9001 });
+  });
+
+  it("waits while a clone uses the old template", async () => {
+    const node = fakeNode();
+    node.vms.set(9000, { template: true, running: false, pings: 0, tags: CURRENT, built: START - 90_000 });
+    node.vms.set(9001, { template: true, running: false, pings: 0, tags: "runner-dispatch", built: START - 180_000, linked: true });
+    await expect(refreshTemplate(node.host, { slots })).resolves.toEqual({ status: "busy", current: 9000, hours: 25 });
+    expect(qmVerbs(node)).toEqual(["config", "config", "destroy"]);
+    expect(node.vms.size).toBe(2);
+  });
+
+  it("takes the newest template as the current one when none or each of the two has the tag", async () => {
+    for (const each of ["runner-dispatch", CURRENT]) {
+      const node = fakeNode();
+      node.vms.set(9000, { template: true, running: false, pings: 0, tags: each, built: START - 180_000 });
+      node.vms.set(9001, { template: true, running: false, pings: 0, tags: each, built: START - 90_000 });
+      await expect(refreshTemplate(node.host, { slots })).resolves.toMatchObject({ status: "rebuilt", current: 9000 });
+      expect(tags(node)).toEqual([CURRENT, "runner-dispatch"]);
+    }
+  });
+
+  it("does not touch a VM that the build did not make, and starts nothing for inputs that are not valid", async () => {
+    const node = fakeNode();
+    node.vms.set(9001, { template: false, running: true, pings: 0, tags: "database" });
+    await expect(refreshTemplate(node.host, { slots })).rejects.toThrow("The VM 9001 does not have the tag runner-dispatch.");
+    expect(qmVerbs(node)).toEqual(["config", "config"]);
+    const calls = node.calls.length;
+    for (const bad of [{ slots: [9000, 9000] }, { slots: [9000, 99] }, { slots, hours: -1 }, { slots, clone: 9001 }] as const) {
+      await expect(refreshTemplate(node.host, bad)).rejects.toThrow(RangeError);
+    }
+    expect(node.calls).toHaveLength(calls);
+    const down: TemplateHost = { ...node.host, run: async () => fail(255, "ssh: connect to host pve1 port 22: No route to host") };
+    await expect(refreshTemplate(down, { slots })).rejects.toThrow("No route to host");
+  });
+
+  it("makes the template in its pool, thus the permissions of the pool come back with it", async () => {
+    const node = fakeNode();
+    await refreshTemplate(node.host, { slots, options: { ...TEMPLATE_DEFAULTS, pool: "runner-templates" } });
+    const create: readonly string[] = node.calls.find((call) => call.argv[1] === "create")?.argv ?? [];
+    expect(create.slice(create.indexOf("--pool"))).toEqual(["--pool", "runner-templates"]);
+    expect(templateOptionProblems({ ...TEMPLATE_DEFAULTS, pool: "a pool" })).toHaveLength(1);
   });
 });
 

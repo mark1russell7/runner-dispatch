@@ -74,6 +74,7 @@ const stage = async (over: Record<string, unknown> = {}, first: () => Promise<st
     },
     exists: () => Promise.resolve(false),
     firstList: first,
+    slotGrant: () => Promise.reject(new Error("The test reads no grant.")),
     log: (line) => lines.push(line),
     clock,
     suffix: countingSuffix(),

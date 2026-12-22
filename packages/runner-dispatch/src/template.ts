@@ -1,5 +1,5 @@
 import { MACHINE_LAYOUT } from "./machine.ts";
-import { MACHINE_FILES } from "./proxmox.ts";
+import { CURRENT_TEMPLATE_TAG, MACHINE_FILES } from "./proxmox.ts";
 
 /**
  * The template of the one-job machines on Proxmox VE. This module has the downloads, the files of the guest, the
@@ -53,6 +53,11 @@ export interface TemplateOptions {
   readonly diskGb: number;
   /** This field is the folder of the downloads on the node. */
   readonly work: string;
+  /**
+   * This optional field is the pool of the template. Proxmox VE deletes the permissions of a VM together with the VM.
+   * Thus a template that `refreshTemplate` builds again gets its permissions from its pool. It is not the pool of the machines.
+   */
+  readonly pool?: string;
 }
 
 /** This constant has the default settings of a build. */
@@ -527,6 +532,7 @@ export function templateOptionProblems(options: TemplateOptions): string[] {
   for (const field of ["name", "storage", "snippets", "bridge"] as const) {
     if (!NAME.test(options[field])) problems.push(`The ${field} ${JSON.stringify(options[field])} is not a name of letters, digits and . _ -.`);
   }
+  if (options.pool !== undefined && !NAME.test(options.pool)) problems.push(`The pool ${JSON.stringify(options.pool)} is not a name of letters, digits and . _ -.`);
   if (!Number.isInteger(options.diskGb) || options.diskGb < 8 || options.diskGb > 4096) problems.push(`The disk size ${String(options.diskGb)} GB is not an integer from 8 to 4096.`);
   if (!/^\/[^\0\s]*$/.test(options.work) || options.work.split("/").includes("..")) problems.push(`The folder ${JSON.stringify(options.work)} is not an absolute path with no space and no "..".`);
   return problems;
@@ -755,7 +761,8 @@ export async function buildTemplate(host: TemplateHost, inputs: BuildInputs = {}
     "--vga",
     "serial0",
     "--tags",
-    "runner-dispatch",
+    BUILD_TAG,
+    ...(options.pool === undefined ? [] : ["--pool", options.pool]),
   ]);
   await must(host, ["qm", "set", id, "--scsi0", `${options.storage}:0,import-from=${image},discard=on,iothread=1`]);
   await must(host, ["qm", "disk", "resize", id, "scsi0", `${options.diskGb}G`]);
@@ -872,4 +879,140 @@ export async function smokeTemplate(host: TemplateHost, inputs: SmokeInputs = {}
     await host.run(["qm", "stop", cloneId]);
     if ((await host.run(["qm", "destroy", cloneId, "--purge"])).code !== 0) host.log(`the clone ${cloneId} stays. Remove it: qm destroy ${cloneId} --purge`);
   }
+}
+
+/** This record has the inputs of a refresh. Each field but `slots` has a default. */
+export interface RefreshInputs {
+  /** This field has the two VMIDs of the templates. The refresh builds them in turn. */
+  readonly slots: readonly [number, number];
+  /** This field has the settings of the build. The VMID comes from `slots`. */
+  readonly options?: TemplateOptions;
+  /** This field is the largest age of the current template, in hours. A younger template stays. The default is `REFRESH_HOURS`. */
+  readonly hours?: number;
+  /** This field is the VMID of the clone of the check. The default is the next free VMID of Proxmox VE. */
+  readonly clone?: number;
+  /** This field has the downloads. */
+  readonly downloads?: TemplateDownloads;
+  /** This field has the limits of time. */
+  readonly limits?: TemplateLimits;
+}
+
+/** This constant is the default of the largest age of a template, in hours. It is less than a day, thus a timer of each night builds one time for each start. */
+export const REFRESH_HOURS = 20;
+
+/** This record is the result of a refresh. */
+export interface RefreshReport {
+  /**
+   * This field tells what the refresh did.
+   *
+   * - `fresh`: the current template is younger than the limit, and nothing changed.
+   * - `rebuilt`: the new template passed each check, and it became the current one.
+   * - `busy`: Proxmox VE did not delete the old template, for example because a clone uses it. The current template stays.
+   * - `refused`: the new template did not pass a check. It is gone, and the current template stays.
+   */
+  readonly status: "fresh" | "rebuilt" | "busy" | "refused";
+  /** This field is the VMID of the current template after the refresh, or `null` when there is none. */
+  readonly current: number | null;
+  /** This field is the age of the template that was current at the start, in hours, or `null` when there was none. */
+  readonly hours: number | null;
+  /** This field is the version of the runner program in a new template. */
+  readonly runnerVersion?: string;
+  /** This field has the checks of a new template. */
+  readonly checks?: SmokeReport;
+}
+
+/** This constant is the tag of each VM that the build makes. */
+const BUILD_TAG = "runner-dispatch";
+
+/** This record is one of the two VMs of a refresh. */
+interface Slot {
+  readonly vmid: number;
+  readonly template: boolean;
+  readonly current: boolean;
+  /** This field is the time of the build, in seconds of the clock of the node, or 0 when Proxmox VE does not tell it. */
+  readonly built: number;
+}
+
+/** This function reads one VM of a refresh. It gives `null` when there is none. It throws for a VM that the build did not make. */
+async function readSlot(host: TemplateHost, vmid: number): Promise<Slot | null> {
+  const config = await host.run(["qm", "config", String(vmid)]);
+  if (config.code !== 0) {
+    if (config.stderr.includes("does not exist")) return null;
+    throw new Error(`Proxmox VE did not give the configuration of the VM ${vmid}: ${tail(config.stderr) || "no error output"}`);
+  }
+  const tags = (/^tags: (.*)$/m.exec(config.stdout)?.[1] ?? "").split(/[;,\s]+/);
+  if (!tags.includes(BUILD_TAG)) throw new Error(`The VM ${vmid} does not have the tag ${BUILD_TAG}. The refresh does not touch it. Give a different VMID.`);
+  return {
+    vmid,
+    template: TEMPLATE_LINE.test(config.stdout),
+    current: tags.includes(CURRENT_TEMPLATE_TAG),
+    built: Number(/^meta: .*\bctime=(\d+)/m.exec(config.stdout)?.[1] ?? 0),
+  };
+}
+
+/** This function sets the tags of a template: the tag of the build, and the tag of the current template for `current`. */
+async function tagTemplate(host: TemplateHost, vmid: number, current: boolean): Promise<void> {
+  await must(host, ["qm", "set", String(vmid), "--tags", current ? `${BUILD_TAG};${CURRENT_TEMPLATE_TAG}` : BUILD_TAG]);
+}
+
+/**
+ * This function builds a new template next to the current one, and makes it the current one when it passes each check.
+ * A timer of the node starts it, for example each night. The machines that operate keep their template.
+ *
+ * 1. It reads the two VMs of `slots`. The current template is the one with the tag `CURRENT_TEMPLATE_TAG`, or else the newest one.
+ * 2. It stops when the current template is younger than the limit.
+ * 3. It deletes the VM of the other slot. Proxmox VE refuses this while a linked clone uses it.
+ * 4. It builds the template there, and checks one clone of it.
+ * 5. It gives the new template the tag, and then takes the tag from the old one.
+ *
+ * Do not start two refreshes at one time. A provider with `secondTemplate` follows the tag at its next list.
+ *
+ * @param host - The node
+ * @param inputs - The two VMIDs, the settings and the limits
+ * @returns The result
+ * @throws RangeError for inputs that are not valid, and Error at a failure of the build. The current template then stays.
+ */
+export async function refreshTemplate(host: TemplateHost, inputs: RefreshInputs): Promise<RefreshReport> {
+  const hours = inputs.hours ?? REFRESH_HOURS;
+  const options = inputs.options ?? TEMPLATE_DEFAULTS;
+  for (const vmid of inputs.slots) checkOptions({ ...options, vmid });
+  if (inputs.slots.length !== 2 || inputs.slots[0] === inputs.slots[1]) throw new RangeError("The two VMIDs of a refresh are not different.");
+  if (!Number.isFinite(hours) || hours < 0) throw new RangeError(`The largest age ${String(hours)} is not a count of hours from 0.`);
+  if (inputs.clone !== undefined && inputs.slots.includes(inputs.clone)) throw new RangeError(`The VMID ${inputs.clone} of the clone is a VMID of the templates.`);
+
+  const found = [await readSlot(host, inputs.slots[0]), await readSlot(host, inputs.slots[1])];
+  const [current] = found.filter((slot) => slot?.template === true).sort((a, b) => Number(b?.current) - Number(a?.current) || (b?.built ?? 0) - (a?.built ?? 0));
+  const now = Number((await must(host, ["date", "+%s"])).stdout.trim());
+  const age = current == null ? null : Math.max(0, now - current.built) / 3600;
+  if (current != null && age !== null && age < hours) {
+    host.log(`the template ${current.vmid} is ${age.toFixed(1)} hours old. The limit is ${hours} hours.`);
+    return { status: "fresh", current: current.vmid, hours: age };
+  }
+  const kept = { current: current?.vmid ?? null, hours: age };
+  const vmid = current?.vmid === inputs.slots[0] ? inputs.slots[1] : inputs.slots[0];
+  const id = String(vmid);
+  const old = found.find((slot) => slot?.vmid === vmid);
+  if (old != null) {
+    // A VM that is not a template stayed after a build that failed. It can run.
+    if (!old.template) await host.run(["qm", "stop", id]);
+    const gone = await host.run(["qm", "destroy", id, "--purge"]);
+    if (gone.code !== 0) {
+      host.log(`the old template ${id} stays: ${tail(gone.stderr) || "no error output"}`);
+      return { status: "busy", ...kept };
+    }
+  }
+  const own = { ...options, vmid };
+  const limits = inputs.limits === undefined ? {} : { limits: inputs.limits };
+  const built = await buildTemplate(host, { options: own, ...limits, ...(inputs.downloads === undefined ? {} : { downloads: inputs.downloads }) });
+  const checks = await smokeTemplate(host, { options: own, ...limits, ...(inputs.clone === undefined ? {} : { clone: inputs.clone }) });
+  if (!checks.pass) {
+    host.log(`the new template ${id} did not pass its checks. It goes, and the current template stays.`);
+    await host.run(["qm", "destroy", id, "--purge"]);
+    return { status: "refused", ...kept, checks };
+  }
+  // The new template gets the tag first. Thus a stop between the two commands leaves a current template, and the next refresh takes the newest one.
+  await tagTemplate(host, vmid, true);
+  if (current != null) await tagTemplate(host, current.vmid, false);
+  host.log(`the template ${id} is the current one`);
+  return { status: "rebuilt", current: vmid, hours: age, ...(built.runnerVersion === undefined ? {} : { runnerVersion: built.runnerVersion }), checks };
 }

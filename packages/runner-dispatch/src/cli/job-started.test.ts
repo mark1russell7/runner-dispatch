@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -55,6 +55,15 @@ beforeAll(() => {
 
 afterAll(() => {
   rmSync(folder, { recursive: true, force: true });
+});
+
+describe("the sources of the packages", () => {
+  it("write no text to the console: a program writes to its streams, and a service writes log records", () => {
+    const packages = fileURLToPath(new URL("../../../", import.meta.url));
+    const sources = globSync("{runner-dispatch,dispatcher}/src/**/*.ts", { cwd: packages }).filter((file) => !/\.(?:test|fixture)\.ts$/.test(file));
+    expect(sources.length).toBeGreaterThan(30);
+    expect(sources.filter((file) => /\bconsole\s*\??\.\s*\w+\s*\(/.test(readFileSync(join(packages, file), "utf8")))).toEqual([]);
+  });
 });
 
 describe("the job-started program", () => {

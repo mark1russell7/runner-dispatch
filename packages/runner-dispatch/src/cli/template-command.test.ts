@@ -31,7 +31,7 @@ describe("templateCommand", () => {
   });
 
   it("refuses wrong arguments with the code 2, before a command on the node", async () => {
-    for (const args of [["--no-such-option"], ["extra"], ["--vmid", "abc"], ["--clone", "9001"], ["--smoke", "--clone", "9000"], ["--smoke", "--clone", "x"], ["--disk-gb", "-5"], ["--bridge", "vmbr0 x"], ["--ssh", "-oProxyCommand=x"]]) {
+    for (const args of [["--no-such-option"], ["extra"], ["--vmid", "abc"], ["--clone", "9001"], ["--smoke", "--clone", "9000"], ["--smoke", "--clone", "x"], ["--disk-gb", "-5"], ["--refresh", "9000"], ["--refresh", "9000,9000"], ["--refresh", "9000,x"], ["--refresh", "9000,9001", "--smoke"], ["--refresh", "9000,9001", "--clone", "9001"], ["--refresh", "9000,9001", "--max-age", "x"], ["--max-age", "5"], ["--bridge", "vmbr0 x"], ["--ssh", "-oProxyCommand=x"]]) {
       const result = await start(args);
       expect(result.code, args.join(" ")).toBe(2);
       expect(result.err, args.join(" ")).not.toBe("");
@@ -44,6 +44,18 @@ describe("templateCommand", () => {
       out: `${JSON.stringify({ status: "exists", vmid: 9000 }, null, 2)}\n`,
       destinations: ["root@pve1"],
     });
+  });
+
+  it("tells a fresh template with the code 0, and a busy one with the code 1", async () => {
+    const answer = (age: number) => (argv: Argv): CommandResult => {
+      if (argv[0] === "date") return { code: 0, stdout: "1800000000\n", stderr: "" };
+      if (argv[1] === "config") return { code: 0, stdout: `meta: creation-qemu=10.1.2,ctime=${1_800_000_000 - age * 3600}\ntags: runner-dispatch\ntemplate: 1\n`, stderr: "" };
+      return { code: 255, stdout: "", stderr: "still in use" };
+    };
+    await expect(start(["--refresh", "9000,9001", "--json"], answer(2))).resolves.toMatchObject({ code: 0, out: `${JSON.stringify({ status: "fresh", current: 9000, hours: 2 }, null, 2)}\n` });
+    await expect(start(["--refresh", "9000,9001", "--max-age", "1", "--json"], answer(2))).resolves.toMatchObject({ code: 1, out: `${JSON.stringify({ status: "busy", current: 9000, hours: 2 }, null, 2)}\n` });
+    const text = await start(["--refresh", "9000,9001"], answer(2));
+    expect(text.out + text.err).toContain("the result is fresh, and the current template is 9000");
   });
 
   it("gives the code 1 and the reason when the build fails", async () => {
