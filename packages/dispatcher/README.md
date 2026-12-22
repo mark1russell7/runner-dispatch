@@ -135,6 +135,8 @@ The program also records these metrics through `@opentelemetry/api`:
 | --- | --- | --- |
 | `runner_dispatch.machine.ends` | counter | The kind of the end, the size, and the address: `present`, `absent` or `unknown` |
 | `runner_dispatch.machine.address.duration` | histogram, in seconds | The size |
+| `runner_dispatch.machine.received` | histogram, in bytes | The size |
+| `runner_dispatch.machine.sent` | histogram, in bytes | The size |
 | `runner_dispatch.machine.unregistered` | gauge | None |
 | `runner_dispatch.job.starved` | gauge, in seconds | None |
 

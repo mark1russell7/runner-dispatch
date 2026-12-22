@@ -80,6 +80,7 @@ export type {
   MachineRequest,
   MachineStatus,
   ProviderMachine,
+  Traffic,
   RepositoryView,
   RunnerRegistration,
   RunnerRequest,
@@ -116,6 +117,7 @@ export {
   type FirstReport,
   type JobSight,
   type MachineAddress,
+  type MachineTraffic,
   type MachineAsk,
   type PassFailure,
   type PassReport,
@@ -174,6 +176,7 @@ export {
   type MachineEnd,
   type MachineFacts,
   type MachineFirstAddress,
+  type MachineTotalTraffic,
 } from "./alarm.ts";
 export {
   MEASURE_SUMMARY_FORMAT,
@@ -187,6 +190,8 @@ export {
   type Period,
   type QuantileBounds,
   type SpanSummary,
+  type ByteSummary,
+  type TrafficSummary,
   type SummaryOptions,
 } from "./summary.ts";
 export {

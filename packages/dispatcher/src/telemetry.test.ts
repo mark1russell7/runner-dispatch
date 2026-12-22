@@ -11,7 +11,7 @@ import { doc, REPO, SECRETS, wireOf } from "./fixtures.ts";
 import { ALARMS_PATH, dispatcherModule, type AlarmStatus } from "./procedures.ts";
 import { parseProgram, prepareProgram, readSecrets, SECRET_VARIABLES, telemetryEnvironment, type LogLine, type Secrets } from "./program.ts";
 import { PUSH_RETRY_MS } from "./push.ts";
-import { ALARM_EVENT_NAME, ALARM_METRICS, ALARM_QUERIES, ATTRIBUTES, dispatchMetrics, MACHINE_ADDRESS_METRIC, MACHINE_ENDS_METRIC, type DispatchMeter } from "./telemetry.ts";
+import { ALARM_EVENT_NAME, ALARM_METRICS, ALARM_QUERIES, ATTRIBUTES, dispatchMetrics, MACHINE_ADDRESS_METRIC, MACHINE_ENDS_METRIC, MACHINE_RECEIVED_METRIC, MACHINE_SENT_METRIC, type DispatchMeter } from "./telemetry.ts";
 
 /** This record is one value of a counter or of a histogram. */
 interface Point {
@@ -128,6 +128,22 @@ describe("a program whose machines get an address", () => {
   });
 });
 
+describe("a program whose machines get bytes from the network", () => {
+  it("records the traffic one time for each machine that is gone, in the metrics and in the log line of its record", async () => {
+    const at = await programWith("192.0.2.7");
+    await at.run(150);
+    const measures = at.lines.flatMap((line) => (line.event === "machine-measure" ? [line.record] : []));
+    expect(measures.length).toBeGreaterThanOrEqual(1);
+    const values = (name: string) => at.memory.points.filter((point) => point.name === name);
+    expect(values(MACHINE_SENT_METRIC).map((point) => point.value)).toEqual(measures.map((record) => record.traffic?.sent));
+    expect(values(MACHINE_RECEIVED_METRIC).map((point) => point.value)).toEqual(measures.map((record) => record.traffic?.received));
+    for (const point of values(MACHINE_SENT_METRIC)) {
+      expect(point.value).toBeGreaterThan(0);
+      expect(point.attributes).toEqual({ [ATTRIBUTES.size]: "small" });
+    }
+  });
+});
+
 describe("dispatchMetrics", () => {
   const note = (unregistered: number, starved: number): AlarmNote => ({
     state: { unregistered, starvedFrom: null, on: [] },
@@ -140,20 +156,22 @@ describe("dispatchMetrics", () => {
     const recorder = dispatchMetrics(memory.meter);
     expect(memory.gauges()).toEqual({ [ALARM_METRICS["machines.unregistered"]]: 0, [ALARM_METRICS["jobs.starved"]]: 0 });
     const ends = (["job.completed", "timer.register", "provider.failed"] as const).map((end) => ({ machine: "rd-1", size: null, end, addressed: null }));
-    recorder.record({ ends, addresses: [] }, note(2, 60));
+    recorder.record({ ends, addresses: [], traffic: [] }, note(2, 60));
     expect(memory.points.map((point) => point.attributes?.[ATTRIBUTES.end])).toEqual(["job.completed", "timer.register", "provider.failed"]);
     expect(memory.points.map((point) => point.attributes?.[ATTRIBUTES.address])).toEqual(["unknown", "unknown", "unknown"]);
     expect(memory.gauges()).toEqual({ [ALARM_METRICS["machines.unregistered"]]: 2, [ALARM_METRICS["jobs.starved"]]: 60 });
     expect(Object.fromEntries(memory.units)).toEqual({
       [MACHINE_ENDS_METRIC]: "{machine}",
       [MACHINE_ADDRESS_METRIC]: "s",
+      [MACHINE_RECEIVED_METRIC]: "By",
+      [MACHINE_SENT_METRIC]: "By",
       [ALARM_METRICS["machines.unregistered"]]: "{machine}",
       [ALARM_METRICS["jobs.starved"]]: "s",
     });
   });
 
   it("uses the meter of the process when there is no other meter, and does nothing without an OpenTelemetry SDK", () => {
-    expect(() => dispatchMetrics().record({ ends: [{ machine: "a", size: "small", end: "job.completed", addressed: true }], addresses: [] }, note(0, 0))).not.toThrow();
+    expect(() => dispatchMetrics().record({ ends: [{ machine: "a", size: "small", end: "job.completed", addressed: true }], addresses: [], traffic: [] }, note(0, 0))).not.toThrow();
   });
 
   it("has a saved query with the threshold of each alarm", () => {

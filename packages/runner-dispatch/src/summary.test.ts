@@ -166,3 +166,36 @@ describe("the guards of the records", () => {
     for (const value of [undefined, { at: null, after: null }, { at: 1 }]) expect(isMoment(value)).toBe(false);
   });
 });
+
+describe("the traffic of a summary", () => {
+  const withTraffic = (received: number, sent = 0): MachineMeasure => machine({ traffic: { received, sent } });
+
+  it("has the sum and the quantiles of the machines with a read of their traffic", () => {
+    const machines = [withTraffic(300, 3), machine(), withTraffic(100, 1), withTraffic(200, 2)];
+    expect(summarizeMeasures({ machines, jobs: [] }, { levels: [0.5, 1] }).traffic).toEqual({
+      count: 3,
+      received: { total: 600, quantiles: [{ p: 0.5, bytes: 200 }, { p: 1, bytes: 300 }] },
+      sent: { total: 6, quantiles: [{ p: 0.5, bytes: 2 }, { p: 1, bytes: 3 }] },
+    });
+    expect(summarizeMeasures({ machines: [machine()], jobs: [] })).not.toHaveProperty("traffic");
+  });
+
+  it("does not change with the order of the records, and each quantile is one of the counts", () => {
+    fc.assert(
+      fc.property(fc.array(fc.nat({ max: 2 ** 40 }), { minLength: 1, maxLength: 30 }), (counts) => {
+        const of = (list: readonly number[]) => summarizeMeasures({ machines: list.map((each) => withTraffic(each)), jobs: [] }).traffic?.received;
+        const received = of(counts);
+        expect(of([...counts].reverse())).toEqual(received);
+        for (const each of received?.quantiles ?? []) expect(counts).toContain(each.bytes);
+      }),
+      { seed: 20_261_222, numRuns: 100 },
+    );
+  });
+
+  it("comes only from a record with two counts of bytes", () => {
+    expect(isMachineMeasure(withTraffic(5, 6))).toBe(true);
+    for (const traffic of [null, 5, {}, { received: 5 }, { received: -1, sent: 0 }, { received: 0.5, sent: 0 }, { received: "5", sent: 0 }]) {
+      expect(isMachineMeasure({ ...machine(), traffic }), JSON.stringify(traffic)).toBe(false);
+    }
+  });
+});

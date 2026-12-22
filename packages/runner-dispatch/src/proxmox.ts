@@ -1,6 +1,6 @@
 import { checkSettingsDocument } from "./check.ts";
 import { isObject, isRepositoryName, show } from "./policy.ts";
-import type { MachineProvider, MachineStatus, ProviderMachine, StopSignal } from "./ports.ts";
+import type { MachineProvider, MachineStatus, ProviderMachine, StopSignal, Traffic } from "./ports.ts";
 import { isId, type MachineRecord } from "./records.ts";
 
 /** This type is the method of a request to the API of Proxmox VE. */
@@ -300,7 +300,20 @@ interface Row {
   readonly status: string;
   readonly lock: string;
   readonly tags: readonly string[];
+  readonly traffic: Traffic | null;
 }
+
+/** This function tells if a value is a count of bytes. */
+const isCount = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+
+/**
+ * This function gives the traffic of a VM that operates. Proxmox VE counts it from the start of the VM, and a stopped VM has the count 0.
+ * Its field `netin` has the bytes that went to the guest. It gives `null` when a count is not readable.
+ */
+const trafficOf = (item: Readonly<Record<string, unknown>>): Traffic | null => {
+  const { netin: received, netout: sent } = item;
+  return item["status"] === "running" && isCount(received) && isCount(sent) ? { received, sent } : null;
+};
 
 /** This function gives the text of a value, or the empty text. */
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
@@ -322,7 +335,7 @@ function rowsOf(data: unknown, pool: string, range: VmidRange | undefined): Row[
     const node = item["node"];
     if (!isVmid(vmid) || typeof node !== "string" || !NODE.test(node)) return null;
     if (range !== undefined && (vmid < range.low || vmid > range.high)) continue;
-    rows.push({ vmid, node, name: text(item["name"]), status: text(item["status"]), lock: text(item["lock"]), tags: tagsOf(item["tags"]) });
+    rows.push({ vmid, node, name: text(item["name"]), status: text(item["status"]), lock: text(item["lock"]), tags: tagsOf(item["tags"]), traffic: trafficOf(item) });
   }
   return rows;
 }
@@ -392,6 +405,7 @@ interface Ending {
  * - With the option `macPrefix`, each machine gets the MAC address of its VMID before its start.
  * - The method `machines` also reads the addresses of each operating machine that this provider made, until it has an IPv4 address.
  *   A read that fails does not stop the list.
+ * - The method `machines` gives the network traffic of each operating machine. The counts are in the list of the VMs, thus they need no request.
  *
  * @param options - The client of the API, the pool, the sizes, the range of the VMIDs, the paths of the files and the receiver of the problems
  * @returns The provider
@@ -733,7 +747,8 @@ export function createProxmoxProvider<Signal extends StopSignal = StopSignal>(op
         const status = statuses[index];
         if (status === null || status === undefined) return;
         const address = addresses.get(each.machine.name);
-        shown.push({ machine: each.machine, status, ...(address === undefined ? {} : { address }) });
+        const traffic = each.row?.traffic ?? null;
+        shown.push({ machine: each.machine, status, ...(address === undefined ? {} : { address }), ...(traffic === null ? {} : { traffic }) });
       });
       for (const name of addresses.keys()) if (!shown.some((each) => each.machine.name === name) && !making.has(name)) addresses.delete(name);
       return shown;

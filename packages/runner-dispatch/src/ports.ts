@@ -124,6 +124,14 @@ export interface JobSource<Signal extends StopSignal = StopSignal> {
 /** This type is the status of a machine, as the provider shows it. */
 export type MachineStatus = "making" | "operating" | "stopped";
 
+/** This record is the network traffic of a machine since its start, as its host counts it. The counts include the traffic on the local network. */
+export interface Traffic {
+  /** This field is the count of the bytes that the machine got, for example its downloads. */
+  readonly received: number;
+  /** This field is the count of the bytes that the machine sent. */
+  readonly sent: number;
+}
+
 /** This record is one machine of the provider, with its status. */
 export interface ProviderMachine {
   /** This field is the record of the machine, as the dispatcher gave it. */
@@ -136,6 +144,8 @@ export interface ProviderMachine {
    * It is `null` when each read showed no address. It is absent when the provider did not read the addresses of the machine.
    */
   readonly address?: number | null;
+  /** This optional field is the network traffic of the machine since its start. It is absent when the provider did not read it. */
+  readonly traffic?: Traffic;
 }
 
 /** This record is the request for a machine. */
