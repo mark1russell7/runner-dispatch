@@ -1,11 +1,26 @@
 /**
- * The metrics of the machines and of the alarms of a dispatcher, through the OpenTelemetry API.
+ * The spans of the passes, and the metrics of the passes, the machines, the jobs and the alarms, through the OpenTelemetry API.
  *
  * The metrics go to the one OpenTelemetry context of the process. Without such a context, the meter of the API does nothing.
  * The gauges have the value of each alarm, thus a saved query of a metric store can give the same alarm with `ALARM_QUERIES`.
  */
-import { ALARM_RULES, type AlarmChange, type AlarmKind, type AlarmNote, type MachineFacts } from "@mark1russell7/runner-dispatch";
-import { logs, metrics, SeverityNumber, type Meter } from "@opentelemetry/api";
+import { ATTR_ERROR_TYPE } from "@mark1russell7/otel-ts/semconv";
+import { runInLinkedSpan } from "@mark1russell7/otel-ts/spans";
+import {
+  ALARM_RULES,
+  MACHINE_STATES,
+  runLabel,
+  type AlarmChange,
+  type AlarmKind,
+  type AlarmNote,
+  type JobSpans,
+  type MachineFacts,
+  type MachineSpans,
+  type PassReport,
+  type PlannedWait,
+  type Span,
+} from "@mark1russell7/runner-dispatch";
+import { logs, metrics, SeverityNumber, SpanStatusCode, trace, type Attributes, type Meter } from "@opentelemetry/api";
 
 /** This constant is the name of the meter and of the logger of the dispatcher. */
 export const METER_NAME = "runner-dispatch";
@@ -22,12 +37,116 @@ export const ALARM_METRICS: Readonly<Record<AlarmKind, string>> = Object.freeze(
   "jobs.starved": "runner_dispatch.job.starved",
 });
 
+/** This constant has the names of the metrics of the report of a pass. */
+export const PASS_METRICS: Readonly<
+  Record<
+    | "duration"
+    | "failures"
+    | "made"
+    | "destroys"
+    | "removals"
+    | "adopted"
+    | "machines"
+    | "waiting"
+    | "firstRuns"
+    | "firstMachines"
+    | "firstBadLines"
+    | "machinePhase"
+    | "jobPhase",
+    string
+  >
+> = Object.freeze({
+  duration: "runner_dispatch.pass.duration",
+  failures: "runner_dispatch.request.failures",
+  made: "runner_dispatch.machine.made",
+  destroys: "runner_dispatch.machine.destroys",
+  removals: "runner_dispatch.runner.removals",
+  adopted: "runner_dispatch.machine.adopted",
+  machines: "runner_dispatch.machine.count",
+  waiting: "runner_dispatch.job.waiting",
+  firstRuns: "runner_dispatch.first.runs",
+  firstMachines: "runner_dispatch.first.machines",
+  firstBadLines: "runner_dispatch.first.bad_lines",
+  machinePhase: "runner_dispatch.machine.phase.duration",
+  jobPhase: "runner_dispatch.job.phase.duration",
+});
+
 /** This constant has the names of the attributes of the metrics. No attribute has the name of a machine or the id of a run. */
-export const ATTRIBUTES: Readonly<Record<"end" | "size" | "address", string>> = Object.freeze({
+export const ATTRIBUTES: Readonly<Record<"end" | "size" | "address" | "outcome" | "request" | "state" | "reason" | "phase", string>> = Object.freeze({
   end: "runner_dispatch.machine.end",
   size: "runner_dispatch.machine.size",
   address: "runner_dispatch.machine.address",
+  outcome: "runner_dispatch.pass.outcome",
+  request: "runner_dispatch.request.name",
+  state: "runner_dispatch.machine.state",
+  reason: "runner_dispatch.wait.reason",
+  phase: "runner_dispatch.phase",
 });
+
+/** This constant is the name of the span of a pass. */
+export const PASS_SPAN = "runner_dispatch.pass";
+
+/** This type tells how a pass ended. A pass with a failed request is `failed`, and a pass that its signal stopped is `cut`. */
+export type PassOutcome = "ok" | "failed" | "cut";
+
+/** This function gives the end of a pass. */
+export const outcomeOf = (report: Pick<PassReport, "cut" | "failures">): PassOutcome => (report.cut ? "cut" : report.failures.length > 0 ? "failed" : "ok");
+
+/** This function gives the count of the queued jobs that got no machine in a pass. */
+const waitingJobs = (waits: readonly PlannedWait[]): number => waits.reduce((sum, wait) => sum + wait.jobs, 0);
+
+/** This function gives the attributes of a report, for the span and for the log record of its pass. */
+export const reportAttributes = (report: Omit<PassReport, "lives" | "jobs">, machines: number, jobs: number): Attributes => ({
+  [ATTRIBUTES.outcome]: outcomeOf(report),
+  ...(report.stopped === null ? {} : { "runner_dispatch.pass.stopped": report.stopped }),
+  "runner_dispatch.pass.machines": machines,
+  "runner_dispatch.pass.jobs": jobs,
+  "runner_dispatch.pass.made": report.made.length,
+  "runner_dispatch.pass.destroys": report.destroys.length,
+  "runner_dispatch.pass.removals": report.removals.length,
+  "runner_dispatch.pass.adopted": report.adopted.length,
+  "runner_dispatch.pass.waiting": waitingJobs(report.waits),
+  "runner_dispatch.pass.failures": report.failures.length,
+  ...(report.first === undefined
+    ? {}
+    : {
+        "runner_dispatch.pass.first.runs": report.first.runs,
+        "runner_dispatch.pass.first.machines": report.first.made,
+        "runner_dispatch.pass.first.bad_lines": report.first.bad,
+      }),
+});
+
+/**
+ * This function does one pass in its span, and it reads the report in the same span. Thus each log record of the report has the trace of its pass.
+ * The span is the root of a new trace. A pass that is cut or has a failed request sets the status of the span to ERROR.
+ *
+ * @param prefix - The prefix of the dispatcher, which tells two dispatchers apart
+ * @param pass - The function that does the pass
+ * @param onReport - The reader of the report
+ * @returns The report of the pass
+ */
+export function tracedPass(prefix: string, pass: () => Promise<PassReport>, onReport: (report: PassReport) => void): Promise<PassReport> {
+  return runInLinkedSpan(
+    PASS_SPAN,
+    [],
+    async () => {
+      const report = await pass();
+      const span = trace.getActiveSpan();
+      const outcome = outcomeOf(report);
+      span?.setAttributes(reportAttributes(report, report.lives.length, report.jobs.length));
+      if (outcome !== "ok") {
+        span?.setAttribute(ATTR_ERROR_TYPE, outcome);
+        span?.setStatus({
+          code: SpanStatusCode.ERROR,
+          message: outcome === "cut" ? "The signal stopped the pass before each request started." : `Failed requests of the pass: ${String(report.failures.length)}.`,
+        });
+      }
+      onReport(report);
+      return report;
+    },
+    { tracer: trace.getTracer(METER_NAME), attributes: { "runner_dispatch.prefix": prefix } },
+  );
+}
 
 /** This constant is the event name of the log record of an alarm. A query of the sink reads the alarms with this name. */
 export const ALARM_EVENT_NAME = "runner_dispatch.alarm";
@@ -78,11 +197,32 @@ export const NO_ALARMS: AlarmValues = Object.freeze({ "machines.unregistered": 0
 /** This type is the part of a meter that the dispatcher uses. The meter of `@opentelemetry/api` has this shape. */
 export type DispatchMeter = Pick<Meter, "createCounter" | "createHistogram" | "createObservableGauge">;
 
+/** This record has the facts of one pass for the metrics of its report. */
+export interface PassFacts {
+  /** This field is the report of the pass. */
+  readonly report: PassReport;
+  /** This field is the time of the pass, in seconds. */
+  readonly seconds: number;
+  /** This list has the size and the spans of each machine whose record the pass completed. */
+  readonly machines: readonly { readonly size: string | null; readonly spans: MachineSpans }[];
+  /** This list has the spans of each job whose record the pass completed. */
+  readonly jobs: readonly JobSpans[];
+}
+
 /** This type is the recorder of the metrics. */
 export interface DispatchMetrics {
-  /** This method records the facts and the values of the alarms of one pass. */
-  record(facts: MachineFacts, alarms: AlarmNote): void;
+  /** This method records the facts of the machines and the values of the alarms of one pass. With `pass`, it also records the report. */
+  record(facts: MachineFacts, alarms: AlarmNote, pass?: PassFacts): void;
 }
+
+/** This table has each reason that queued jobs wait for. The gauge has a value for each one, thus a reason with no job goes back to 0. */
+const NO_WAITS: Readonly<Record<PlannedWait["reason"], number>> = Object.freeze({ trust: 0, label: 0, stop: 0, provider: 0, backoff: 0, capacity: 0, after: 0 });
+
+/** This list has the bounds of the time of a phase of a machine or of a job, in seconds. */
+const PHASE_BOUNDARIES = [5, 10, 20, 30, 60, 120, 300, 600, 1200, 1800, 3600, 7200];
+
+/** This function gives a key for a run. Two runs of two repositories have two keys. */
+const runKey = (run: { readonly repository: string; readonly runId: number; readonly runAttempt: number }): string => `${run.repository.toLowerCase()} ${runLabel(run)}`;
 
 /**
  * This function makes the metrics of a dispatcher on a meter.
@@ -97,6 +237,49 @@ export function dispatchMetrics(meter: DispatchMeter = metrics.getMeter(METER_NA
     unit: "s",
     advice: { explicitBucketBoundaries: [5, 10, 20, 30, 45, 60, 90, 120, 180, 300, 600] },
   });
+  const duration = meter.createHistogram(PASS_METRICS.duration, {
+    description: "The time of one pass, by its outcome. Its count is the count of the passes.",
+    unit: "s",
+    advice: { explicitBucketBoundaries: [0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 30, 60] },
+  });
+  const failures = meter.createCounter(PASS_METRICS.failures, { description: "The count of the failed requests of the passes, by the name of the request.", unit: "{request}" });
+  const made = meter.createCounter(PASS_METRICS.made, { description: "The count of the machines that the passes asked the provider to make.", unit: "{machine}" });
+  const destroys = meter.createCounter(PASS_METRICS.destroys, { description: "The count of the requests to destroy a machine.", unit: "{request}" });
+  const removals = meter.createCounter(PASS_METRICS.removals, { description: "The count of the requests to remove a registration of a runner.", unit: "{request}" });
+  const adopted = meter.createCounter(PASS_METRICS.adopted, { description: "The count of the machines that the dispatcher found at the provider and did not know.", unit: "{machine}" });
+  const firstRuns = meter.createCounter(PASS_METRICS.firstRuns, { description: "The count of the runs of the first list that started to want a machine.", unit: "{run}" });
+  const firstMachines = meter.createCounter(PASS_METRICS.firstMachines, { description: "The count of the machines that the passes made for a run of the first list.", unit: "{machine}" });
+  const machinePhase = meter.createHistogram(PASS_METRICS.machinePhase, {
+    description: "The longest time of each phase of a machine that the reads permit.",
+    unit: "s",
+    advice: { explicitBucketBoundaries: PHASE_BOUNDARIES },
+  });
+  const jobPhase = meter.createHistogram(PASS_METRICS.jobPhase, {
+    description: "The longest time that a job was in the queue or operated, as the reads permit.",
+    unit: "s",
+    advice: { explicitBucketBoundaries: PHASE_BOUNDARIES },
+  });
+  let last: PassReport | null = null;
+  let named: ReadonlySet<string> = new Set();
+  meter
+    .createObservableGauge(PASS_METRICS.machines, { description: "The count of the machines of the dispatcher after the last pass, by their state.", unit: "{machine}" })
+    .addCallback((result) => {
+      if (last === null) return;
+      for (const state of MACHINE_STATES) result.observe(last.lives.filter((each) => each.life.state === state).length, { [ATTRIBUTES.state]: state });
+    });
+  meter
+    .createObservableGauge(PASS_METRICS.waiting, { description: "The count of the queued jobs that got no machine in the last pass, by the reason.", unit: "{job}" })
+    .addCallback((result) => {
+      if (last === null) return;
+      const counts: Record<string, number> = { ...NO_WAITS };
+      for (const wait of last.waits) counts[wait.reason] = (counts[wait.reason] ?? 0) + wait.jobs;
+      for (const [reason, count] of Object.entries(counts)) result.observe(count, { [ATTRIBUTES.reason]: reason });
+    });
+  meter
+    .createObservableGauge(PASS_METRICS.firstBadLines, { description: "The count of the bad lines of the first list in the last pass.", unit: "{line}" })
+    .addCallback((result) => {
+      if (last?.first !== undefined) result.observe(last.first.bad);
+    });
   let values: AlarmValues = NO_ALARMS;
   meter
     .createObservableGauge(ALARM_METRICS["machines.unregistered"], {
@@ -108,8 +291,37 @@ export function dispatchMetrics(meter: DispatchMeter = metrics.getMeter(METER_NA
     .createObservableGauge(ALARM_METRICS["jobs.starved"], { description: "The time with jobs that wait and with no completed job.", unit: "s" })
     .addCallback((result) => result.observe(values["jobs.starved"]));
   const sized = (size: string | null) => (size === null ? {} : { [ATTRIBUTES.size]: size });
+  const phases = (spans: Readonly<Record<string, Span | null>>, write: (seconds: number, phase: Attributes) => void): void => {
+    for (const [phase, span] of Object.entries(spans)) {
+      // Without the earliest time of the first event, the records do not know the longest time.
+      if (span !== null && span.high !== null) write(span.high / 1000, { [ATTRIBUTES.phase]: phase });
+    }
+  };
+  const recordPass = ({ report, seconds, machines, jobs }: PassFacts): void => {
+    last = report;
+    duration.record(seconds, { [ATTRIBUTES.outcome]: outcomeOf(report) });
+    for (const failure of report.failures) failures.add(1, { [ATTRIBUTES.request]: failure.request });
+    // A first list that the pass cannot read does not fail the pass. It is a failed request of its own name.
+    if (report.first !== undefined && report.first.error !== null) failures.add(1, { [ATTRIBUTES.request]: "first-list" });
+    for (const machine of report.made) made.add(1, sized(machine.size));
+    if (report.destroys.length > 0) destroys.add(report.destroys.length);
+    if (report.removals.length > 0) removals.add(report.removals.length);
+    if (report.adopted.length > 0) adopted.add(report.adopted.length);
+    // A run of the first list stays in the reports until its jobs have machines. The counter takes it only at its entry.
+    const now = new Set((report.wanted ?? []).flatMap((each) => (each.line === null ? [] : [runKey(each.run)])));
+    const entered = [...now].filter((key) => !named.has(key)).length;
+    named = now;
+    // The first point of each counter has the value 0, thus a metric store shows that the first list is on.
+    if (report.first !== undefined) {
+      firstRuns.add(entered);
+      firstMachines.add(report.first.made);
+    }
+    for (const machine of machines) phases({ ...machine.spans }, (value, phase) => machinePhase.record(value, { ...phase, ...sized(machine.size) }));
+    for (const job of jobs) phases({ ...job }, (value, phase) => jobPhase.record(value, phase));
+  };
   return {
-    record(facts, alarms) {
+    record(facts, alarms, pass) {
+      if (pass !== undefined) recordPass(pass);
       values = alarms.values;
       for (const each of facts.ends) {
         ends.add(1, { [ATTRIBUTES.end]: each.end, ...sized(each.size), [ATTRIBUTES.address]: each.addressed === null ? "unknown" : each.addressed ? "present" : "absent" });

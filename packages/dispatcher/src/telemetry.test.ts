@@ -11,7 +11,7 @@ import { doc, REPO, SECRETS, wireOf } from "./fixtures.ts";
 import { ALARMS_PATH, dispatcherModule, type AlarmStatus } from "./procedures.ts";
 import { parseProgram, prepareProgram, readSecrets, SECRET_VARIABLES, telemetryEnvironment, type LogLine, type Secrets } from "./program.ts";
 import { PUSH_RETRY_MS } from "./push.ts";
-import { ALARM_EVENT_NAME, ALARM_METRICS, ALARM_QUERIES, ATTRIBUTES, dispatchMetrics, MACHINE_ADDRESS_METRIC, MACHINE_ENDS_METRIC, type DispatchMeter } from "./telemetry.ts";
+import { ALARM_EVENT_NAME, ALARM_METRICS, ALARM_QUERIES, ATTRIBUTES, dispatchMetrics, MACHINE_ADDRESS_METRIC, MACHINE_ENDS_METRIC, PASS_METRICS, type DispatchMeter } from "./telemetry.ts";
 
 /** This record is one value of a counter or of a histogram. */
 interface Point {
@@ -149,6 +149,19 @@ describe("dispatchMetrics", () => {
       [MACHINE_ADDRESS_METRIC]: "s",
       [ALARM_METRICS["machines.unregistered"]]: "{machine}",
       [ALARM_METRICS["jobs.starved"]]: "s",
+      [PASS_METRICS.duration]: "s",
+      [PASS_METRICS.failures]: "{request}",
+      [PASS_METRICS.made]: "{machine}",
+      [PASS_METRICS.destroys]: "{request}",
+      [PASS_METRICS.removals]: "{request}",
+      [PASS_METRICS.adopted]: "{machine}",
+      [PASS_METRICS.machines]: "{machine}",
+      [PASS_METRICS.waiting]: "{job}",
+      [PASS_METRICS.firstRuns]: "{run}",
+      [PASS_METRICS.firstMachines]: "{machine}",
+      [PASS_METRICS.firstBadLines]: "{line}",
+      [PASS_METRICS.machinePhase]: "s",
+      [PASS_METRICS.jobPhase]: "s",
     });
   });
 

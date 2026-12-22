@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { hostSettings, proxmoxTransport } from "./transport.ts";
 
@@ -83,6 +84,24 @@ describe("proxmoxTransport", () => {
     const send = proxmoxTransport(base);
     const reply = await send({ method: "DELETE", url: `${base}/api2/json/forbidden`, headers: HEADERS, body: undefined }, SIGNAL);
     expect(reply).toEqual({ status: 403, statusText: "Permission check failed (/vms/101, VM.Allocate)", body: '{"data":null}' });
+  });
+
+  it("gives a CLIENT span for the exchange, with no header and no body in it, and sends no trace header", async () => {
+    const capture = captureTelemetry();
+    const unregister = capture.register();
+    try {
+      const send = proxmoxTransport(base);
+      await send({ method: "POST", url: `${base}/api2/json/forbidden`, headers: HEADERS, body: "content=one-job-configuration" }, SIGNAL);
+      const spans = await capture.spans();
+      expect(spans).toHaveLength(1);
+      expect(spans[0]?.attributes).toMatchObject({ "http.request.method": "POST", "server.address": "127.0.0.1", "http.response.status_code": 403 });
+      expect(got.at(-1)?.headers["traceparent"]).toBeUndefined();
+      const seen = JSON.stringify([spans[0]?.attributes, spans[0]?.status, spans[0]?.events]);
+      for (const secret of ["secret", "one-job-configuration"]) expect(seen).not.toContain(secret);
+    } finally {
+      unregister();
+      await capture.shutdown();
+    }
   });
 
   it("does not follow a redirect", async () => {

@@ -13,6 +13,8 @@ import {
 } from "@mark1russell7/runner-dispatch";
 import { daemon, localDev, realClock, service, workerLoop } from "@mark1russell7/service";
 import type { CheckFn, Clock, Profile, ServiceBuilder } from "@mark1russell7/service";
+import { context, ROOT_CONTEXT, type Context } from "@opentelemetry/api";
+import { tracedPass } from "./telemetry.ts";
 
 const s = (value: number) => ({ value, unit: "s" });
 
@@ -179,6 +181,7 @@ export const dispatcherFor = (
  *
  * - A pass with a failed request is a failure of the loop. The loop then waits longer before the next pass.
  * - The check `passes-progress` fails when no pass ended in the time `pass`. It gates the liveness of the service.
+ * - Each pass has a span `runner_dispatch.pass`. The functions `onReport` and `onError` operate in the context of the pass.
  * - A shutdown leaves each machine. The next start of the service finds each machine in the list of the provider.
  *
  * @param options - The parts of a dispatcher, the times of its loop and the profile of its shutdown
@@ -196,6 +199,10 @@ export const declare = (options: Options): ServiceBuilder => {
   const stall = options.times.pass * 1000;
   const progress: CheckFn = () => (mark === null || clock.now() - mark <= stall ? "ok" : "error");
 
+  // The loop tells an error after the span of its pass ended. The context of the pass gives the error record the same trace.
+  let passContext: Context = ROOT_CONTEXT;
+  const { onError } = options;
+
   const loop = workerLoop(
     {
       worker_sleep: s(options.loop.sleep),
@@ -209,8 +216,14 @@ export const declare = (options: Options): ServiceBuilder => {
       iteration: async ({ signal }): Promise<void> => {
         mark ??= clock.now();
         try {
-          const report = await dispatcher.pass(signal);
-          options.onReport(report);
+          const report = await tracedPass(
+            options.settings.prefix,
+            () => {
+              passContext = context.active();
+              return dispatcher.pass(signal);
+            },
+            options.onReport,
+          );
           if (report.cut) throw new Error("The signal stopped the pass before each request started.");
           if (report.failures.length > 0) throw new Error(failureText(report.failures));
         } finally {
@@ -219,7 +232,7 @@ export const declare = (options: Options): ServiceBuilder => {
       },
       clock,
       random: options.random,
-      onError: options.onError,
+      onError: onError === undefined ? undefined : (error, failures) => context.with(passContext, () => onError(error, failures)),
     },
   );
 
@@ -339,12 +352,11 @@ export const round = async (options: RoundOptions, signal: AbortSignal): Promise
     if (signal.aborted) return { passes: pass - 1, end: "signal", failures };
     let report: PassReport;
     try {
-      report = await dispatcher.pass(signal);
+      report = await tracedPass(options.settings.prefix, () => dispatcher.pass(signal), options.onReport);
     } catch (error) {
       if (signal.aborted) return { passes: pass, end: "signal", failures };
       throw error;
     }
-    options.onReport(report);
     if (report.failures.length > 0) failures += 1;
     if (signal.aborted) return { passes: pass, end: "signal", failures };
     if (settled(report)) return { passes: pass, end: "settled", failures };
