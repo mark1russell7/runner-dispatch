@@ -101,6 +101,8 @@ export interface ProgramProxmox {
   readonly vmids: VmidRange | null;
   /** This field is the first three bytes of the MAC address of each machine, or `null` for the MAC address that Proxmox VE gives. */
   readonly macPrefix: string | null;
+  /** This field is `false` when the provider does not read the memory of the machines. */
+  readonly memory: boolean;
 }
 
 /** This record tells where the program writes the folder of each machine. A starter on the host starts each runner from its folder. */
@@ -208,7 +210,7 @@ const PROGRAM_KEYS: readonly string[] = ["format", "rules", "times", "settings",
 export const MAX_DRAIN = 60;
 const FOLDER_KEYS: readonly string[] = ["root"];
 const GITHUB_KEYS: readonly string[] = ["url", "organization", "runnerGroup", "publicRepositories"];
-const PROXMOX_KEYS: readonly string[] = ["url", "pool", "sizes", "files", "vmids", "macPrefix"];
+const PROXMOX_KEYS: readonly string[] = ["url", "pool", "sizes", "files", "vmids", "macPrefix", "memory"];
 const PROBES_KEYS: readonly string[] = ["host", "port"];
 const STATUS_KEYS: readonly string[] = ["host", "port"];
 const PUSH_KEYS: readonly string[] = ["server"];
@@ -281,6 +283,8 @@ function readProxmox(value: unknown, problems: string[]): ProgramProxmox | null 
   if (vmids !== null && !isRecord(vmids)) problems.push("The field proxmox.vmids is not an object.");
   const macPrefix = value["macPrefix"] ?? null;
   if (macPrefix !== null && typeof macPrefix !== "string") problems.push("The field proxmox.macPrefix is not a text.");
+  const memory = value["memory"] ?? true;
+  if (typeof memory !== "boolean") problems.push("The field proxmox.memory is not true or false.");
   return {
     url: String(value["url"]),
     pool: String(value["pool"]),
@@ -288,6 +292,7 @@ function readProxmox(value: unknown, problems: string[]): ProgramProxmox | null 
     files: isRecord(files) ? (files as unknown as MachineFiles) : null,
     vmids: isRecord(vmids) ? (vmids as unknown as VmidRange) : null,
     macPrefix: typeof macPrefix === "string" ? macPrefix : null,
+    memory: memory !== false,
   };
 }
 
@@ -518,7 +523,7 @@ export function readSecrets(env: Readonly<Record<string, string | undefined>>, n
 
 /** This record is one line of the log of a program. No line has a secret or a one-job configuration. */
 export type LogLine =
-  | { readonly event: "pass"; readonly report: Omit<PassReport, "lives" | "jobs">; readonly machines: number; readonly jobs: number }
+  | { readonly event: "pass"; readonly report: Omit<PassReport, "lives" | "jobs" | "memory">; readonly machines: number; readonly jobs: number }
   | { readonly event: "machine-measure"; readonly record: MachineMeasure; readonly spans: MachineSpans }
   | { readonly event: "job-measure"; readonly record: JobMeasure; readonly spans: JobSpans }
   | { readonly event: "peer-measure"; readonly record: PeerMeasure }
@@ -671,6 +676,7 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
         ...(program.proxmox.files === null ? {} : { files: program.proxmox.files }),
         ...(program.proxmox.vmids === null ? {} : { vmids: program.proxmox.vmids }),
         ...(program.proxmox.macPrefix === null ? {} : { macPrefix: program.proxmox.macPrefix }),
+        memory: program.proxmox.memory,
         problem,
       });
     } else if (program.folder !== null) {
@@ -740,7 +746,8 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
         if (!busy(report) && report.waits.length === waits && nextFault === fault && note.peers === undefined) return;
         waits = report.waits.length;
         fault = nextFault;
-        const { lives, jobs, ...rest } = report;
+        // A read of the memory goes to the record of its machine, not to the line of the pass.
+        const { lives, jobs, memory: _memory, ...rest } = report;
         ports.log({ event: "pass", report: rest, machines: lives.length, jobs: jobs.length });
       },
       clock: ports.clock,

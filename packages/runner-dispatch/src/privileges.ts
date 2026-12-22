@@ -20,6 +20,8 @@ export interface PrivilegeOptions {
   readonly sizes: Readonly<Record<string, ProxmoxSize>>;
   /** This field is the prefix of the MAC addresses. It is absent or `null` when the provider does not change a MAC address. */
   readonly macPrefix?: string | null;
+  /** This optional field is `false` when the provider does not read the memory of the machines. */
+  readonly memory?: boolean;
 }
 
 /** This function gives the one or two templates of a size. */
@@ -59,6 +61,7 @@ export function privilegeNeeds(options: PrivilegeOptions): readonly PrivilegeNee
   if (options.macPrefix !== undefined && options.macPrefix !== null) add(pool, "sets the MAC address of the field macPrefix", "VM.Config.Network");
   add(pool, "asks the guest agent", "VM.GuestAgent.Audit", "VM.Monitor");
   add(pool, "writes the files of each machine", "VM.GuestAgent.FileWrite", "VM.Monitor");
+  if (options.memory !== false) add(pool, "reads the memory of each machine", "VM.GuestAgent.FileRead", "VM.Monitor");
   for (const template of new Set(sizes.flatMap(templatesOf))) {
     add(`/vms/${template}`, "reads the template", "VM.Audit");
     add(`/vms/${template}`, "clones the template", "VM.Clone");

@@ -78,6 +78,7 @@ export { compareGrant, parseSlotGrant, SLOT_GRANT_FORMAT, SLOT_READS, type SlotG
 export type {
   JobSource,
   JobStatus,
+  MachineMemory,
   MachineProvider,
   MachineRequest,
   MachineStatus,
@@ -120,6 +121,7 @@ export {
   type JobSight,
   type MachineAddress,
   type MachineAsk,
+  type MemoryRead,
   type PassFailure,
   type PassReport,
   type PassRequest,
@@ -179,6 +181,7 @@ export {
   type MachineEnd,
   type MachineFacts,
   type MachineFirstAddress,
+  type MachinePeak,
   type MachineStart,
 } from "./alarm.ts";
 export {

@@ -41,6 +41,11 @@ export interface FakeVm {
   readonly scsi0: string;
   /** This map has each file that the guest agent wrote, by its path. */
   readonly files: Map<string, string>;
+  /**
+   * This field is the memory in use in the guest, in MiB. The guest agent gives it in the file `/proc/meminfo`.
+   * A value of `null` gives a file with no `MemAvailable`. The default is 512.
+   */
+  used: number | null;
 }
 
 /** This type is the kind of a task of a fake Proxmox VE. */
@@ -73,6 +78,7 @@ export const FAKE_POOL_PRIVILEGES: readonly string[] = Object.freeze([
   "VM.Config.Network",
   "VM.Config.Options",
   "VM.GuestAgent.Audit",
+  "VM.GuestAgent.FileRead",
   "VM.GuestAgent.FileWrite",
   "VM.PowerMgmt",
 ]);
@@ -170,6 +176,7 @@ export function fakeProxmox(options: FakeProxmoxOptions): FakeProxmox {
     net0: `virtio=${fakeMac((macs += 1))},bridge=vmbr0,firewall=1`,
     scsi0: `${FAKE_STORAGE}:${template ? "base" : "vm"}-${vmid}-disk-0,size=8G`,
     files: new Map(),
+    used: 512,
   });
   for (const template of options.templates) {
     vms.set(template.vmid, vmOf(template.vmid, template.node, true, template.agent ?? true, template.tags ?? []));
@@ -352,6 +359,14 @@ export function fakeProxmox(options: FakeProxmoxOptions): FakeProxmox {
       }
       case "POST agent/ping":
         return agentProblem(vm) ?? answer(200, { result: {} });
+      case "GET agent/file-read": {
+        const problem = agentProblem(vm);
+        if (problem !== null) return problem;
+        if (parameters["file"] !== "/proc/meminfo") return answer(500, null, `can't open file - No such file or directory`);
+        const lines = [`MemTotal:       ${vm.memory * 1024} kB`, `MemFree:        ${vm.memory * 512} kB`];
+        if (vm.used !== null) lines.push(`MemAvailable:   ${(vm.memory - vm.used) * 1024} kB`);
+        return answer(200, { content: `${lines.join("\n")}\n`, "bytes-read": lines.join("\n").length + 1 });
+      }
       case "POST agent/file-write": {
         const problem = agentProblem(vm);
         if (problem !== null) return problem;

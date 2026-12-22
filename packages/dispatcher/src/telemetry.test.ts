@@ -11,7 +11,7 @@ import { doc, REPO, SECRETS, wireOf } from "./fixtures.ts";
 import { ALARMS_PATH, dispatcherModule, type AlarmStatus } from "./procedures.ts";
 import { parseProgram, prepareProgram, readSecrets, SECRET_VARIABLES, telemetryEnvironment, type LogLine, type Secrets } from "./program.ts";
 import { PUSH_RETRY_MS } from "./push.ts";
-import { ALARM_EVENT_NAME, ALARM_METRICS, ALARM_QUERIES, ATTRIBUTES, dispatchMetrics, MACHINE_ADDRESS_METRIC, MACHINE_ENDS_METRIC, MACHINE_SPARE_ATTRIBUTE, MACHINE_START_METRIC, SPARE_METRICS, type DispatchMeter } from "./telemetry.ts";
+import { ALARM_EVENT_NAME, ALARM_METRICS, ALARM_QUERIES, ATTRIBUTES, dispatchMetrics, JOB_NAME_ATTRIBUTE, MACHINE_ADDRESS_METRIC, MACHINE_ENDS_METRIC, MACHINE_MEMORY_METRIC, MACHINE_SPARE_ATTRIBUTE, MACHINE_START_METRIC, SPARE_METRICS, type DispatchMeter } from "./telemetry.ts";
 
 /** This record is one value of a counter or of a histogram. */
 interface Point {
@@ -149,6 +149,7 @@ describe("dispatchMetrics", () => {
       [MACHINE_ENDS_METRIC]: "{machine}",
       [MACHINE_ADDRESS_METRIC]: "s",
       [MACHINE_START_METRIC]: "s",
+      [MACHINE_MEMORY_METRIC]: "By",
       [ALARM_METRICS["machines.unregistered"]]: "{machine}",
       [ALARM_METRICS["jobs.starved"]]: "s",
     });
@@ -164,6 +165,19 @@ describe("dispatchMetrics", () => {
     expect(memory.points).toEqual([
       { name: MACHINE_START_METRIC, value: 4, attributes: { [MACHINE_SPARE_ATTRIBUTE]: true, [ATTRIBUTES.size]: "small" } },
       { name: MACHINE_START_METRIC, value: 40, attributes: { [MACHINE_SPARE_ATTRIBUTE]: false } },
+    ]);
+  });
+
+  it("gives the highest memory of each machine in bytes, with the name of its job", () => {
+    const memory = memoryMeter();
+    const peaks = [
+      { machine: "rd-1", size: "small", job: "e2e", guestMb: 1_024 },
+      { machine: "rd-2", size: null, job: null, guestMb: 3 },
+    ];
+    dispatchMetrics(memory.meter).record({ ends: [], addresses: [], peaks }, note(0, 0));
+    expect(memory.points).toEqual([
+      { name: MACHINE_MEMORY_METRIC, value: 1_073_741_824, attributes: { [ATTRIBUTES.size]: "small", [JOB_NAME_ATTRIBUTE]: "e2e" } },
+      { name: MACHINE_MEMORY_METRIC, value: 3_145_728, attributes: {} },
     ]);
   });
 

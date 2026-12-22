@@ -150,6 +150,18 @@ export interface MachineStart {
   readonly seconds: number;
 }
 
+/** This record is the highest memory that one machine used. */
+export interface MachinePeak {
+  /** This field is the name of the machine. */
+  readonly machine: string;
+  /** This field is the size of the machine. It is `null` when the records do not know the size. */
+  readonly size: string | null;
+  /** This field is the name of the job of the machine in its workflow. It is `null` when no view gave the name. */
+  readonly job: string | null;
+  /** This field is the highest memory in use in the guest, in MiB. */
+  readonly guestMb: number;
+}
+
 /** This record has the facts of one pass for the metrics of the machines. */
 export interface MachineFacts {
   /** This list has the end of each machine that ended its work in the pass. */
@@ -158,10 +170,12 @@ export interface MachineFacts {
   readonly addresses: readonly MachineFirstAddress[];
   /** This optional list has the start of each machine whose runner connected in the pass. It is there only when a runner connected. */
   readonly starts?: readonly MachineStart[];
+  /** This optional list has the peak memory of each machine whose record became complete in the pass. It is there only when a record has a peak. */
+  readonly peaks?: readonly MachinePeak[];
 }
 
 /**
- * This function gives the ends, the first addresses and the starts that one pass added to the measures. Each fact is in only one pass.
+ * This function gives the ends, the first addresses, the starts and the memory peaks that one pass added to the measures. Each fact is in only one pass.
  *
  * @param before - The memory of the measures before the pass
  * @param note - The result of `noteReport` for the pass
@@ -183,5 +197,9 @@ export function machineFacts(before: MeasureState, note: MeasureNote): MachineFa
       starts.push({ machine, size, spare: record.spare === true, seconds: Math.max(0, registered.at - asked) / 1000 });
     }
   }
-  return { ends, addresses, ...(starts.length === 0 ? {} : { starts }) };
+  // The peak of a machine that is there can increase. Thus only a complete record gives it.
+  const peaks = note.machines.flatMap(({ machine, size, job, guestPeakMb }): MachinePeak[] =>
+    guestPeakMb === undefined ? [] : [{ machine, size, job: job ?? null, guestMb: guestPeakMb }],
+  );
+  return { ends, addresses, ...(starts.length === 0 ? {} : { starts }), ...(peaks.length === 0 ? {} : { peaks }) };
 }

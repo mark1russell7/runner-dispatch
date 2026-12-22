@@ -19,6 +19,12 @@ export const MACHINE_ADDRESS_METRIC = "runner_dispatch.machine.address.duration"
 /** This constant is the name of the histogram of the time from the request for a machine to the connection of its runner. */
 export const MACHINE_START_METRIC = "runner_dispatch.machine.start.duration";
 
+/** This constant is the name of the histogram of the highest memory in use in the guest of a machine. */
+export const MACHINE_MEMORY_METRIC = "runner_dispatch.machine.memory.peak";
+
+/** This constant is the attribute of the name of a job, from the OpenTelemetry semantic conventions. */
+export const JOB_NAME_ATTRIBUTE = "cicd.pipeline.task.name";
+
 /** This constant is the name of the attribute that is `true` for a machine from a spare. The count of the histogram then gives the part of the starts with a spare. */
 export const MACHINE_SPARE_ATTRIBUTE = "runner_dispatch.machine.spare";
 
@@ -108,6 +114,11 @@ export function dispatchMetrics(meter: DispatchMeter = metrics.getMeter(METER_NA
     unit: "s",
     advice: { explicitBucketBoundaries: [5, 10, 20, 30, 45, 60, 90, 120, 180, 300, 600] },
   });
+  const memory = meter.createHistogram(MACHINE_MEMORY_METRIC, {
+    description: "The highest memory in use in the guest of a machine, from one read in each pass.",
+    unit: "By",
+    advice: { explicitBucketBoundaries: [0.5, 1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32, 64].map((gib) => gib * 2 ** 30) },
+  });
   let values: AlarmValues = NO_ALARMS;
   meter
     .createObservableGauge(ALARM_METRICS["machines.unregistered"], {
@@ -127,6 +138,7 @@ export function dispatchMetrics(meter: DispatchMeter = metrics.getMeter(METER_NA
       }
       for (const each of facts.addresses) address.record(each.seconds, sized(each.size));
       for (const each of facts.starts ?? []) start.record(each.seconds, { [MACHINE_SPARE_ATTRIBUTE]: each.spare, ...sized(each.size) });
+      for (const each of facts.peaks ?? []) memory.record(each.guestMb * 2 ** 20, { ...sized(each.size), ...(each.job === null ? {} : { [JOB_NAME_ATTRIBUTE]: each.job }) });
     },
   };
 }

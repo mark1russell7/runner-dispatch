@@ -649,6 +649,9 @@ for (const record of note.jobs) log(record, jobSpans(record));
 - The field `partial` names each run whose list of jobs was partial. A job that such a list leaves out does not end its record.
 - A view with such a list is not the last read before an event of a job. Thus the bounds start at the last view with full lists.
 - A record `peer-measure/1` has the counts of [the other dispatchers](#the-other-dispatchers). `noteReport` gives it in the field `peers` when a pass changed a count.
+- The optional field `guestPeakMb` of a machine record is the highest memory in use in the guest, in MiB. It comes from the field `memory` of the reports.
+- The provider reads the memory one time in each pass. Thus a short peak between two reads is not in `guestPeakMb`. A record with no read has no field.
+- The optional field `job` of a machine record is the name of the job of its runner in the workflow. The first view of the name gives it.
 
 A property test on the fake world holds the bounds. It has random times, slow reads, failed reads, partial lists of jobs and new starts of the dispatcher. Each true time is in its bounds.
 
@@ -896,6 +899,13 @@ The option `macPrefix` is optional. It is the first three bytes of the MAC addre
 - Give each dispatcher on one network its own prefix.
 - The token needs the privilege `VM.Config.Network` on the pool for it. Without it, Proxmox VE refuses the change of `net0` with the status 403, and each machine stops with a problem.
 
+The option `memory` is optional. Its default is `true`:
+
+- At each list, the provider reads `/proc/meminfo` of each operating machine through the guest agent. The machine then has the field `memory`.
+- The token needs the privilege `VM.GuestAgent.FileRead` on the pool for it. Without it, each read fails with the status 403.
+- A failed read is not a failure of the list. The provider tells the first failed read of each sequence.
+- With `memory: false`, the provider sends no read.
+
 `api` is a client of the API. Its one method `request(request, signal)` gives the status, the message and the data of the answer. The client has these tasks:
 
 - It adds an API token in the header `Authorization`. A request with a token needs no CSRF token.
@@ -933,6 +943,7 @@ The transport sends the exchange with no change, and it does not follow a redire
 | Start | `POST /nodes/{node}/qemu/{vmid}/status/start` | The task of the start, then the guest agent |
 | Delivery | `POST /nodes/{node}/qemu/{vmid}/agent/file-write`, first for the settings of the check, then for the configuration | The answer |
 | Tag | `PUT /nodes/{node}/qemu/{vmid}/config` with the tag `delivered` | The answer |
+| Memory | At each list, for each operating machine: `GET /nodes/{node}/qemu/{vmid}/agent/file-read` with `file=/proc/meminfo` | The answer |
 | Destroy | `POST /nodes/{node}/qemu/{vmid}/status/stop`, then `DELETE /nodes/{node}/qemu/{vmid}` with `purge` and `destroy-unreferenced-disks` | The task of the stop, then the task of the delete |
 
 - `make` sends only the clone. Each call of `machines` reads the pool with `GET /cluster/resources?type=vm`, and it does the next step of each machine.
@@ -940,6 +951,8 @@ The transport sends the exchange with no change, and it does not follow a redire
 - A machine is `operating` only when it has the tag `delivered`. The provider adds the tag after the two file writes. Thus after a restart, a running machine with no tag is `stopped`.
 - The configuration goes in the body of one request: the file write to its path. No problem text and no error text has a part of it.
 - A destroy of a machine that is not there succeeds. The provider accepts a repeated destroy in each step.
+- The memory of a machine is `MemTotal` minus `MemAvailable` of `/proc/meminfo`, in MiB (`guestMemoryMb`). A failed read gives no memory and does not stop the list.
+- The provider tells only the first failed read of a sequence. The option `memory: false` stops the reads.
 
 ### The spares of the Proxmox provider
 
@@ -1056,6 +1069,7 @@ Give these privileges to the token and to its user. A token with separate privil
 | --- | --- | --- |
 | `/pool/{pool}` | `VM.Allocate`, `VM.Audit`, `VM.Config.CPU`, `VM.Config.Memory`, `VM.Config.Options`, `VM.PowerMgmt`, `VM.GuestAgent.FileWrite`, `VM.GuestAgent.Audit`, `Pool.Audit` | The clones and their steps |
 | `/pool/{pool}` | `VM.Config.Network`, only with the option `macPrefix` | The MAC address of each clone |
+| `/pool/{pool}` | `VM.GuestAgent.FileRead`, only with the option `memory` (the default) | The memory of each operating machine |
 | `/vms/{template}`, or `/pool/{pool of the templates}` | `VM.Clone`, `VM.Audit` | The source of each clone. [A refresh](#the-refresh-of-the-template) needs the pool. |
 | `/storage/{storage}` | `Datastore.AllocateSpace` | The disks of the clones |
 | `/sdn/zones/{zone}/{bridge}` | `SDN.Use` | The network bridge of the clones |
@@ -1063,7 +1077,7 @@ Give these privileges to the token and to its user. A token with separate privil
 - `checkPrivileges` of the entry `./proxmox-client` compares the token with each row. It sends only reads, and it gives one problem for each missing privilege.
 - The options name no storage and no bridge. Thus `checkPrivileges` reads the configuration of each template, and `templateNeeds` gives its last two rows.
 - `templateNeeds` takes only the bridges `vmbr<number>`, in the zone `localnetwork`. For a bridge with another name, examine the last row by hand.
-- These privilege names are the names of Proxmox VE 9. Proxmox VE 8 has no `VM.GuestAgent.*` privileges. There, `VM.Monitor` replaces the two, and it also permits each other command of the guest agent.
+- These privilege names are the names of Proxmox VE 9. Proxmox VE 8 has no `VM.GuestAgent.*` privileges. There, `VM.Monitor` replaces them, and it also permits each other command of the guest agent.
 - A clone joins the pool only at the end of its task. Thus the provider keeps the task of each clone, and it reads the task with no privilege on the VM.
 - A stolen token can make, change, stop and delete the VMs of the pool, and write files into them. It cannot touch a VM outside the pool.
 

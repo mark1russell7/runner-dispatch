@@ -1,6 +1,6 @@
 import { checkSettingsDocument } from "./check.ts";
 import { isObject, isRepositoryName, show } from "./policy.ts";
-import type { MachineProvider, MachineStatus, ProviderMachine, SpareCount, StopSignal } from "./ports.ts";
+import type { MachineMemory, MachineProvider, MachineStatus, ProviderMachine, SpareCount, StopSignal } from "./ports.ts";
 import { isId, type MachineRecord } from "./records.ts";
 
 /** This type is the method of a request to the API of Proxmox VE. */
@@ -99,6 +99,11 @@ export interface ProxmoxProviderOptions<Signal extends StopSignal = StopSignal> 
    * When it is absent, each clone keeps the MAC address that Proxmox VE gives it.
    */
   readonly macPrefix?: string;
+  /**
+   * This field tells if the provider reads the memory of each operating machine at each list, through the guest agent.
+   * The read is `GET agent/file-read` of `/proc/meminfo`. The default is `true`.
+   */
+  readonly memory?: boolean;
   /** This function gets each problem of one machine that does not stop the list. A text has no credential. */
   readonly problem?: (text: string) => void;
 }
@@ -132,6 +137,11 @@ export const DELIVERED_TAG = "delivered";
 
 /** This constant is the largest content of one file write of the guest agent, in characters. */
 export const FILE_WRITE_LIMIT = 61_440;
+
+/** This constant is the path of the file in the machine that has the memory of the guest. */
+export const MEMINFO_FILE = "/proc/meminfo";
+
+const MEMINFO_LINE = /^(\w+):\s+(\d{1,15})\s+kB\s*$/;
 
 /** This constant is the count of the tries of the provider to find a free VMID for one machine. */
 export const VMID_TRIES = 8;
@@ -200,6 +210,27 @@ export function withMac(device: string, mac: string): string | null {
   const model = first.split("=")[0] ?? "";
   if (!/^[a-z][a-z0-9_-]*$/.test(model) || DEVICE_OPTIONS.has(model)) return null;
   return [`${model}=${mac}`, ...others].join(",");
+}
+
+/**
+ * This function gives the memory in use in a guest from the text of its `/proc/meminfo`: `MemTotal` minus `MemAvailable`.
+ * The kernel gives each value in KiB. The function gives MiB, rounded up. It does not throw.
+ *
+ * @param meminfo - The text of the file
+ * @returns The memory in use in MiB, or `null` when the text does not have the two values or has more available memory than total memory
+ */
+export function guestMemoryMb(meminfo: unknown): number | null {
+  if (typeof meminfo !== "string") return null;
+  const values = new Map<string, number>();
+  for (const line of meminfo.split("\n")) {
+    const match = MEMINFO_LINE.exec(line);
+    if (match !== null) values.set(match[1] ?? "", Number(match[2]));
+  }
+  const valueOf = (key: string): number | null => values.get(key) ?? null;
+  const total = valueOf("MemTotal");
+  const available = valueOf("MemAvailable");
+  if (total === null || available === null || available > total) return null;
+  return Math.ceil((total - available) / 1024);
 }
 
 /** This function tells if a value is the id of a task (a UPID) with no character that changes a path. */
@@ -461,6 +492,8 @@ export function createProxmoxProvider<Signal extends StopSignal = StopSignal>(op
   const ending = new Map<string, Ending>();
   const picking = new Set<number>();
   const records = new Map<number, { readonly name: string; readonly machine: MachineRecord | null }>();
+  /** This set has the name of each machine that its last read of the memory failed. The provider tells only the first failure of a sequence. */
+  const unread = new Set<string>();
   /** This map has the time to the first address of each machine that this provider made. A machine with no read has the value `undefined`. */
   const addresses = new Map<string, number | null | undefined>();
   /** This map has the spares by their VMID. No VM is a spare and a machine at one time. */
@@ -825,6 +858,31 @@ export function createProxmoxProvider<Signal extends StopSignal = StopSignal>(op
     }
   };
 
+  /**
+   * This function reads the memory of an operating machine through the guest agent. It does not throw.
+   * A failed read gives `null` and a problem. The next read tries again, and only the first failure of a sequence is a problem.
+   */
+  const readMemory = async (machine: MachineRecord, row: Row, signal: Signal): Promise<MachineMemory | null> => {
+    const name = machine.name;
+    let reason: string;
+    try {
+      const answer = await call("GET", `${vmPath(row.node, row.vmid)}/agent/file-read`, { file: MEMINFO_FILE }, signal);
+      const content = answer.status === 200 && isObject(answer.data) ? answer.data["content"] : undefined;
+      const guestMb = guestMemoryMb(content);
+      if (guestMb !== null) {
+        unread.delete(name);
+        return { guestMb };
+      }
+      reason = answer.status === 200 ? "the file has no MemTotal and MemAvailable" : said(answer);
+    } catch (error) {
+      if (signal.aborted) return null;
+      reason = error instanceof Error ? error.message : String(error);
+    }
+    if (!unread.has(name)) tell(`Proxmox VE did not give the memory of the machine ${show(name)}: ${reason}.`);
+    unread.add(name);
+    return null;
+  };
+
   /** This function tells if a VMID is taken by a machine of this provider that the list does not show yet. */
   const claimed = (vmid: number): boolean =>
     picking.has(vmid) || spares.has(vmid) || [...making.values()].some((each) => each.vmid === vmid) || [...ending.values()].some((each) => each.vmid === vmid);
@@ -946,12 +1004,20 @@ export function createProxmoxProvider<Signal extends StopSignal = StopSignal>(op
       );
       const vmids = new Set(rows.map((row) => row.vmid));
       for (const vmid of records.keys()) if (!vmids.has(vmid)) records.delete(vmid);
+      // The provider reads the memory of each operating machine. A machine that it makes or destroys has no job.
+      const memories = await Promise.all(
+        steps.map(({ machine, row }, index) =>
+          options.memory !== false && statuses[index] === "operating" && row !== null && row.status === "running" ? readMemory(machine, row, signal) : null,
+        ),
+      );
+      for (const name of unread) if (!byName.has(name)) unread.delete(name);
       const shown: ProviderMachine[] = [];
       steps.forEach((each, index) => {
         const status = statuses[index];
         if (status === null || status === undefined) return;
+        const memory = memories[index];
         const address = addresses.get(each.machine.name);
-        shown.push({ machine: each.machine, status, ...(address === undefined ? {} : { address }), ...(taken.has(each.machine.name) ? { spare: true as const } : {}) });
+        shown.push({ machine: each.machine, status, ...(address === undefined ? {} : { address }), ...(memory === null || memory === undefined ? {} : { memory }), ...(taken.has(each.machine.name) ? { spare: true as const } : {}) });
       });
       for (const name of taken.keys()) if (!shown.some((each) => each.machine.name === name) && !making.has(name)) taken.delete(name);
       for (const name of addresses.keys()) if (!shown.some((each) => each.machine.name === name) && !making.has(name)) addresses.delete(name);

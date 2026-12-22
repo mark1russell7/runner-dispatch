@@ -22,6 +22,8 @@ export interface SourceJob extends JobRecord {
   readonly status: JobStatus;
   /** This field is the name of the runner that has the job. It is `null` when no runner has it. */
   readonly runner: string | null;
+  /** This optional field is the name of the job in its workflow, for example `test`. */
+  readonly name?: string;
 }
 
 /** This record is one run that is not completed, with its jobs. */
@@ -124,6 +126,12 @@ export interface JobSource<Signal extends StopSignal = StopSignal> {
 /** This type is the status of a machine, as the provider shows it. */
 export type MachineStatus = "making" | "operating" | "stopped";
 
+/** This record is one read of the memory of a machine. */
+export interface MachineMemory {
+  /** This field is the memory in use in the guest at the read: `MemTotal` minus `MemAvailable` of `/proc/meminfo`, in MiB. */
+  readonly guestMb: number;
+}
+
 /** This record is one machine of the provider, with its status. */
 export interface ProviderMachine {
   /** This field is the record of the machine, as the dispatcher gave it. */
@@ -138,6 +146,8 @@ export interface ProviderMachine {
   readonly address?: number | null;
   /** This optional field is `true` for a machine that the provider made from a spare. The provider forgets it when its process starts again. */
   readonly spare?: true;
+  /** This optional field is the memory of the machine at this list. A provider that did not read the memory does not give it. */
+  readonly memory?: MachineMemory;
 }
 
 /** This record counts the spares of a provider. A spare is a machine that started before its job, and it has no job and no credential. */
