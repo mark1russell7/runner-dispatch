@@ -257,6 +257,7 @@ createProxmoxClient: build/proxmox-client.d.ts#createProxmoxClient
 isProxmoxToken: build/proxmox-client.d.ts#isProxmoxToken
 privilegeNeeds: build/proxmox-client.d.ts#privilegeNeeds
 proxmoxUrlProblems: build/proxmox-client.d.ts#proxmoxUrlProblems
+templateNeeds: build/proxmox-client.d.ts#templateNeeds
 
 ## ./testing (build/testing.d.ts): names
 
@@ -1574,6 +1575,9 @@ export declare function privilegeNeeds(options: PrivilegeOptions): readonly Priv
 ### build/proxmox-client.d.ts#proxmoxUrlProblems
 export declare function proxmoxUrlProblems(value: unknown): string[];
 
+### build/proxmox-client.d.ts#templateNeeds
+export declare function templateNeeds(config: Readonly<Record<string, unknown>>): readonly PrivilegeNeed[];
+
 ### build/proxmox.chunk.d.ts#DELIVERED_TAG
 declare const DELIVERED_TAG = "delivered";
 
@@ -1951,6 +1955,7 @@ interface FakeVm {
   uptime: number;
   address: string | null;
   net0: string;
+  readonly scsi0: string;
   readonly files: Map<string, string>;
 }
 

@@ -339,7 +339,7 @@ node src/bin.ts /etc/runner-dispatch/program.json --round
 - With `--check`, the command prepares the program and writes its log lines. It then writes the line `{"event":"checked"}` and stops before the first pass.
 - With `--check` and Proxmox VE, the command also compares the privileges of the token with the program. It writes the result in the line `privileges`.
 - A missing privilege gives a problem and the exit code 1. An example is `proxmox.macPrefix` with no `VM.Config.Network` on the pool.
-- The check does not examine the privileges on the storage and on the bridge, because the program does not name them.
+- The check reads the configuration of each template. Thus it also examines the privileges on the storage of its disks and on its bridge.
 - With `--round`, the command does one round of passes, then it stops. Refer to [the folder provider and the rounds](#the-folder-provider-and-the-rounds).
 - Without an option, the command starts the service. A `SIGTERM` or a `SIGINT` starts the shutdown of the service.
 - The exit code 0 is a stop with no error, a check with no problem or a settled round. The exit code 1 is a problem, and 2 is a bad command.

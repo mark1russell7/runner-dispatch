@@ -37,6 +37,8 @@ export interface FakeVm {
    * Each new VM gets a new MAC address, as on Proxmox VE. A clone with the VMID of an old VM also gets a new one.
    */
   net0: string;
+  /** This field is the first disk, as Proxmox VE writes it, for example `local-lvm:vm-9001-disk-0,size=8G`. */
+  readonly scsi0: string;
   /** This map has each file that the guest agent wrote, by its path. */
   readonly files: Map<string, string>;
 }
@@ -56,7 +58,7 @@ export interface FakeProxmoxOptions {
   readonly address?: (vmid: number) => string | null;
   /**
    * This field has the privileges of the token on each path, as `GET /access/permissions` gives them. Without it, the token has each privilege
-   * of the provider on the pool and on each template. The fake does not compare a request with this field.
+   * of the provider on the pool, on each template, on the storage and on the bridge. The fake does not compare a request with this field.
    */
   readonly permissions?: Readonly<Record<string, Readonly<Record<string, 0 | 1>>>>;
 }
@@ -74,6 +76,9 @@ export const FAKE_POOL_PRIVILEGES: readonly string[] = Object.freeze([
   "VM.GuestAgent.FileWrite",
   "VM.PowerMgmt",
 ]);
+
+/** This constant is the storage of each disk of a fake Proxmox VE. */
+export const FAKE_STORAGE = "local-lvm";
 
 /** This function gives the MAC address of the VM with a count. Proxmox VE gives each new VM a random one with its prefix BC:24:11. */
 function fakeMac(count: number): string {
@@ -140,6 +145,8 @@ export function fakeProxmox(options: FakeProxmoxOptions): FakeProxmox {
   const permissions = options.permissions ?? {
     [`/pool/${options.pool}`]: held(FAKE_POOL_PRIVILEGES),
     ...Object.fromEntries(options.templates.map((template) => [`/vms/${template.vmid}`, held(["VM.Audit", "VM.Clone"])])),
+    [`/storage/${FAKE_STORAGE}`]: held(["Datastore.AllocateSpace"]),
+    "/sdn/zones/localnetwork/vmbr0": held(["SDN.Use"]),
   };
   let count = 0;
 
@@ -161,6 +168,7 @@ export function fakeProxmox(options: FakeProxmoxOptions): FakeProxmox {
     uptime: 0,
     address: options.address === undefined ? `192.0.2.${vmid % 256}` : options.address(vmid),
     net0: `virtio=${fakeMac((macs += 1))},bridge=vmbr0,firewall=1`,
+    scsi0: `${FAKE_STORAGE}:${template ? "base" : "vm"}-${vmid}-disk-0,size=8G`,
     files: new Map(),
   });
   for (const template of options.templates) {
@@ -277,6 +285,7 @@ export function fakeProxmox(options: FakeProxmoxOptions): FakeProxmox {
           cores: vm.cores,
           memory: String(vm.memory),
           net0: vm.net0,
+          scsi0: vm.scsi0,
           ...(vm.agent ? { agent: "1" } : {}),
         });
       case "PUT config": {
@@ -373,6 +382,8 @@ export function fakeProxmox(options: FakeProxmoxOptions): FakeProxmox {
       const rest = parts.slice(4).join("/");
       const vm = vms.get(vmid);
       if (method === "POST" && rest === "clone") return clone(node, vm, parameters);
+      // The token has the privilege `VM.Audit` on each template, thus it can read its configuration.
+      if (vm?.template === true && method === "GET" && rest === "config") return onVm(method, node, vm, rest, parameters);
       if (vm === undefined || vm.pool !== options.pool) return denied(vmid, "VM.Audit");
       return onVm(method, node, vm, rest, parameters);
     }

@@ -975,8 +975,9 @@ Give these privileges to the token and to its user. A token with separate privil
 | `/storage/{storage}` | `Datastore.AllocateSpace` | The disks of the clones |
 | `/sdn/zones/{zone}/{bridge}` | `SDN.Use` | The network bridge of the clones |
 
-- `checkPrivileges` of the entry `./proxmox-client` compares the token with the first three rows. It sends only `GET /access/permissions`, and it gives one problem for each missing privilege.
-- The options name no storage and no bridge. Thus `checkPrivileges` does not examine the last two rows.
+- `checkPrivileges` of the entry `./proxmox-client` compares the token with each row. It sends only reads, and it gives one problem for each missing privilege.
+- The options name no storage and no bridge. Thus `checkPrivileges` reads the configuration of each template, and `templateNeeds` gives its last two rows.
+- `templateNeeds` takes only the bridges `vmbr<number>`, in the zone `localnetwork`. For a bridge with another name, examine the last row by hand.
 - These privilege names are the names of Proxmox VE 9. Proxmox VE 8 has no `VM.GuestAgent.*` privileges. There, `VM.Monitor` replaces the two, and it also permits each other command of the guest agent.
 - A clone joins the pool only at the end of its task. Thus the provider keeps the task of each clone, and it reads the task with no privilege on the VM.
 - A stolen token can make, change, stop and delete the VMs of the pool, and write files into them. It cannot touch a VM outside the pool.

@@ -34,7 +34,7 @@ export interface PrivilegeCheck {
  * This function gives the privileges that the Proxmox provider needs with its options.
  *
  * - Proxmox VE 8 has the privilege `VM.Monitor` in place of the privileges `VM.GuestAgent.*`. Each of the two gives the need.
- * - The needs do not have the storage and the bridge of a template, because the options do not name them.
+ * - The needs do not have the storage and the bridge of a template, because the options do not name them. `templateNeeds` gives them.
  *
  * @param options - The pool, the sizes and the prefix of the MAC addresses
  * @returns The needs, with one need for each path and privilege
@@ -63,9 +63,47 @@ export function privilegeNeeds(options: PrivilegeOptions): readonly PrivilegeNee
   return needs;
 }
 
+const DISK = /^(?:ide|sata|scsi|virtio|efidisk|tpmstate)\d+$/;
+const NETWORK_DEVICE = /^net\d+$/;
+const LOCAL_BRIDGE = /^vmbr\d+$/;
+
+/**
+ * This function gives the privileges that a clone of a template needs on storage and on bridges.
+ *
+ * - A linked clone makes a disk on the storage of each disk of the template. A CD-ROM drive makes no disk.
+ * - Proxmox VE has the bridges of a node in the zone `localnetwork`. A bridge with a VLAN tag has the tag as the last part of its path.
+ * - A bridge with a name that is not `vmbr` and a number can be of another zone. The function gives no need for such a bridge.
+ *
+ * @param config - The configuration of the template, as Proxmox VE gives it
+ * @returns The needs, with one need for each path
+ */
+export function templateNeeds(config: Readonly<Record<string, unknown>>): readonly PrivilegeNeed[] {
+  const storages = new Set<string>();
+  const bridges = new Set<string>();
+  for (const [key, value] of Object.entries(config)) {
+    if (typeof value !== "string") continue;
+    const [first = "", ...options] = value.split(",");
+    if (DISK.test(key)) {
+      const storage = first.replace(/^file=/, "").split(":");
+      if (storage.length > 1 && storage[0] !== "" && !options.includes("media=cdrom")) storages.add(storage[0] ?? "");
+    } else if (NETWORK_DEVICE.test(key)) {
+      const optionOf = (name: string): string | undefined => options.find((each) => each.startsWith(`${name}=`))?.slice(name.length + 1);
+      const bridge = optionOf("bridge");
+      const tag = optionOf("tag");
+      if (bridge !== undefined && LOCAL_BRIDGE.test(bridge)) bridges.add(tag === undefined ? bridge : `${bridge}/${tag}`);
+    }
+  }
+  return [
+    ...[...storages].map((storage): PrivilegeNeed => ({ path: `/storage/${storage}`, anyOf: ["Datastore.AllocateSpace"], use: "makes the disk of each machine" })),
+    ...[...bridges].map((bridge): PrivilegeNeed => ({ path: `/sdn/zones/localnetwork/${bridge}`, anyOf: ["SDN.Use"], use: "connects each machine to the bridge" })),
+  ];
+}
+
 /**
  * This function compares the privileges of the token with the needs of the Proxmox provider.
  * It sends one `GET /access/permissions` for each path of the needs, and it changes nothing. Proxmox VE lets a token read its own privileges.
+ * It also reads the configuration of each template that the token can read. The configuration names the storage and the bridge of a clone.
+ *
  * The answer has a key for each privilege that the token has on the path. The value of the key tells only if a path below gets it.
  *
  * @param api - The client of the API, with the token of the provider
@@ -75,21 +113,34 @@ export function privilegeNeeds(options: PrivilegeOptions): readonly PrivilegeNee
  * @throws Error when Proxmox VE gives no answer
  */
 export async function checkPrivileges<Signal extends StopSignal>(api: ProxmoxApi<Signal>, options: PrivilegeOptions, signal: Signal): Promise<PrivilegeCheck> {
-  const needs = privilegeNeeds(options);
-  const paths = [...new Set(needs.map((need) => need.path))];
-  const problems = await Promise.all(
-    paths.map(async (path): Promise<readonly string[]> => {
-      const answer = await api.request({ method: "GET", path: "/access/permissions", parameters: { path } }, signal);
-      if (answer.status !== 200 || !isObject(answer.data)) {
-        return [`Proxmox VE did not give the privileges of the token on ${path}: the status ${answer.status}, ${show(answer.message)}.`];
-      }
-      const given = answer.data[path];
-      const held = isObject(given) ? given : {};
-      return needs
-        .filter((need) => need.path === path && !need.anyOf.some((privilege) => Object.hasOwn(held, privilege)))
-        .map((need) => `The token does not have the privilege ${need.anyOf.join(" or ")} on ${path}. The provider ${need.use} with it.`);
+  const compare = async (needs: readonly PrivilegeNeed[], path: string): Promise<readonly string[]> => {
+    const answer = await api.request({ method: "GET", path: "/access/permissions", parameters: { path } }, signal);
+    if (answer.status !== 200 || !isObject(answer.data)) {
+      return [`Proxmox VE did not give the privileges of the token on ${path}: the status ${answer.status}, ${show(answer.message)}.`];
+    }
+    const given = answer.data[path];
+    const held = isObject(given) ? given : {};
+    return needs
+      .filter((need) => need.path === path && !need.anyOf.some((privilege) => Object.hasOwn(held, privilege)))
+      .map((need) => `The token does not have the privilege ${need.anyOf.join(" or ")} on ${path}. The provider ${need.use} with it.`);
+  };
+  const compareAll = async (needs: readonly PrivilegeNeed[]): Promise<ReadonlyMap<string, readonly string[]>> => {
+    const paths = [...new Set(needs.map((need) => need.path))];
+    return new Map(await Promise.all(paths.map(async (path) => [path, await compare(needs, path)] as const)));
+  };
+  const first = await compareAll(privilegeNeeds(options));
+  // A template that the token cannot read already has its problem. Its configuration gives no other one.
+  const templates = new Map(Object.values(options.sizes).map((size) => [size.template, size.node]));
+  const readable = [...templates].filter(([template]) => first.get(`/vms/${template}`)?.length === 0);
+  const configs = await Promise.all(
+    readable.map(async ([template, node]): Promise<{ readonly needs: readonly PrivilegeNeed[]; readonly problems: readonly string[] }> => {
+      const answer = await api.request({ method: "GET", path: `/nodes/${node}/qemu/${template}/config`, parameters: {} }, signal);
+      if (answer.status === 200 && isObject(answer.data)) return { needs: templateNeeds(answer.data), problems: [] };
+      return { needs: [], problems: [`Proxmox VE did not give the configuration of the template ${template}: the status ${answer.status}, ${show(answer.message)}.`] };
     }),
   );
-  const all = problems.flat();
+  const byPath = new Map(configs.flatMap((each) => each.needs).map((need) => [need.path, need]));
+  const second = await compareAll([...byPath.values()]);
+  const all = [...first.values(), ...configs.map((each) => each.problems), ...second.values()].flat();
   return { pass: all.length === 0, problems: all };
 }
