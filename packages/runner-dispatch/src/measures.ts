@@ -61,6 +61,8 @@ export interface MachineMeasure {
    * It is `null` when each read showed no address. It is absent when the provider did not read the addresses.
    */
   readonly address?: number | null;
+  /** This optional field is `true` for a machine that the provider made from a spare. Without it, the machine started for its job, or the records do not know. */
+  readonly spare?: true;
 }
 
 /** This record has the times of one job, as the views of the dispatcher show it. Each time is in milliseconds of the clock of the dispatcher. */
@@ -283,6 +285,11 @@ export function noteReport(state: MeasureState, report: PassReport): MeasureNote
     if (record !== undefined && typeof record.address !== "number") machines.set(machine, { ...record, address: seconds });
   }
 
+  for (const machine of report.spares?.machines ?? []) {
+    const record = machines.get(machine);
+    if (record !== undefined && record.spare === undefined) machines.set(machine, { ...record, spare: true });
+  }
+
   const finishedMachines: MachineMeasure[] = [];
   const openMachines: MachineMeasure[] = [];
   for (const record of machines.values()) {
@@ -478,6 +485,7 @@ export function isMachineMeasure(value: unknown): value is MachineMeasure {
   if (record.epoch !== undefined && !isTime(record.epoch)) return false;
   if (record.end !== null && !(MACHINE_EVENTS as readonly unknown[]).includes(record.end)) return false;
   if (record.address !== undefined && record.address !== null && !(isTime(record.address) && record.address >= 0)) return false;
+  if (record.spare !== undefined && record.spare !== true) return false;
   return [record.made, record.registered, record.started, record.ended, record.destroyed].every(isMomentOrNull);
 }
 

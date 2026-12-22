@@ -17,7 +17,7 @@ import {
   type WantedRun,
 } from "./plan.ts";
 import { parseTrustRules, show, TRUST_RULES_FORMAT, type TrustRules } from "./policy.ts";
-import type { JobSource, JobStatus, MachineProvider, ProviderMachine, StopSignal, ViewAnswer, ViewRequest } from "./ports.ts";
+import type { JobSource, JobStatus, MachineProvider, ProviderMachine, SpareCount, StopSignal, ViewAnswer, ViewRequest } from "./ports.ts";
 import { runLabel, sameName, sameRun, type MachineRecord, type RunKey, type RunRecord } from "./records.ts";
 import { machineName, parsePeerName, runnerLabels, settingsProblems, type DispatchSettings } from "./settings.ts";
 import { compareGrant, parseSlotGrant, SLOT_GRANT_FORMAT, type SlotGrant, type SlotRead, type SlotReport } from "./slots.ts";
@@ -65,7 +65,7 @@ export interface DispatcherOptions<Signal extends StopSignal = StopSignal> {
 }
 
 /** This type names a request of a pass. */
-export type PassRequest = "stop-switch" | "machines" | "view" | "destroy" | "remove" | "claim" | "register" | "make";
+export type PassRequest = "stop-switch" | "machines" | "view" | "destroy" | "remove" | "claim" | "register" | "make" | "spares";
 
 /** This record is one request of a pass that failed. */
 export interface PassFailure {
@@ -133,6 +133,14 @@ export interface PeerReport {
   readonly after: number;
 }
 
+/** This record tells what one pass did with the spares. */
+export interface SpareReport extends SpareCount {
+  /** This field is the count of the spares that the pass asked for. It is less than the count of the settings when too few slots are free. */
+  readonly wanted: number;
+  /** This list has the name of each machine that the provider made from a spare. */
+  readonly machines: readonly string[];
+}
+
 /** This record tells what one pass of the dispatcher saw and did. It has no one-job configuration. */
 export interface PassReport {
   /** This field is the time of the pass, in milliseconds. The reads of the pass start at this time, and the plan uses it. */
@@ -180,6 +188,8 @@ export interface PassReport {
   readonly slots?: SlotReport;
   /** This optional list has each request for a claim of the pass. It is there only with `claim` in the options. */
   readonly claims?: readonly ClaimAsk[];
+  /** This optional field counts the spares. It is there only when the settings have the field `spares`, or when a spare is there. */
+  readonly spares?: SpareReport;
   /** This list has each request that failed. */
   readonly failures: readonly PassFailure[];
   /** This list has each machine of the memory after the pass. */
@@ -272,6 +282,9 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
   if (firstFile !== undefined && readFirst === undefined) {
     throw new RangeError("The settings of the dispatcher have the field firstFile, but the options have no function firstList.");
   }
+  if (settings.spares !== undefined && provider.spares === undefined) {
+    throw new RangeError("The settings of the dispatcher have the field spares, but the provider has no method spares.");
+  }
   waitOf("asked", times);
 
   let state: DispatchState = EMPTY_STATE;
@@ -280,6 +293,7 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
   let firstTotal = 0;
   let held: SlotGrant | null = null;
   let counted = false;
+  let spare: SpareCount = { ready: 0, total: 0 };
   /** This map has the end of each claim of a different dispatcher that the arbiter told, by the id of the job. */
   const others = new Map<number, number>();
 
@@ -313,8 +327,21 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
     }
   };
 
-  /** This function counts the machines, or it gives `null` when no pass read the list of the provider. */
-  const usedSlots = (): number | null => (counted ? state.lives.length : null);
+  /** This function counts the machines and the spares, or it gives `null` when no pass read the list of the provider. A spare uses the memory of the host also. */
+  const usedSlots = (): number | null => (counted ? state.lives.length + spare.total : null);
+
+  /** This function gives the count of the spares of each size that fit in the free slots. The first sizes of the settings come first. */
+  const sparesFor = (stopped: boolean): Record<string, number> => {
+    const counts: Record<string, number> = {};
+    if (stopped) return counts;
+    let free = Math.min(settings.capacity, options.slots === undefined ? settings.capacity : (held?.slots ?? 0)) - state.lives.length;
+    for (const size of settings.sizes) {
+      const count = Math.min(settings.spares?.[size] ?? 0, Math.max(0, free));
+      if (count > 0) counts[size] = count;
+      free -= count;
+    }
+    return counts;
+  };
 
   const once = async (signal: Signal): Promise<PassReport> => {
     const at = options.now();
@@ -508,6 +535,21 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
     await Promise.all([...planned.removals.map(remove), ...planned.destroys.map(destroy)]);
     await Promise.all(planned.makes.map(make));
 
+    // The machines of the jobs come first: they take the spares, and the spares get only the slots that are still free.
+    // Without the list or the stop switch, the dispatcher does not know the free slots. The spares then stay as they are.
+    let wanted = 0;
+    if (provider.spares !== undefined && machines !== null && stopped !== null && !signal.aborted) {
+      const counts = sparesFor(stopped);
+      wanted = Object.values(counts).reduce((sum, count) => sum + count, 0);
+      try {
+        const { ready, total } = await provider.spares(counts, signal);
+        spare = { ready, total };
+      } catch (error) {
+        fail("spares", "", error);
+      }
+    }
+    const warm = (machines ?? []).filter((each) => each.spare === true).map((each) => each.machine.name);
+
     const firstRuns = planned.wanted.filter((each) => each.line !== null);
     const firstMade = made.filter((machine) => firstRuns.some((each) => sameRun(each.run, machine))).length;
     firstTotal += firstMade;
@@ -539,6 +581,7 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
       ...(alone ? {} : { peers: { covered: planned.covered ?? 0, after: early } }),
       ...(granted === null ? {} : { slots: { grant: held, ...granted, used: usedSlots() } }),
       ...(options.claim === undefined ? {} : { claims }),
+      ...(settings.spares === undefined && spare.total === 0 && warm.length === 0 ? {} : { spares: { wanted, ...spare, machines: warm } }),
       failures,
       lives: state.lives,
       cut,

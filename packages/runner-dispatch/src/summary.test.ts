@@ -109,6 +109,16 @@ describe("summarizeMeasures", () => {
     expect(summary.job.run).toEqual({ count: 1, open: 0, quantiles: [{ p: 0.5, low: 100_000, high: 120_000 }] });
   });
 
+  it("compares the start time of the machines from a spare with that of the other machines", () => {
+    const quick = machine({ machine: "rd-101-1-00000001", spare: true, registered: { after: 3_000, at: 5_000 } });
+    const { starts } = summarizeMeasures({ machines: [machine(), quick], jobs: [] }, { levels: [0.5] });
+    expect(starts).toEqual({
+      spare: { count: 1, open: 0, quantiles: [{ p: 0.5, low: 2_000, high: 4_000 }] },
+      fresh: { count: 1, open: 0, quantiles: [{ p: 0.5, low: 30_000, high: 40_000 }] },
+    });
+    expect(summarizeMeasures({ machines: [machine()], jobs: [] })).not.toHaveProperty("starts");
+  });
+
   it("gives null spans and no period when there is no record", () => {
     const summary = summarizeMeasures({ machines: [], jobs: [] });
     expect(summary.period).toBeNull();
@@ -130,6 +140,8 @@ describe("the guards of the records", () => {
   it("accepts the records that the dispatcher writes, and a JSON copy of them", () => {
     expect(isMachineMeasure(machine())).toBe(true);
     expect(isMachineMeasure(machine({ jobId: 7 }))).toBe(true);
+    expect(isMachineMeasure(machine({ spare: true }))).toBe(true);
+    expect(isMachineMeasure({ ...machine(), spare: 1 })).toBe(false);
     expect(isMachineMeasure(JSON.parse(JSON.stringify(machine({ size: null, asked: null, end: null, destroyed: null }))))).toBe(true);
     expect(isJobMeasure(job())).toBe(true);
     expect(isJobMeasure(JSON.parse(JSON.stringify(job({ runner: null, started: null, completed: null, last: "in_progress" }))))).toBe(true);

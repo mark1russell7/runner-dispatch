@@ -138,16 +138,30 @@ export interface MachineFirstAddress {
   readonly seconds: number;
 }
 
+/** This record is the start of one machine: from its request to the connection of its runner. */
+export interface MachineStart {
+  /** This field is the name of the machine. */
+  readonly machine: string;
+  /** This field is the size class of the machine. It is `null` when the records do not have it. */
+  readonly size: string | null;
+  /** This field is `true` when the provider made the machine from a spare. */
+  readonly spare: boolean;
+  /** This field is the longest time of the start, in seconds: to the end of the first read that showed the runner. */
+  readonly seconds: number;
+}
+
 /** This record has the facts of one pass for the metrics of the machines. */
 export interface MachineFacts {
   /** This list has the end of each machine that ended its work in the pass. */
   readonly ends: readonly MachineEnd[];
   /** This list has the first address of each machine that the pass showed with an address first. */
   readonly addresses: readonly MachineFirstAddress[];
+  /** This optional list has the start of each machine whose runner connected in the pass. It is there only when a runner connected. */
+  readonly starts?: readonly MachineStart[];
 }
 
 /**
- * This function gives the ends and the first addresses that one pass added to the measures. Each fact is in only one pass.
+ * This function gives the ends, the first addresses and the starts that one pass added to the measures. Each fact is in only one pass.
  *
  * @param before - The memory of the measures before the pass
  * @param note - The result of `noteReport` for the pass
@@ -156,6 +170,7 @@ export interface MachineFacts {
 export function machineFacts(before: MeasureState, note: MeasureNote): MachineFacts {
   const ends: MachineEnd[] = [];
   const addresses: MachineFirstAddress[] = [];
+  const starts: MachineStart[] = [];
   for (const record of [...note.state.machines, ...note.machines]) {
     const { machine, size, end, address } = record;
     const old = before.machines.find((each) => each.machine === machine);
@@ -163,6 +178,10 @@ export function machineFacts(before: MeasureState, note: MeasureNote): MachineFa
       ends.push({ machine, size, end, addressed: address === undefined ? null : address !== null });
     }
     if (typeof address === "number" && typeof old?.address !== "number") addresses.push({ machine, size, seconds: address });
+    const { asked, registered } = record;
+    if (asked !== null && registered !== null && (old === undefined || old.registered === null)) {
+      starts.push({ machine, size, spare: record.spare === true, seconds: Math.max(0, registered.at - asked) / 1000 });
+    }
   }
-  return { ends, addresses };
+  return { ends, addresses, ...(starts.length === 0 ? {} : { starts }) };
 }

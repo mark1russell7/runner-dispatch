@@ -385,6 +385,7 @@ The settings are a JSON document with the format `dispatch-settings/1`. `parseDi
 | `firstFile` | Optional. The path of a text file with the runs that go first. Refer to [the first list](#the-first-list). |
 | `peers` | Optional. The prefixes of the other dispatchers of the same repositories. Refer to [the other dispatchers](#the-other-dispatchers). |
 | `after` | Optional. A whole number of seconds from 0. A job gets a machine only after it waited for this time. |
+| `spares` | Optional. The count of the spares of each size, for example `{ "small": 1 }`. Refer to [the spares](#the-spares). |
 
 - `machineName(prefix, run, suffix)` gives the name `<prefix>-<id of the run>-<try>-<suffix>`. The suffix is 8 digits of base 16.
 - The runner of a machine has the name of the machine. `parseMachineName` reads only a name that `machineName` gives for the prefix.
@@ -544,6 +545,22 @@ The field `slots` of the status is the answer of the dispatcher to its host. It 
 A host that lowers a grant waits for two facts in the status. The first is the number of the new grant. The second is a count `used` that fits it. Then no machine is in the slots that came back.
 
 `parseSlotGrant` reads the document `slot-grant/1`, and `compareGrant` compares two grants. They have no effect.
+
+### The spares
+
+A machine needs time for its clone and its boot, and the job waits for them. A spare is a machine that started before its job. The setting `spares` gives the count of the spares of each size.
+
+- A new job takes the oldest spare of its size. The provider gives the spare the name, the record and the files of the machine. Thus the job waits for no clone and no boot.
+- A spare does one job, as each machine does. The next pass starts a new spare.
+- A spare has no registration and no secret before its job.
+- The jobs come first. The spares get only the slots that are free after them, in the capacity and in the grant of the host.
+- When a job takes the last slot, a spare of a different size stops in the same pass. For some seconds, the host then has the two machines.
+- With the stop switch on, each spare stops.
+- The spares count as used slots in the field `slots` of the status.
+- The field `spares` of the report has the counts `wanted`, `ready` and `total`, and the machines that came from a spare.
+
+The provider must have the method `spares`. The [Proxmox provider](#the-spares-of-the-proxmox-provider) has it, and the folder provider does not.
+A record `machine-measure/1` has `spare: true` for a machine from a spare. The field `starts` of the summary then compares the start times of the two kinds.
 
 ### The claims of the jobs
 
@@ -923,6 +940,18 @@ The transport sends the exchange with no change, and it does not follow a redire
 - A machine is `operating` only when it has the tag `delivered`. The provider adds the tag after the two file writes. Thus after a restart, a running machine with no tag is `stopped`.
 - The configuration goes in the body of one request: the file write to its path. No problem text and no error text has a part of it.
 - A destroy of a machine that is not there succeeds. The provider accepts a repeated destroy in each step.
+
+### The spares of the Proxmox provider
+
+- A spare is a linked clone with the name `spare-<vmid>` and a record `runner-spare/1` in its description. It starts and boots, and it waits for its files.
+- To give a spare to a machine, the provider changes the name and the description of its VM. This is one request with the privilege `VM.Config.Options`.
+- When Proxmox VE refuses the change, the spare leaves and the machine gets a clone.
+- A spare leaves after `SPARE_SECONDS`, 25 minutes. The template stops a machine with no configuration after 30 minutes.
+- After a new start, the provider keeps the spares of its pool that fit their size. A spare with a different template, count of cores or memory leaves.
+- After a spare that failed, the provider waits for 2 passes, then for 4, to 32 passes at most.
+- The time to the first address of a machine from a spare starts when the machine takes the spare.
+
+Two dispatchers in one pool see the spares of each other. Thus give each one its own range `vmids`.
 
 ### The faults
 

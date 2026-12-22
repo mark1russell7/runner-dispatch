@@ -136,6 +136,16 @@ export interface ProviderMachine {
    * It is `null` when each read showed no address. It is absent when the provider did not read the addresses of the machine.
    */
   readonly address?: number | null;
+  /** This optional field is `true` for a machine that the provider made from a spare. The provider forgets it when its process starts again. */
+  readonly spare?: true;
+}
+
+/** This record counts the spares of a provider. A spare is a machine that started before its job, and it has no job and no credential. */
+export interface SpareCount {
+  /** This field is the count of the spares that a request for a machine can take. */
+  readonly ready: number;
+  /** This field is the count of all the spares: also those that the provider makes or destroys. Each one uses the memory of its host. */
+  readonly total: number;
 }
 
 /** This record is the request for a machine. */
@@ -159,4 +169,10 @@ export interface MachineProvider<Signal extends StopSignal = StopSignal> {
   machines(signal: Signal): Promise<readonly ProviderMachine[]>;
   /** This method asks the provider to destroy a machine. It succeeds when the machine is not there. */
   destroy(name: string, signal: Signal): Promise<void>;
+  /**
+   * This optional method tells the provider how many spares of each size to keep. A size that the record does not name gets none.
+   * The provider starts and destroys spares to get to the counts, and it gives the spares that are there. `make` takes a spare when one fits.
+   * The dispatcher calls it at the end of each pass, and the counts are not more than its free slots. `machines` does not show a spare.
+   */
+  spares?(counts: Readonly<Record<string, number>>, signal: Signal): Promise<SpareCount>;
 }

@@ -42,7 +42,7 @@ import { dispatcherModule } from "./procedures.ts";
 import { createAlarmPush, type AlarmPush } from "./push.ts";
 import { doubleStartWatch, startBook, type DoubleStartWatch, type PeerStarts } from "./starts.ts";
 import { STATUS_DEFAULT_HOST, statusHost } from "./status-host.ts";
-import { claimMetrics, dispatchMetrics, emitAlarmEvent, METER_NAME, NO_ALARMS, observeDoubleStarts, slotMetrics, type AlarmValues, type ClaimMetrics, type DispatchMeter, type DispatchMetrics, type SlotMetrics } from "./telemetry.ts";
+import { claimMetrics, dispatchMetrics, emitAlarmEvent, METER_NAME, NO_ALARMS, observeDoubleStarts, slotMetrics, spareMetrics, type AlarmValues, type ClaimMetrics, type DispatchMeter, type DispatchMetrics, type SlotMetrics, type SpareMetrics } from "./telemetry.ts";
 
 const s = (value: number) => ({ value, unit: "s" });
 
@@ -452,6 +452,7 @@ export function parseProgram(value: unknown): Result<Program> {
   const doubleStarts = readDoubleStarts(value["doubleStarts"], problems);
   const slots = readSlots(value["slots"], problems);
   const claims = readClaims(value["claims"], problems);
+  if (settings.ok && settings.settings.spares !== undefined && !hasProxmox) problems.push("The settings have the field spares, but the document has no field proxmox. Only Proxmox VE makes spares.");
   if (settings.ok && proxmox !== null) {
     for (const size of settings.settings.sizes) {
       if (!Object.hasOwn(proxmox.sizes, size)) problems.push(`The size ${size} of the settings has no template in the field proxmox.sizes.`);
@@ -595,11 +596,12 @@ const busy = (report: PassReport): boolean =>
   report.cut ||
   report.steps.length + report.adopted.length + report.destroys.length + report.removals.length + report.made.length + report.failures.length + (report.claims ?? []).length > 0;
 
-/** This function gives the faults of the first list and of the grant of a pass as one text. The number of the grant is a part, thus a new grant is in the log. */
-const quietFault = ({ first, slots }: PassReport): string =>
+/** This function gives the faults of the first list and of the grant of a pass as one text. The number of the grant and the counts of the spares are a part, thus each change of them is in the log. */
+const quietFault = ({ first, slots, spares }: PassReport): string =>
   [
     ...(first === undefined ? [] : [`${String(first.bad)} ${first.error ?? ""}`]),
     ...(slots === undefined ? [] : [`${String(slots.grant?.epoch)}.${String(slots.grant?.seq)} ${slots.error ?? ""}`]),
+    ...(spares === undefined ? [] : [`${String(spares.wanted)} ${String(spares.ready)} ${String(spares.total)}`]),
   ].join("\n");
 
 /** This function gives the text of an error, for a problem. */
@@ -646,6 +648,7 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
   let recorder: DispatchMetrics | null = null;
   let slotRecorder: SlotMetrics | null = null;
   let claimRecorder: ClaimMetrics | null = null;
+  let spareRecorder: SpareMetrics | null = null;
   const problem = (text: string): void => ports.log({ event: "problem", text });
   let push: AlarmPush | null = null;
   let host: ProcedureHost | null = null;
@@ -718,6 +721,10 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
         if (report.claims !== undefined) {
           claimRecorder ??= claimMetrics(program.settings.prefix, ports.meter);
           claimRecorder.record(report.claims);
+        }
+        if (report.spares !== undefined) {
+          spareRecorder ??= spareMetrics(ports.meter);
+          spareRecorder.record(report.spares);
         }
         for (const change of alarm.changes) {
           ports.log({ event: "alarm", alarm: change });

@@ -135,6 +135,8 @@ The program also records these metrics through `@opentelemetry/api`:
 | --- | --- | --- |
 | `runner_dispatch.machine.ends` | counter | The kind of the end, the size, and the address: `present`, `absent` or `unknown` |
 | `runner_dispatch.machine.address.duration` | histogram, in seconds | The size |
+| `runner_dispatch.machine.start.duration` | histogram, in seconds | The size, and `runner_dispatch.machine.spare`: `true` for a machine from a spare |
+| `runner_dispatch.spare.wanted`, `.ready` and `.total` | gauges, only with `settings.spares` | None |
 | `runner_dispatch.machine.unregistered` | gauge | None |
 | `runner_dispatch.job.starved` | gauge, in seconds | None |
 
@@ -243,6 +245,18 @@ The file has the document `slot-grant/1`, for example `{ "format": "slot-grant/1
 - The field `slots` of `dispatcher.status` has the grant that the last pass followed and the count of the machines.
 - The gauges `runner_dispatch.slot.granted` and `runner_dispatch.slot.used` have the same two counts. The counter `runner_dispatch.slot.reads` has the reads by kind.
 - The event `runner_dispatch.slot` tells a new grant, a refused grant and the start of a silence.
+
+#### The spares
+
+With the field `settings.spares`, the dispatcher keeps started machines for the next jobs:
+
+```json
+"settings": { "format": "dispatch-settings/1", "prefix": "rd", "capacity": 4, "sizes": ["small"], "standard": "small", "spares": { "small": 1 } }
+```
+
+- Only Proxmox VE makes spares. Refer to [the rules of a spare](../runner-dispatch/README.md#the-spares).
+- A spare uses the memory and the processors of its host while it waits. Thus start with one spare.
+- The histogram `runner_dispatch.machine.start.duration` compares the two kinds of a start. The first kind comes from a spare, and the second kind is a new clone.
 
 #### The claims of the jobs
 

@@ -28,6 +28,12 @@ export interface DispatchSettings {
    * Without it, the dispatcher makes the machine in the first pass that shows the job.
    */
   readonly after?: number;
+  /**
+   * This optional record has the count of the spares of each size. A spare is a machine that started before its job.
+   * A spare uses a free slot: the dispatcher keeps no spare above the capacity or above the grant of the host.
+   * The dispatcher needs a provider with the method `spares`.
+   */
+  readonly spares?: Readonly<Record<string, number>>;
 }
 
 /** This text is the format of a document of the settings of a dispatcher. */
@@ -44,7 +50,7 @@ export type DispatchSettingsResult =
 const PREFIX = /^[a-z][a-z0-9]{0,15}$/;
 const SIZE = /^[a-z][a-z0-9-]{0,31}$/;
 const SUFFIX = /^[0-9a-f]{8}$/;
-const KEYS: readonly string[] = Object.freeze(["format", "prefix", "capacity", "sizes", "standard", "firstFile", "peers", "after"]);
+const KEYS: readonly string[] = Object.freeze(["format", "prefix", "capacity", "sizes", "standard", "firstFile", "peers", "after", "spares"]);
 
 const isSize = (value: unknown): value is string => typeof value === "string" && SIZE.test(value) && parseRunLabel(value) === null;
 
@@ -57,7 +63,7 @@ const isSize = (value: unknown): value is string => typeof value === "string" &&
 export function settingsProblems(value: unknown): string[] {
   if (!isObject(value)) return ["The settings are not an object."];
   const problems: string[] = [];
-  const { prefix, capacity, sizes, standard, firstFile, peers, after } = value;
+  const { prefix, capacity, sizes, standard, firstFile, peers, after, spares } = value;
   if (typeof prefix !== "string" || !PREFIX.test(prefix)) {
     problems.push(`The field prefix is not a small letter, then 15 small letters or digits at most: ${show(prefix)}.`);
   }
@@ -103,12 +109,23 @@ export function settingsProblems(value: unknown): string[] {
   if (after !== undefined && after !== 0 && !isId(after)) {
     problems.push(`The field after is not a whole number of seconds from 0: ${show(after)}.`);
   }
+  if (spares !== undefined && (!isObject(spares) || Array.isArray(spares))) {
+    problems.push(`The field spares is not an object: ${show(spares)}.`);
+  } else if (spares !== undefined) {
+    let sum = 0;
+    for (const [size, count] of Object.entries(spares)) {
+      if (!seen.has(size)) problems.push(`The field spares names a size that is not in the list sizes: ${show(size)}.`);
+      if (isId(count)) sum += count;
+      else problems.push(`The count of the spares of the size ${show(size)} is not a whole number from 1: ${show(count)}.`);
+    }
+    if (isId(capacity) && sum > capacity) problems.push(`The field spares has ${sum} spares. It is more than the capacity ${capacity}.`);
+  }
   return problems;
 }
 
 /**
  * This function reads a document of the settings of a dispatcher, for example from a JSON file.
- * The document has no default: the operator gives each field. Only the fields `firstFile`, `peers` and `after` are optional.
+ * The document has no default: the operator gives each field. Only the fields `firstFile`, `peers`, `after` and `spares` are optional.
  *
  * @param value - The value of the document
  * @returns The settings, or the list of the problems
@@ -134,6 +151,7 @@ export function parseDispatchSettings(value: unknown): DispatchSettingsResult {
       ...(value["firstFile"] === undefined ? {} : { firstFile: value["firstFile"] as string }),
       ...(value["peers"] === undefined ? {} : { peers: Object.freeze([...(value["peers"] as string[])]) }),
       ...(value["after"] === undefined ? {} : { after: value["after"] as number }),
+      ...(value["spares"] === undefined ? {} : { spares: Object.freeze({ ...(value["spares"] as Record<string, number>) }) }),
     }),
   };
 }

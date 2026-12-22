@@ -219,6 +219,7 @@ export function fakeProxmox(options: FakeProxmoxOptions): FakeProxmox {
           node: vm.node,
           name: vm.name,
           status: vm.status,
+          uptime: vm.status === "running" ? vm.uptime : 0,
           template: vm.template ? 1 : 0,
           ...(vm.pool === null ? {} : { pool: vm.pool }),
           ...(vm.tags.length === 0 ? {} : { tags: vm.tags.join(";") }),
@@ -290,6 +291,8 @@ export function fakeProxmox(options: FakeProxmoxOptions): FakeProxmox {
         });
       case "PUT config": {
         if (vm.lock !== "") return locked(vm);
+        if (parameters["name"] !== undefined) vm.name = String(parameters["name"]);
+        if (parameters["description"] !== undefined) vm.description = String(parameters["description"]);
         if (parameters["cores"] !== undefined) vm.cores = Number(parameters["cores"]);
         if (parameters["memory"] !== undefined) vm.memory = Number(parameters["memory"]);
         if (parameters["net0"] !== undefined) vm.net0 = String(parameters["net0"]);

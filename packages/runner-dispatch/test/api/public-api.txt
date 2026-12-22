@@ -86,6 +86,7 @@ type MachineProvider: build/ports.chunk.d.ts#MachineProvider
 type MachineRecord: build/ports.chunk.d.ts#MachineRecord
 type MachineRequest: build/ports.chunk.d.ts#MachineRequest
 type MachineSpans: build/index.d.ts#MachineSpans
+type MachineStart: build/index.d.ts#MachineStart
 type MachineState: build/index.d.ts#MachineState
 type MachineStatus: build/ports.chunk.d.ts#MachineStatus
 type MachineStep: build/index.d.ts#MachineStep
@@ -142,6 +143,9 @@ type SourceRun: build/ports.chunk.d.ts#SourceRun
 type SourceRunner: build/ports.chunk.d.ts#SourceRunner
 type Span: build/index.d.ts#Span
 type SpanSummary: build/index.d.ts#SpanSummary
+type SpareCount: build/ports.chunk.d.ts#SpareCount
+type SpareReport: build/index.d.ts#SpareReport
+type StartSummary: build/index.d.ts#StartSummary
 type StatusInput: build/index.d.ts#StatusInput
 type StopSignal: build/ports.chunk.d.ts#StopSignal
 type SummaryOptions: build/index.d.ts#SummaryOptions
@@ -249,6 +253,8 @@ ProxmoxMethod: build/proxmox.chunk.d.ts#ProxmoxMethod
 ProxmoxProviderOptions: build/proxmox.chunk.d.ts#ProxmoxProviderOptions
 ProxmoxRequest: build/proxmox.chunk.d.ts#ProxmoxRequest
 ProxmoxSize: build/proxmox.chunk.d.ts#ProxmoxSize
+SPARE_DESCRIPTION_FORMAT: build/proxmox.chunk.d.ts#SPARE_DESCRIPTION_FORMAT
+SPARE_SECONDS: build/proxmox.chunk.d.ts#SPARE_SECONDS
 VMID_TRIES: build/proxmox.chunk.d.ts#VMID_TRIES
 VmidRange: build/proxmox.chunk.d.ts#VmidRange
 createProxmoxProvider: build/proxmox.chunk.d.ts#createProxmoxProvider
@@ -614,6 +620,7 @@ interface DispatchSettings {
   readonly firstFile?: string;
   readonly peers?: readonly string[];
   readonly after?: number;
+  readonly spares?: Readonly<Record<string, number>>;
 }
 
 ### build/index.d.ts#DispatchSettingsResult
@@ -858,6 +865,7 @@ type MachineEvent = "provider.made" | "provider.failed" | "runner.registered" | 
 interface MachineFacts {
   readonly ends: readonly MachineEnd[];
   readonly addresses: readonly MachineFirstAddress[];
+  readonly starts?: readonly MachineStart[];
 }
 
 ### build/index.d.ts#MachineFirstAddress
@@ -890,6 +898,7 @@ interface MachineMeasure {
   readonly end: MachineEvent | null;
   readonly destroyed: Moment | null;
   readonly address?: number | null;
+  readonly spare?: true;
 }
 
 ### build/index.d.ts#MachineSpans
@@ -900,6 +909,14 @@ interface MachineSpans {
   readonly job: Span | null;
   readonly teardown: Span | null;
   readonly life: Span | null;
+}
+
+### build/index.d.ts#MachineStart
+interface MachineStart {
+  readonly machine: string;
+  readonly size: string | null;
+  readonly spare: boolean;
+  readonly seconds: number;
 }
 
 ### build/index.d.ts#MachineState
@@ -983,6 +1000,7 @@ interface MeasureSummary {
   readonly period: Period | null;
   readonly machine: MachineSummary;
   readonly job: JobSummary;
+  readonly starts?: StartSummary;
 }
 
 ### build/index.d.ts#Moment
@@ -1041,13 +1059,14 @@ interface PassReport {
   readonly peers?: PeerReport;
   readonly slots?: SlotReport;
   readonly claims?: readonly ClaimAsk[];
+  readonly spares?: SpareReport;
   readonly failures: readonly PassFailure[];
   readonly lives: readonly DispatchLife[];
   readonly cut: boolean;
 }
 
 ### build/index.d.ts#PassRequest
-type PassRequest = "stop-switch" | "machines" | "view" | "destroy" | "remove" | "claim" | "register" | "make";
+type PassRequest = "stop-switch" | "machines" | "view" | "destroy" | "remove" | "claim" | "register" | "make" | "spares";
 
 ### build/index.d.ts#PeerMeasure
 interface PeerMeasure extends PeerReport {
@@ -1217,6 +1236,18 @@ interface SpanSummary {
   readonly count: number;
   readonly open: number;
   readonly quantiles: readonly QuantileBounds[];
+}
+
+### build/index.d.ts#SpareReport
+interface SpareReport extends SpareCount {
+  readonly wanted: number;
+  readonly machines: readonly string[];
+}
+
+### build/index.d.ts#StartSummary
+interface StartSummary {
+  readonly spare: SpanSummary | null;
+  readonly fresh: SpanSummary | null;
 }
 
 ### build/index.d.ts#StatusInput
@@ -1444,6 +1475,7 @@ interface MachineProvider<Signal extends StopSignal = StopSignal> {
   make(request: MachineRequest, signal: Signal): Promise<void>;
   machines(signal: Signal): Promise<readonly ProviderMachine[]>;
   destroy(name: string, signal: Signal): Promise<void>;
+  spares?(counts: Readonly<Record<string, number>>, signal: Signal): Promise<SpareCount>;
 }
 
 ### build/ports.chunk.d.ts#MachineRecord
@@ -1473,6 +1505,7 @@ interface ProviderMachine {
   readonly machine: MachineRecord;
   readonly status: MachineStatus;
   readonly address?: number | null;
+  readonly spare?: true;
 }
 
 ### build/ports.chunk.d.ts#Refusal
@@ -1549,6 +1582,12 @@ interface SourceRunner {
   readonly online: boolean;
   readonly busy: boolean;
   readonly labels?: readonly string[];
+}
+
+### build/ports.chunk.d.ts#SpareCount
+interface SpareCount {
+  readonly ready: number;
+  readonly total: number;
 }
 
 ### build/ports.chunk.d.ts#StopSignal
@@ -1756,6 +1795,12 @@ interface ProxmoxSize {
   readonly cores?: number;
   readonly memory?: number;
 }
+
+### build/proxmox.chunk.d.ts#SPARE_DESCRIPTION_FORMAT
+declare const SPARE_DESCRIPTION_FORMAT = "runner-spare/1";
+
+### build/proxmox.chunk.d.ts#SPARE_SECONDS
+declare const SPARE_SECONDS = 1500;
 
 ### build/proxmox.chunk.d.ts#VMID_TRIES
 declare const VMID_TRIES = 8;

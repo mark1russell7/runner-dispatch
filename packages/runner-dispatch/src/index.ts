@@ -88,6 +88,7 @@ export type {
   SourceJob,
   SourceRun,
   SourceRunner,
+  SpareCount,
   StopSignal,
   ViewAnswer,
   ViewRequest,
@@ -123,6 +124,7 @@ export {
   type PassReport,
   type PassRequest,
   type PeerReport,
+  type SpareReport,
 } from "./dispatcher.ts";
 export {
   admissionOf,
@@ -177,6 +179,7 @@ export {
   type MachineEnd,
   type MachineFacts,
   type MachineFirstAddress,
+  type MachineStart,
 } from "./alarm.ts";
 export {
   MEASURE_SUMMARY_FORMAT,
@@ -190,6 +193,7 @@ export {
   type Period,
   type QuantileBounds,
   type SpanSummary,
+  type StartSummary,
   type SummaryOptions,
 } from "./summary.ts";
 export {

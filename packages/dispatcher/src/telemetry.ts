@@ -4,7 +4,7 @@
  * The metrics go to the one OpenTelemetry context of the process. Without such a context, the meter of the API does nothing.
  * The gauges have the value of each alarm, thus a saved query of a metric store can give the same alarm with `ALARM_QUERIES`.
  */
-import { ALARM_RULES, type AlarmChange, type AlarmKind, type AlarmNote, type ClaimAsk, type DoubleStarts, type MachineFacts, type SlotReport } from "@mark1russell7/runner-dispatch";
+import { ALARM_RULES, type AlarmChange, type AlarmKind, type AlarmNote, type ClaimAsk, type DoubleStarts, type MachineFacts, type SlotReport, type SpareReport } from "@mark1russell7/runner-dispatch";
 import { logs, metrics, SeverityNumber, type Meter } from "@opentelemetry/api";
 
 /** This constant is the name of the meter and of the logger of the dispatcher. */
@@ -15,6 +15,12 @@ export const MACHINE_ENDS_METRIC = "runner_dispatch.machine.ends";
 
 /** This constant is the name of the histogram of the time from the start of a machine to its first IPv4 address. */
 export const MACHINE_ADDRESS_METRIC = "runner_dispatch.machine.address.duration";
+
+/** This constant is the name of the histogram of the time from the request for a machine to the connection of its runner. */
+export const MACHINE_START_METRIC = "runner_dispatch.machine.start.duration";
+
+/** This constant is the name of the attribute that is `true` for a machine from a spare. The count of the histogram then gives the part of the starts with a spare. */
+export const MACHINE_SPARE_ATTRIBUTE = "runner_dispatch.machine.spare";
 
 /** This constant has the name of the gauge of the value of each alarm. */
 export const ALARM_METRICS: Readonly<Record<AlarmKind, string>> = Object.freeze({
@@ -97,6 +103,11 @@ export function dispatchMetrics(meter: DispatchMeter = metrics.getMeter(METER_NA
     unit: "s",
     advice: { explicitBucketBoundaries: [5, 10, 20, 30, 45, 60, 90, 120, 180, 300, 600] },
   });
+  const start = meter.createHistogram(MACHINE_START_METRIC, {
+    description: "The time from the request for a machine to the first read that shows its runner.",
+    unit: "s",
+    advice: { explicitBucketBoundaries: [5, 10, 20, 30, 45, 60, 90, 120, 180, 300, 600] },
+  });
   let values: AlarmValues = NO_ALARMS;
   meter
     .createObservableGauge(ALARM_METRICS["machines.unregistered"], {
@@ -115,6 +126,7 @@ export function dispatchMetrics(meter: DispatchMeter = metrics.getMeter(METER_NA
         ends.add(1, { [ATTRIBUTES.end]: each.end, ...sized(each.size), [ATTRIBUTES.address]: each.addressed === null ? "unknown" : each.addressed ? "present" : "absent" });
       }
       for (const each of facts.addresses) address.record(each.seconds, sized(each.size));
+      for (const each of facts.starts ?? []) start.record(each.seconds, { [MACHINE_SPARE_ATTRIBUTE]: each.spare, ...sized(each.size) });
     },
   };
 }
@@ -178,6 +190,42 @@ export function slotMetrics(prefix: string, meter: DispatchMeter = metrics.getMe
             : { "runner_dispatch.slot.epoch": slots.grant.epoch, "runner_dispatch.slot.seq": slots.grant.seq, "runner_dispatch.slot.count": slots.grant.slots }),
         },
       });
+    },
+  };
+}
+
+/** This constant has the names of the gauges of the spares: the count that the pass asked for, the ready ones and all of them. */
+export const SPARE_METRICS: Readonly<Record<"wanted" | "ready" | "total", string>> = Object.freeze({
+  wanted: "runner_dispatch.spare.wanted",
+  ready: "runner_dispatch.spare.ready",
+  total: "runner_dispatch.spare.total",
+});
+
+/** This type records the spares of each pass. */
+export interface SpareMetrics {
+  /** This method records what one pass did with the spares. */
+  record(spares: SpareReport): void;
+}
+
+/**
+ * This function makes the gauges of the spares. They have the counts of the last pass.
+ *
+ * @param meter - The meter. The default is the meter of the one OpenTelemetry context of the process.
+ * @returns The recorder of the spares
+ */
+export function spareMetrics(meter: DispatchMeter = metrics.getMeter(METER_NAME)): SpareMetrics {
+  let last: SpareReport | null = null;
+  const gauge = (key: keyof typeof SPARE_METRICS, description: string): void => {
+    meter.createObservableGauge(SPARE_METRICS[key], { description, unit: "{machine}" }).addCallback((result) => {
+      if (last !== null) result.observe(last[key]);
+    });
+  };
+  gauge("wanted", "The count of the spares that the dispatcher asked for, in the free slots.");
+  gauge("ready", "The count of the spares that a job can take.");
+  gauge("total", "The count of the spares, also those that start or leave. Each one uses the memory of its host.");
+  return {
+    record(spares) {
+      last = spares;
     },
   };
 }
