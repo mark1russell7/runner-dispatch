@@ -13,12 +13,12 @@ import {
   isMachineMeasure,
   summarizeMeasures,
   SUMMARY_LEVELS,
-  type DoubleStarts,
   type JobMeasure,
   type MachineMeasure,
 } from "@mark1russell7/runner-dispatch";
 import { errorMessage } from "@mark1russell7/text";
 import type { CliIo } from "./cli.ts";
+import { isJoined } from "./telemetry.ts";
 
 /** This text tells how to use the command. */
 export const MEASURES_USAGE: string = [
@@ -34,20 +34,6 @@ export const MEASURES_USAGE: string = [
   "Exit codes: 0 a summary or a count of 0, 1 a file that the command cannot read, 2 a bad command, 3 a count over 0,",
   "4 a count with no join: the logs have the starts of fewer than two dispatchers, or no start.",
 ].join("\n");
-
-/** This constant is the least count of dispatchers with a start that a count joins. */
-export const DOUBLE_STARTS_DISPATCHERS_MIN = 2;
-
-/**
- * This function tells if a count joins the starts of two dispatchers or more. A count with no join has no data.
- * One log of one dispatcher, an empty log and records with no job id give a count with no join.
- *
- * @param starts - The count of the double starts
- * @returns `true` when the count sees two dispatchers or more and one job or more
- */
-export function isJoined(starts: DoubleStarts): boolean {
-  return starts.dispatchers.length >= DOUBLE_STARTS_DISPATCHERS_MIN && starts.jobs > 0;
-}
 
 /** This record is a command: a summary of files, the help, or a bad command with its problem. */
 export type MeasuresCommand =

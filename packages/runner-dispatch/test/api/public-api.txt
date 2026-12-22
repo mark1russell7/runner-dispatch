@@ -36,6 +36,7 @@ type Dispatcher: build/index.d.ts#Dispatcher
 type DispatcherOptions: build/index.d.ts#DispatcherOptions
 type DoubleStart: build/index.d.ts#DoubleStart
 type DoubleStarts: build/index.d.ts#DoubleStarts
+type DoubleStartsStatus: build/index.d.ts#DoubleStartsStatus
 EMPTY_ALARMS: build/index.d.ts#EMPTY_ALARMS
 EMPTY_MEASURES: build/index.d.ts#EMPTY_MEASURES
 EMPTY_STATE: build/index.d.ts#EMPTY_STATE
@@ -157,6 +158,7 @@ isMoment: build/index.d.ts#isMoment
 isRepositoryName: build/ports.chunk.d.ts#isRepositoryName
 jobSpans: build/index.d.ts#jobSpans
 jobStarted: build/index.d.ts#jobStarted
+lifetimeOf: build/index.d.ts#lifetimeOf
 longestLife: build/index.d.ts#longestLife
 machineFacts: build/index.d.ts#machineFacts
 machineName: build/index.d.ts#machineName
@@ -582,6 +584,7 @@ interface DispatchStatus {
   readonly stopped: boolean | null;
   readonly runners: readonly RunnerStatus[];
   readonly queue: readonly QueueStatus[];
+  readonly doubleStarts?: DoubleStartsStatus | null;
 }
 
 ### build/index.d.ts#Dispatcher
@@ -599,6 +602,7 @@ interface DispatcherOptions<Signal extends StopSignal = StopSignal> {
   readonly source: JobSource<Signal>;
   readonly provider: MachineProvider<Signal>;
   readonly now: () => number;
+  readonly wall?: (() => number) | undefined;
   readonly suffix: () => string;
   readonly stopped: (signal: Signal) => boolean | Promise<boolean>;
   readonly firstList?: ((path: string, signal: Signal) => string | null | Promise<string | null>) | undefined;
@@ -617,7 +621,14 @@ interface DoubleStarts {
   readonly dispatchers: readonly string[];
   readonly jobs: number;
   readonly count: number;
+  readonly unproven: number;
   readonly doubles: readonly DoubleStart[];
+}
+
+### build/index.d.ts#DoubleStartsStatus
+interface DoubleStartsStatus {
+  readonly count: number;
+  readonly dispatchers: readonly string[];
 }
 
 ### build/index.d.ts#EMPTY_ALARMS
@@ -811,6 +822,7 @@ interface MachineMeasure {
   readonly run: RunKey;
   readonly asked: number | null;
   readonly jobId?: number;
+  readonly epoch?: number;
   readonly made: Moment | null;
   readonly registered: Moment | null;
   readonly started: Moment | null;
@@ -948,6 +960,7 @@ interface PassFailure {
 interface PassReport {
   readonly at: number;
   readonly read: number;
+  readonly epoch?: number;
   readonly listed: boolean;
   readonly viewed: readonly string[];
   readonly jobs: readonly JobSight[];
@@ -1169,6 +1182,12 @@ export declare function jobSpans(record: JobMeasure): JobSpans;
 
 ### build/index.d.ts#jobStarted
 export declare function jobStarted(args: readonly string[], environment: JobEnvironment, read: (path: string) => string): JobStartedResult;
+
+### build/index.d.ts#lifetimeOf
+export declare function lifetimeOf(record: MachineMeasure): {
+  readonly from: number;
+  readonly to: number;
+} | null;
 
 ### build/index.d.ts#longestLife
 export declare function longestLife(times: MachineTimes): LongestLife;

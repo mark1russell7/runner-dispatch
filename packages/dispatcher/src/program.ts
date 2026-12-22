@@ -12,6 +12,7 @@ import {
   type AlarmChange,
   type AlarmState,
   type DispatchSettings,
+  type DispatchStatus,
   type JobMeasure,
   type JobSpans,
   type MachineMeasure,
@@ -30,12 +31,14 @@ import { checkPrivileges, createProxmoxClient, isProxmoxToken, proxmoxUrlProblem
 import { lint } from "@mark1russell7/service";
 import type { Clock, Finding, Lifecycle, ProcessPort, Scenario, ServiceBuilder, ServiceDescription } from "@mark1russell7/service";
 import { probeServer } from "@mark1russell7/service/http";
+import { metrics } from "@opentelemetry/api";
 import type { ProcedureHost } from "@procedures/peer";
 import { declare, dispatcherFor, loopProblems, PROFILES, withDrain, type LoopTimes, type RoundParts, type RoundResult } from "./index.ts";
 import { dispatcherModule } from "./procedures.ts";
 import { createAlarmPush, type AlarmPush } from "./push.ts";
+import { doubleStartWatch, startBook, type DoubleStartWatch, type PeerStarts } from "./starts.ts";
 import { STATUS_DEFAULT_HOST, statusHost } from "./status-host.ts";
-import { dispatchMetrics, emitAlarmEvent, NO_ALARMS, type AlarmValues, type DispatchMeter, type DispatchMetrics } from "./telemetry.ts";
+import { dispatchMetrics, emitAlarmEvent, METER_NAME, NO_ALARMS, observeDoubleStarts, type AlarmValues, type DispatchMeter, type DispatchMetrics } from "./telemetry.ts";
 
 const s = (value: number) => ({ value, unit: "s" });
 
@@ -147,6 +150,14 @@ export interface Program {
   readonly status: ProgramStatus | null;
   /** This field tells where the push of an alarm goes, or `null` for no push. */
   readonly push: ProgramPush | null;
+  /** This field tells where the program reads the starts of the other dispatchers, or `null` for no live count of the double starts. */
+  readonly doubleStarts: ProgramDoubleStarts | null;
+}
+
+/** This record names the other dispatchers of the live count of the double starts. */
+export interface ProgramDoubleStarts {
+  /** This list has the base URL of the status host of each peer, for example `http://192.0.2.7:9465/api`. */
+  readonly peers: readonly string[];
 }
 
 /** This record tells where the push of an alarm goes. The topic of ntfy is a secret, thus it is not in the document. */
@@ -168,7 +179,7 @@ export interface Secrets {
   readonly ntfy?: string | null;
 }
 
-const PROGRAM_KEYS: readonly string[] = ["format", "rules", "times", "settings", "loop", "profile", "drain", "stop", "github", "proxmox", "folder", "probes", "status", "push"];
+const PROGRAM_KEYS: readonly string[] = ["format", "rules", "times", "settings", "loop", "profile", "drain", "stop", "github", "proxmox", "folder", "probes", "status", "push", "doubleStarts"];
 
 /**
  * This constant is the longest drain of a program, in seconds.
@@ -181,6 +192,9 @@ const PROXMOX_KEYS: readonly string[] = ["url", "pool", "sizes", "files", "vmids
 const PROBES_KEYS: readonly string[] = ["host", "port"];
 const STATUS_KEYS: readonly string[] = ["host", "port"];
 const PUSH_KEYS: readonly string[] = ["server"];
+const DOUBLE_STARTS_KEYS: readonly string[] = ["peers"];
+/** This constant is the most peers of the live count of the double starts. */
+export const MAX_PEERS = 8;
 /** These are the characters of a topic of ntfy that the procedure `notify.send` takes. */
 const NTFY_TOPIC = /^[A-Za-z0-9_-]{1,64}$/;
 const LOOP_KEYS: readonly string[] = ["sleep", "bound", "retry", "retryMax", "close"];
@@ -309,6 +323,23 @@ function readPush(value: unknown, problems: string[]): ProgramPush | null {
   return { server: typeof server === "string" ? server.replace(/\/+$/, "") : null };
 }
 
+/** This function tells if a value is the base URL of a procedures host: an http or https URL with no query and no user. */
+const isHostUrl = (value: unknown): value is string => typeof value === "string" && /^https?:\/\/[^\s/?#@]+(\/[^\s?#]*)?$/.test(value);
+
+function readDoubleStarts(value: unknown, problems: string[]): ProgramDoubleStarts | null {
+  if (value === undefined || value === null) return null;
+  if (!isRecord(value)) {
+    problems.push("The field doubleStarts is not an object.");
+    return null;
+  }
+  problems.push(...unknownKeys(value, DOUBLE_STARTS_KEYS, "field doubleStarts"));
+  const peers: readonly unknown[] = Array.isArray(value["peers"]) ? value["peers"] : [];
+  if (peers.length < 1 || peers.length > MAX_PEERS || !peers.every(isHostUrl)) {
+    problems.push(`The field doubleStarts.peers is not a list of 1 to ${MAX_PEERS} http or https URLs with no query and no user.`);
+  }
+  return { peers: peers.map((peer) => String(peer).replace(/\/+$/, "")) };
+}
+
 function readLoop(value: unknown, problems: string[]): LoopTimes | null {
   if (!isRecord(value)) {
     problems.push("The field loop is not an object.");
@@ -367,6 +398,7 @@ export function parseProgram(value: unknown): Result<Program> {
     problems.push(`The field status.port is the port of the probes: ${status.port}. Give each server its own port.`);
   }
   const push = readPush(value["push"], problems);
+  const doubleStarts = readDoubleStarts(value["doubleStarts"], problems);
   if (settings.ok && proxmox !== null) {
     for (const size of settings.settings.sizes) {
       if (!Object.hasOwn(proxmox.sizes, size)) problems.push(`The size ${size} of the settings has no template in the field proxmox.sizes.`);
@@ -392,6 +424,7 @@ export function parseProgram(value: unknown): Result<Program> {
       probes,
       status,
       push,
+      doubleStarts,
     },
   };
 }
@@ -461,6 +494,10 @@ export interface ProgramPorts {
   readonly meter?: DispatchMeter | undefined;
   /** This clock is for a test. The default is the clock of the platform. */
   readonly clock?: Clock | undefined;
+  /** This function is for a test. It gives the wall time in milliseconds of the Unix epoch. The default is `Date.now`. */
+  readonly wall?: (() => number) | undefined;
+  /** This function is for a test. It reads the starts of one peer. The default is a call over HTTP. */
+  readonly peerStarts?: PeerStarts | undefined;
   /** This process is for a test. The default is the process of Node.js. */
   readonly process?: ProcessPort | undefined;
   /** This function is for a test. It gives the random numbers of the jitter. */
@@ -484,6 +521,8 @@ export interface Prepared {
   readonly alarms: () => AlarmValues;
   /** This function waits until each push of an alarm that started has its end. */
   readonly pushes: () => Promise<void>;
+  /** This field is the live count of the double starts, or `null` for a program with no field `doubleStarts`. */
+  readonly doubleStarts: DoubleStartWatch | null;
   /** This field is the read-only HTTP host of the procedures, or `null` for a program with no field `status`. The service starts it. */
   readonly status: ProcedureHost | null;
 }
@@ -545,6 +584,8 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
   const problem = (text: string): void => ports.log({ event: "problem", text });
   let push: AlarmPush | null = null;
   let host: ProcedureHost | null = null;
+  const book = startBook();
+  const watch = program.doubleStarts === null ? null : doubleStartWatch({ peers: program.doubleStarts.peers, own: book, read: ports.peerStarts, problem });
   if (program.push !== null) {
     const topic = secrets.ntfy ?? null;
     if (topic === null) return { ok: false, problems: [`The variable ${SECRET_VARIABLES.ntfy} is not set.`] };
@@ -592,13 +633,18 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
         const alarm = noteAlarms(alarms, report);
         alarms = alarm.state;
         values = alarm.values;
-        recorder ??= dispatchMetrics(ports.meter);
+        if (recorder === null) {
+          recorder = dispatchMetrics(ports.meter);
+          if (watch !== null) observeDoubleStarts(ports.meter ?? metrics.getMeter(METER_NAME), () => watch.last());
+        }
         recorder.record(facts, alarm);
         for (const change of alarm.changes) {
           ports.log({ event: "alarm", alarm: change });
           emitAlarmEvent(change, program.settings.prefix);
         }
         push?.note(alarm, report.at);
+        book.note(note);
+        watch?.note(report.at);
         for (const record of note.machines) ports.log({ event: "machine-measure", record, spans: machineSpans(record) });
         for (const record of note.jobs) ports.log({ event: "job-measure", record, spans: jobSpans(record) });
         if (note.peers !== undefined) ports.log({ event: "peer-measure", record: note.peers });
@@ -610,6 +656,7 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
         ports.log({ event: "pass", report: rest, machines: lives.length, jobs: jobs.length });
       },
       clock: ports.clock,
+      wall: ports.wall,
       suffix: ports.suffix,
     };
     // The host of the procedures reads the same dispatcher as the loop. Thus a status tells the state of the last pass.
@@ -624,7 +671,12 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
     });
     if (program.probes !== null) builder = builder.healthServer(probeServer({ host: program.probes.host, port: program.probes.port, server_retry_after: s(1) }));
     if (program.status !== null && dispatcher !== undefined) {
-      host = statusHost({ module: dispatcherModule(dispatcher, { alarms: () => values }), host: program.status.host, port: program.status.port });
+      const status = (): DispatchStatus => {
+        if (watch === null) return dispatcher.status();
+        const last = watch.last();
+        return { ...dispatcher.status(), doubleStarts: last === null ? null : { count: last.count, dispatchers: last.dispatchers } };
+      };
+      host = statusHost({ module: dispatcherModule({ status }, { alarms: () => values }, book), host: program.status.host, port: program.status.port });
       builder = host.declare(builder);
     }
   } catch (error) {
@@ -639,7 +691,7 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
   if (violated.length > 0) {
     return { ok: false, problems: violated.map((finding) => `The declaration violates the rule ${finding.rule} at ${finding.scope}.`) };
   }
-  return { ok: true, value: { builder, parts, description, findings, group, alarms: () => values, pushes: async () => push?.settled(), status: host } };
+  return { ok: true, value: { builder, parts, description, findings, group, alarms: () => values, pushes: async () => push?.settled(), doubleStarts: watch, status: host } };
 }
 
 /**

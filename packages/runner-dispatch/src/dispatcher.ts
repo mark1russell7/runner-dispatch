@@ -34,6 +34,11 @@ export interface DispatcherOptions<Signal extends StopSignal = StopSignal> {
   readonly provider: MachineProvider<Signal>;
   /** This function gives the time, in milliseconds of a clock that does not go back. */
   readonly now: () => number;
+  /**
+   * This optional function gives the wall time, in milliseconds of the Unix epoch. The clock of `now` starts at a different time in each process.
+   * With the wall time, a record of a machine tells when its times were, thus the records of two dispatchers have one clock.
+   */
+  readonly wall?: (() => number) | undefined;
   /** This function gives the last part of the name of a new machine: 8 digits of base 16, different at each use. */
   readonly suffix: () => string;
   /** This function reads the stop switch. It gives `true` when the switch is on. It gets the signal of the pass, as each port does. */
@@ -120,6 +125,8 @@ export interface PassReport {
   readonly at: number;
   /** This field is the time at the end of the reads of the pass, in milliseconds. The facts of the pass are from a time from `at` to `read`. */
   readonly read: number;
+  /** This optional field is the wall time at the time 0 of the clock of the dispatcher, in milliseconds of the Unix epoch. It is there only with `wall` in the options. */
+  readonly epoch?: number;
   /** This field is `true` when the pass read the machines of the provider. */
   readonly listed: boolean;
   /** This list has each repository that the pass read the view of. */
@@ -269,6 +276,7 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
 
   const once = async (signal: Signal): Promise<PassReport> => {
     const at = options.now();
+    const wall = options.wall?.();
     const failures: PassFailure[] = [];
     const fail = (request: PassRequest, target: string, error: unknown, secret?: string): void => {
       failures.push({ request, target, text: reasonOf(error, secret) });
@@ -426,6 +434,7 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
     const report: PassReport = {
       at,
       read,
+      ...(wall === undefined ? {} : { epoch: Math.round(wall - at) }),
       listed: machines !== null,
       viewed,
       jobs,

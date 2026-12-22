@@ -120,6 +120,8 @@ export interface Options {
   readonly onError?: ((error: unknown, failures: number) => void) | undefined;
   /** This clock is the clock of the loop and of the dispatcher. Give the same clock to `run()`. The default is `realClock`. */
   readonly clock?: Clock | undefined;
+  /** This function gives the wall time in milliseconds of the Unix epoch. The records of two dispatchers then have one clock. The default is `Date.now`. */
+  readonly wall?: (() => number) | undefined;
   /** This function gives the random numbers of the jitter, from 0 up to 1. The default is `Math.random`. */
   readonly random?: (() => number) | undefined;
   /** This function gives the last part of the name of a new machine. The default is `randomSuffix`. */
@@ -157,7 +159,7 @@ const failureText = (failures: readonly PassFailure[]): string => {
  * @throws RangeError when the trust rules, the times of a machine or the settings are not valid
  */
 export const dispatcherFor = (
-  options: Pick<Options, "rules" | "times" | "settings" | "source" | "provider" | "stopped" | "firstList" | "clock" | "suffix">,
+  options: Pick<Options, "rules" | "times" | "settings" | "source" | "provider" | "stopped" | "firstList" | "clock" | "wall" | "suffix">,
 ): Dispatcher<AbortSignal> => {
   const clock = options.clock ?? realClock;
   return createDispatcher<AbortSignal>({
@@ -167,6 +169,7 @@ export const dispatcherFor = (
     source: options.source,
     provider: options.provider,
     now: () => clock.now(),
+    wall: options.wall ?? Date.now,
     suffix: options.suffix ?? randomSuffix,
     stopped: options.stopped,
     firstList: options.firstList,
@@ -247,13 +250,14 @@ export const declare = (options: Options): ServiceBuilder => {
 };
 
 export { ALARMS_PATH, alarmsProcedure, dispatcherModule, STATUS_PATH, statusProcedure, type AlarmSource, type AlarmStatus, type StatusSource } from "./procedures.ts";
+export { doubleStartWatch, startBook, STARTS_PATH, startsProcedure, type DoubleStartWatch, type StartBook, type StartSource } from "./starts.ts";
 export { diagnosticLogger, STATUS_BASE_PATH, STATUS_CALL_LIMIT_MS, STATUS_DEFAULT_HOST, STATUS_HOST, statusHost, type StatusHostOptions } from "./status-host.ts";
 
 /** This constant is the default count of passes of a round, at most. */
 export const ROUND_PASSES = 30;
 
 /** This type has the parts of a dispatcher for a round: the options of the service, with no loop and no profile. */
-export type RoundParts = Pick<Options, "rules" | "times" | "settings" | "source" | "provider" | "stopped" | "firstList" | "onReport" | "clock" | "suffix">;
+export type RoundParts = Pick<Options, "rules" | "times" | "settings" | "source" | "provider" | "stopped" | "firstList" | "onReport" | "clock" | "wall" | "suffix">;
 
 /** These are the options of a round. */
 export interface RoundOptions extends RoundParts {
@@ -330,6 +334,7 @@ export const round = async (options: RoundOptions, signal: AbortSignal): Promise
     source: options.source,
     provider: options.provider,
     now: () => clock.now(),
+    wall: options.wall ?? Date.now,
     suffix: options.suffix ?? randomSuffix,
     stopped: options.stopped,
     firstList: options.firstList,

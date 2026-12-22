@@ -225,6 +225,7 @@ The entry `src/program.ts` joins the parts into one program. A program is one do
 - The field `proxmox.macPrefix` is optional, for example `"02:72:64"`. Each machine then gets a fixed MAC address from its VMID, and a DHCP server gives the same VMID the same lease. Use it with `proxmox.vmids`. The token then also needs the privilege `VM.Config.Network` on the pool.
 - The field `push` is optional. Refer to [the push of an alarm](#the-push-of-an-alarm).
 - The field `probes` is optional. It starts a probe server of `@mark1russell7/service/http` on its port, with the default host `127.0.0.1`.
+- The field `doubleStarts` is optional. It starts [the live count of the double starts](#the-live-count-of-the-double-starts).
 - The field `status` is optional. It starts [the status host](#the-status-host) on its port, with the default host `127.0.0.1`. Its port is not the port of the probes.
 
 The secrets come from the environment: `RUNNER_DISPATCH_GITHUB_TOKEN` and `RUNNER_DISPATCH_PROXMOX_TOKEN`. `readSecrets` names a variable in a problem, but not its value.
@@ -442,7 +443,7 @@ node src/measures-bin.ts dispatch.log --level 0.5 --level 0.95 > summary.json
 
 ### The count of the double starts
 
-With `--double-starts`, the command counts the jobs that got a machine from two dispatchers. Give it the logs of each dispatcher:
+With `--double-starts`, the command counts the jobs that had machines of two dispatchers at one time. Give it the logs of each dispatcher:
 
 ```sh
 node src/measures-bin.ts --double-starts first.log second.log > double-starts.json
@@ -470,6 +471,22 @@ The output of the procedure has the field `joined`. Its value is `false` for a c
 
 - The gauge `runner_dispatch.double_starts` gives the count. It gives no value for a count with no join.
 - The gauge `runner_dispatch.double_starts.dispatchers` gives the count of the dispatchers with a start. An alert on a value under 2 finds a count with no data.
+
+### The live count of the double starts
+
+A program with the field `doubleStarts` counts the double starts while it operates. The field names the status host of each other dispatcher:
+
+```json
+"doubleStarts": { "peers": ["http://192.0.2.7:9465/api"] }
+```
+
+- Each dispatcher keeps the records of its last 512 starts in memory. The procedure `dispatcher.starts` gives them on the status host.
+- After a pass, the program reads the starts of its peers, one time for each minute. A pass does not wait for the read.
+- The field `doubleStarts` of `dispatcher.status` has the count and the dispatchers of the last read. The two gauges have the same values.
+- The program writes a line `problem` for each new double start, and for each peer that gives no answer.
+- A peer with no answer gives no starts. Then the gauge of the count gives no value, and the gauge of the dispatchers is under 2.
+- The count compares wall times. Keep the clocks of the hosts in step, for example with NTP.
+- The memory of the starts ends with the process. The logs keep each record, thus the command above gives the count of a longer time.
 
 ## The probe of a credential
 

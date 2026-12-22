@@ -39,6 +39,11 @@ export interface MachineMeasure {
   readonly asked: number | null;
   /** This optional field is the id of the queued job that the dispatcher asked the machine for. An adopted machine does not have it. */
   readonly jobId?: number;
+  /**
+   * This optional field is the wall time at the time 0 of the clock of the dispatcher, in milliseconds of the Unix epoch.
+   * A time of the record plus this field is a wall time. Without it, no reader can compare the times with the times of another dispatcher.
+   */
+  readonly epoch?: number;
   /** This field is the time that the machine operated. */
   readonly made: Moment | null;
   /** This field is the time that the runner of the machine connected. */
@@ -226,6 +231,7 @@ export function noteReport(state: MeasureState, report: PassReport): MeasureNote
       run: { repository: record.repository, runId: record.runId, runAttempt: record.runAttempt },
       asked: ask.at,
       ...(ask.jobId === undefined ? {} : { jobId: ask.jobId }),
+      ...(report.epoch === undefined ? {} : { epoch: report.epoch }),
       made: null,
       registered: null,
       started: null,
@@ -244,6 +250,7 @@ export function noteReport(state: MeasureState, report: PassReport): MeasureNote
       size: life?.machine.size ?? null,
       run: step.run,
       asked: null,
+      ...(report.epoch === undefined ? {} : { epoch: report.epoch }),
       made: null,
       registered: null,
       started: null,
@@ -468,6 +475,7 @@ export function isMachineMeasure(value: unknown): value is MachineMeasure {
   if (run === null || !isRepositoryName(run.repository) || !isId(run.runId) || !isId(run.runAttempt)) return false;
   if (record.asked !== null && !isTime(record.asked)) return false;
   if (record.jobId !== undefined && !isId(record.jobId)) return false;
+  if (record.epoch !== undefined && !isTime(record.epoch)) return false;
   if (record.end !== null && !(MACHINE_EVENTS as readonly unknown[]).includes(record.end)) return false;
   if (record.address !== undefined && record.address !== null && !(isTime(record.address) && record.address >= 0)) return false;
   return [record.made, record.registered, record.started, record.ended, record.destroyed].every(isMomentOrNull);

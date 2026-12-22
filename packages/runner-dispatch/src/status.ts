@@ -88,6 +88,14 @@ export interface QueueStatus {
   readonly trust: Admission | null;
 }
 
+/** This record is the last live count of the double starts of a dispatcher and its peers. */
+export interface DoubleStartsStatus {
+  /** This field is the count of the jobs that had machines of two dispatchers at one time. The value 0 is the correct value. */
+  readonly count: number;
+  /** This list has the prefix of each dispatcher with a start in the count. A list with one name or none is a count with no data. */
+  readonly dispatchers: readonly string[];
+}
+
 /** This record is the status of a dispatcher: each runner machine, its job and its trust, and the jobs that wait or are held. */
 export interface DispatchStatus {
   /** This field is the format id `dispatch-status/1`. */
@@ -100,6 +108,8 @@ export interface DispatchStatus {
   readonly runners: readonly RunnerStatus[];
   /** This list has the queued jobs that got no machine in the last pass, by run. */
   readonly queue: readonly QueueStatus[];
+  /** This optional field is the live count of the double starts. A host with peers adds it. It is `null` before the first count. */
+  readonly doubleStarts?: DoubleStartsStatus | null;
 }
 
 /** This record has the facts of the last pass of a dispatcher that the status reads. A report of a pass has the first four fields. */

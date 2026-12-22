@@ -130,6 +130,7 @@ export {
   type Admission,
   type Admitted,
   type DispatchStatus,
+  type DoubleStartsStatus,
   type LastPass,
   type NotAdmitted,
   type QueueStatus,
@@ -191,6 +192,7 @@ export {
 } from "./summary.ts";
 export {
   countDoubleStarts,
+  lifetimeOf,
   dispatcherOf,
   DOUBLE_STARTS_FORMAT,
   isJobStart,

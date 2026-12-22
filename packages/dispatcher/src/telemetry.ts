@@ -4,7 +4,7 @@
  * The metrics go to the one OpenTelemetry context of the process. Without such a context, the meter of the API does nothing.
  * The gauges have the value of each alarm, thus a saved query of a metric store can give the same alarm with `ALARM_QUERIES`.
  */
-import { ALARM_RULES, type AlarmChange, type AlarmKind, type AlarmNote, type MachineFacts } from "@mark1russell7/runner-dispatch";
+import { ALARM_RULES, type AlarmChange, type AlarmKind, type AlarmNote, type DoubleStarts, type MachineFacts } from "@mark1russell7/runner-dispatch";
 import { logs, metrics, SeverityNumber, type Meter } from "@opentelemetry/api";
 
 /** This constant is the name of the meter and of the logger of the dispatcher. */
@@ -117,4 +117,70 @@ export function dispatchMetrics(meter: DispatchMeter = metrics.getMeter(METER_NA
       for (const each of facts.addresses) address.record(each.seconds, sized(each.size));
     },
   };
+}
+
+/** This constant is the name of the metric of the count, in the names of the OpenTelemetry semantic conventions. */
+export const DOUBLE_STARTS_METRIC = "runner_dispatch.double_starts";
+
+/** This constant is the name of the metric of the count of the dispatchers with a start in the logs. */
+export const DOUBLE_STARTS_DISPATCHERS_METRIC = "runner_dispatch.double_starts.dispatchers";
+
+/** This constant is the least count of dispatchers with a start that a count joins. */
+export const DOUBLE_STARTS_DISPATCHERS_MIN = 2;
+
+/**
+ * This function tells if a count joins the starts of two dispatchers or more. A count with no join has no data.
+ * One log of one dispatcher, an empty log and records with no job id give a count with no join.
+ *
+ * @param starts - The count of the double starts
+ * @returns `true` when the count sees two dispatchers or more and one job or more
+ */
+export function isJoined(starts: DoubleStarts): boolean {
+  return starts.dispatchers.length >= DOUBLE_STARTS_DISPATCHERS_MIN && starts.jobs > 0;
+}
+
+/** This type is the part of an observable gauge of OpenTelemetry that the metric uses. */
+export interface GaugeResult {
+  /** This method records one value. */
+  observe(value: number): void;
+}
+
+/** This type is the part of a meter of OpenTelemetry that the metric uses. The meter of `@opentelemetry/api` has this shape. */
+export interface GaugeMeter {
+  /** This method makes an observable gauge. */
+  createObservableGauge(
+    name: string,
+    options: { readonly description: string; readonly unit: string },
+  ): { addCallback(callback: (result: GaugeResult) => void): void };
+}
+
+/**
+ * This function adds the metrics of the count to a meter: two observable gauges.
+ * The gauge of the count has the unit `{job}`. It records no value for a count with no join.
+ * The gauge of the dispatchers with a start has the unit `{dispatcher}`. An alert on a value under 2 finds a count with no data.
+ *
+ * At each collection, the gauges read the last count. They record no value before the first count.
+ *
+ * @param meter - The meter, for example the meter of the one OpenTelemetry context of the process
+ * @param read - This function gives the last count, or `null` when there is no count
+ */
+export function observeDoubleStarts(meter: GaugeMeter, read: () => DoubleStarts | null): void {
+  meter
+    .createObservableGauge(DOUBLE_STARTS_METRIC, {
+      description: "The count of the jobs that had machines of two dispatchers or more at one time. The value 0 is the correct value.",
+      unit: "{job}",
+    })
+    .addCallback((result) => {
+      const last = read();
+      if (last !== null && isJoined(last)) result.observe(last.count);
+    });
+  meter
+    .createObservableGauge(DOUBLE_STARTS_DISPATCHERS_METRIC, {
+      description: "The count of the dispatchers with a start in the logs of the count. A value under 2 is a count with no data.",
+      unit: "{dispatcher}",
+    })
+    .addCallback((result) => {
+      const last = read();
+      if (last !== null) result.observe(last.dispatchers.length);
+    });
 }

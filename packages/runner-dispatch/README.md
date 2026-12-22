@@ -664,7 +664,7 @@ A property test holds the bounds: for random times and random spans that hold th
 
 ### The double starts
 
-A double start is a job that got a machine from two dispatchers or more. `countDoubleStarts` counts them in the records `machine-measure/1` of the dispatchers. It is a function with no effect.
+A double start is a job that had machines of two dispatchers or more at one time. `countDoubleStarts` counts them in the records `machine-measure/1` of the dispatchers. It is a function with no effect.
 
 ```ts
 import { countDoubleStarts, isMachineMeasure } from "@mark1russell7/runner-dispatch";
@@ -680,6 +680,9 @@ starts.doubles; // [{ run, jobId: 7, starts: [{ dispatcher: "rda", machine: "rda
 - The runner of a machine can take a different job of its run. The id tells the job that the machine was for.
 - The dispatcher of a machine is the prefix of its name. Each dispatcher has its own prefix.
 - Two machines of one dispatcher for one job are not a double start: a machine that fails gets a new machine.
+- Two machines whose lives do not overlap are not a double start. `lifetimeOf` gives the life of a machine on the wall clock.
+- A record has the field `epoch` when the dispatcher has the option `wall`. The clock of `now` starts at a different time in each process.
+- A record with no `epoch` cannot show that its life does not overlap. The count keeps its job, and the field `unproven` counts such jobs.
 - A record with no `jobId`, an adopted machine and a request that the provider did not make are not starts.
 - A record of a machine that two logs have counts one time.
 
