@@ -9,7 +9,7 @@ import type { MachineRequest } from "@mark1russell7/runner-dispatch";
 import { createFolderProvider } from "@mark1russell7/runner-dispatch/folder";
 import type { FakeFolders } from "@mark1russell7/runner-dispatch/testing";
 import type { StarterStore } from "./folders.ts";
-import type { Secrets } from "./program.ts";
+import type { ProgramPorts, Secrets } from "./program.ts";
 
 /** This constant is the repository of the tests. */
 export const REPO = "octo/app";
@@ -63,6 +63,14 @@ export const wireOf =
 
 /** This transport refuses each exchange. A test that must send nothing to Proxmox VE uses it. */
 export const noProxmox: ProxmoxTransport<AbortSignal> = () => Promise.reject(new Error("The test sends nothing to Proxmox VE."));
+
+/** This record has the ports of the Apps for a program with no App. */
+export const NO_APPS: Pick<ProgramPorts, "githubApp" | "appKey"> = {
+  githubApp: () => {
+    throw new Error("The test has no App.");
+  },
+  appKey: () => Promise.reject(new Error("The test reads no key.")),
+};
 
 /** This record is a GitHub API from a script, with each request that it got. */
 export interface ScriptedGitHub {

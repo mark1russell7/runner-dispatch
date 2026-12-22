@@ -1,6 +1,8 @@
+import type { KeyObject } from "node:crypto";
 import {
   EMPTY_ALARMS,
   EMPTY_MEASURES,
+  foldName,
   jobSpans,
   machineFacts,
   machineSpans,
@@ -32,8 +34,11 @@ import { metrics } from "@opentelemetry/api";
 import type { ProcedureHost } from "@procedures/peer";
 import { declare, dispatcherFor, loopProblems, PROFILES, withDrain, type LoopTimes, type RoundParts } from "./index.ts";
 import { askArbiter, CLAIM_TIMEOUT_MS, type ClaimCall } from "./claims.ts";
-import type { GitHubWait } from "./github-calls.ts";
+import { neededPermissions, routedGitHubApi, type AppCheck, type GitHubApp } from "./app-credential.ts";
+import { TOKEN_CREDENTIAL, type GitHubWait } from "./github-calls.ts";
+import { hiddenTexts } from "./hidden.ts";
 import { emitLogLine, type LogLine } from "./log-line.ts";
+import type { Permission } from "./probe.ts";
 import { dispatcherModule } from "./procedures.ts";
 import { createAlarmPush, type AlarmPush } from "./push.ts";
 import { doubleStartWatch, startBook, type DoubleStartWatch, type PeerStarts } from "./starts.ts";
@@ -83,6 +88,11 @@ export interface ProgramGitHub {
   readonly runnerGroup: number | null;
   /** This field is `true` when the runner group can admit a public repository. */
   readonly publicRepositories: boolean;
+  /**
+   * This list has the installation of a GitHub App of each owner that has one. The requests of each other owner use the token of the
+   * environment. The list is empty for a program with only that token.
+   */
+  readonly apps: readonly GitHubApp[];
 }
 
 /** This record tells how the program makes machines on Proxmox VE. */
@@ -191,8 +201,10 @@ export type Result<T> = { readonly ok: true; readonly value: T } | { readonly ok
 
 /** This record has the secrets of a program. */
 export interface Secrets {
-  /** This field is the token of the REST API of GitHub. */
-  readonly github: string;
+  /** This field is the token of the REST API of GitHub. It is `null` for a program whose owners each have an App. */
+  readonly github: string | null;
+  /** This map has the private key of each App, by the path of its file. It is absent for a program with no App. */
+  readonly appKeys?: ReadonlyMap<string, KeyObject>;
   /** This field is the API token of Proxmox VE, as `USER@REALM!TOKENID=SECRET`. It is `null` for a program with the folder provider. */
   readonly proxmox: string | null;
   /** This field is the topic of ntfy. It is absent or `null` for a program with no field `push`. */
@@ -207,7 +219,12 @@ const PROGRAM_KEYS: readonly string[] = ["format", "rules", "times", "settings",
  */
 export const MAX_DRAIN = 60;
 const FOLDER_KEYS: readonly string[] = ["root"];
-const GITHUB_KEYS: readonly string[] = ["url", "organization", "runnerGroup", "publicRepositories"];
+const GITHUB_KEYS: readonly string[] = ["url", "organization", "runnerGroup", "publicRepositories", "apps"];
+const APP_KEYS: readonly string[] = ["owner", "app", "installation", "key"];
+/** This constant is the most Apps of a program. */
+export const MAX_APPS = 16;
+/** This is the form of the name of a user or of an organization of GitHub. */
+const OWNER_NAME = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 const PROXMOX_KEYS: readonly string[] = ["url", "pool", "sizes", "files", "vmids", "macPrefix", "memory"];
 const PROBES_KEYS: readonly string[] = ["host", "port"];
 const STATUS_KEYS: readonly string[] = ["host", "port"];
@@ -239,6 +256,46 @@ const unknownKeys = (record: Readonly<Record<string, unknown>>, keys: readonly s
 /** This function gives the problems of a document of a part, each with the name of the part. */
 const within = (part: string, problems: readonly string[]): string[] => problems.map((problem) => `${part}: ${problem}`);
 
+function readApps(value: unknown, problems: string[]): readonly GitHubApp[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || value.length < 1 || value.length > MAX_APPS) {
+    problems.push(`The field github.apps is not a list of 1 to ${String(MAX_APPS)} Apps.`);
+    return [];
+  }
+  const apps = value.map((each: unknown, index): GitHubApp => {
+    const where = `field github.apps[${String(index)}]`;
+    const record = isRecord(each) ? each : {};
+    if (!isRecord(each)) problems.push(`The ${where} is not an object.`);
+    else {
+      problems.push(...unknownKeys(record, APP_KEYS, where));
+      if (typeof record["owner"] !== "string" || !OWNER_NAME.test(record["owner"])) problems.push(`The ${where}.owner is not a name of GitHub.`);
+      if (!isWhole(record["app"], 1, Number.MAX_SAFE_INTEGER)) problems.push(`The ${where}.app is not the id of an App: a whole number from 1.`);
+      if (!isWhole(record["installation"], 1, Number.MAX_SAFE_INTEGER)) problems.push(`The ${where}.installation is not the id of an installation: a whole number from 1.`);
+      // The value is not in the text: a key in place of its path is a usual mistake.
+      if (!isAbsolutePath(record["key"])) problems.push(`The ${where}.key is not the absolute path of the key file.`);
+    }
+    return { owner: String(record["owner"]), app: Number(record["app"]), installation: Number(record["installation"]), key: String(record["key"]) };
+  });
+  const owners = apps.map((each) => foldName(each.owner));
+  if (new Set(owners).size !== owners.length) problems.push("The field github.apps has two Apps for one owner.");
+  return apps;
+}
+
+/** This function gives the owners whose paths the program reads: the organization, and the owner of each served repository. */
+const ownersOf = (organization: string | null, repositories: readonly string[]): ReadonlySet<string> =>
+  new Set([...(organization === null ? [] : [organization]), ...repositories.map((each) => each.split("/")[0] ?? "")].map(foldName));
+
+/**
+ * This function tells if a program needs the token of the environment: when one of its owners has no App.
+ *
+ * @param program - The program
+ * @returns `true` when the program needs the token
+ */
+export function needsGitHubToken({ github, rules }: Pick<Program, "github" | "rules">): boolean {
+  const apps = new Set(github.apps.map((each) => foldName(each.owner)));
+  return [...ownersOf(github.organization, rules.repositories)].some((owner) => !apps.has(owner));
+}
+
 function readGitHub(value: unknown, problems: string[]): ProgramGitHub | null {
   if (!isRecord(value)) {
     problems.push("The field github is not an object.");
@@ -248,7 +305,7 @@ function readGitHub(value: unknown, problems: string[]): ProgramGitHub | null {
   const url = value["url"] ?? GITHUB_API_URL;
   if (typeof url !== "string" || !/^https:\/\/[^\s/?#@]+(\/[^\s?#]*)?$/.test(url)) problems.push("The field github.url is not an https URL with no query and no user.");
   const organization = value["organization"] ?? null;
-  if (organization !== null && (typeof organization !== "string" || !/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(organization))) {
+  if (organization !== null && (typeof organization !== "string" || !OWNER_NAME.test(organization))) {
     problems.push("The field github.organization is not a name of GitHub.");
   }
   const runnerGroup = value["runnerGroup"] ?? null;
@@ -263,6 +320,7 @@ function readGitHub(value: unknown, problems: string[]): ProgramGitHub | null {
     organization: typeof organization === "string" ? organization : null,
     runnerGroup: typeof runnerGroup === "number" ? runnerGroup : null,
     publicRepositories: publicRepositories === true,
+    apps: readApps(value["apps"], problems),
   };
 }
 
@@ -464,6 +522,12 @@ export function parseProgram(value: unknown): Result<Program> {
       problems.push("The settings have the field peers, but there is no field proxmox.vmids. Give each dispatcher its own range of VMIDs.");
     }
   }
+  if (github !== null && rules.ok) {
+    const owners = ownersOf(github.organization, rules.rules.repositories);
+    for (const { owner } of github.apps) {
+      if (OWNER_NAME.test(owner) && !owners.has(foldName(owner))) problems.push(`The field github.apps has an App for ${owner}, but the program serves no repository of ${owner}.`);
+    }
+  }
   if (problems.length > 0 || !rules.ok || !times.ok || !settings.ok || loop === null || github === null) return { ok: false, problems };
   return {
     ok: true,
@@ -488,8 +552,10 @@ export function parseProgram(value: unknown): Result<Program> {
   };
 }
 
-/** This record tells which secrets a program needs. A program needs the token of GitHub in each case. */
+/** This record tells which secrets of the environment a program needs. */
 export interface SecretNeeds {
+  /** This field is `false` when each owner of the program has an App, thus the program needs no token of GitHub. The default is `true`. */
+  readonly github?: boolean;
   /** This field is `true` when the program needs the token of Proxmox VE. */
   readonly proxmox: boolean;
   /** This field is `true` when the program needs the topic of ntfy. */
@@ -505,11 +571,11 @@ export interface SecretNeeds {
  * @returns The secrets, or each problem
  */
 export function readSecrets(env: Readonly<Record<string, string | undefined>>, needs: SecretNeeds = { proxmox: true }): Result<Secrets> {
-  const github = env[SECRET_VARIABLES.github];
+  const github = needs.github === false ? null : env[SECRET_VARIABLES.github];
   const proxmox = needs.proxmox ? env[SECRET_VARIABLES.proxmox] : null;
   const problems: string[] = [];
   if (github === undefined || github === "") problems.push(`The variable ${SECRET_VARIABLES.github} is not set.`);
-  else if (!isGitHubToken(github)) problems.push(`The variable ${SECRET_VARIABLES.github} is not a token: it has a space, a line break or a character that is not ASCII.`);
+  else if (github !== null && !isGitHubToken(github)) problems.push(`The variable ${SECRET_VARIABLES.github} is not a token: it has a space, a line break or a character that is not ASCII.`);
   if (proxmox === undefined || proxmox === "") problems.push(`The variable ${SECRET_VARIABLES.proxmox} is not set.`);
   else if (proxmox !== null && !isProxmoxToken(proxmox)) problems.push(`The variable ${SECRET_VARIABLES.proxmox} is not of the form USER@REALM!TOKENID=SECRET.`);
   const ntfy = needs.ntfy === true ? env[SECRET_VARIABLES.ntfy] : null;
@@ -519,10 +585,39 @@ export function readSecrets(env: Readonly<Record<string, string | undefined>>, n
   return { ok: true, value: { github, proxmox, ...(ntfy === null ? {} : { ntfy }) } };
 }
 
+/** This record has the options of the client of one App. */
+export interface AppGitHubOptions {
+  /** This field is the base URL of the REST API. */
+  readonly url: string;
+  readonly app: GitHubApp;
+  /** This field is the private key of the App. */
+  readonly key: KeyObject;
+  /** This function gives the wall time, in milliseconds of the Unix epoch. */
+  readonly wall: () => number;
+  /** This function gets each wait for the rate of GitHub one time, with the name of the credential. */
+  readonly onWait: (wait: GitHubWait, credential: string) => void;
+  /** This function gets each JWT and each token, before the client sends it. */
+  readonly onSecret: (text: string) => void;
+}
+
+/** This record is the client of one App. */
+export interface AppGitHub {
+  /** This field is the GitHub API with the token of the installation. */
+  readonly api: GitHubApi<AbortSignal>;
+  /** This function checks the installation: its account, its permissions, and that it gets a token. */
+  check(needed: readonly Permission[], signal: AbortSignal): Promise<AppCheck>;
+}
+
 /** These are the ports of a program: the clients of the two APIs, the stop file, the log, and the parts of a test. */
 export interface ProgramPorts {
   /** This function makes the client of the REST API of GitHub. The client gives each wait for the rate to `onWait`, one time. */
   readonly github: (options: { readonly url: string; readonly token: string; readonly onWait: (wait: GitHubWait) => void }) => GitHubApi<AbortSignal>;
+  /** This function makes the client of the REST API of GitHub for one App. The program uses it only with the field `github.apps`. */
+  readonly githubApp: (options: AppGitHubOptions) => AppGitHub;
+  /** This function reads the text of the key file of an App. It throws when others than the owner have access to the file. */
+  readonly appKey: (path: string) => Promise<string>;
+  /** This function gets each secret that the program makes while it operates. The output of the command then hides the secret. */
+  readonly secret?: ((text: string) => void) | undefined;
   /** This function makes the transport of the client of Proxmox VE, for its base URL. */
   readonly proxmox: (url: string) => ProxmoxTransport<AbortSignal>;
   /** This function makes the store of the folder provider, for its root folder. */
@@ -595,6 +690,13 @@ const quietFault = ({ first, slots, spares }: PassReport): string =>
 const secretTexts = ({ github, proxmox, ntfy }: Secrets): string[] =>
   [github, proxmox, proxmox?.slice(proxmox.indexOf("=") + 1), ntfy].filter((text) => typeof text === "string" && text !== "") as string[];
 
+/** This function makes the client of an App. A program with no key of the App gets no client. */
+const openApp = (program: Program, app: GitHubApp, secrets: Secrets, ports: ProgramPorts, onWait: AppGitHubOptions["onWait"], onSecret: (text: string) => void): AppGitHub => {
+  const key = secrets.appKeys?.get(app.key);
+  if (key === undefined) throw new Error(`The program has no key of the App ${String(app.app)} from ${app.key}.`);
+  return ports.githubApp({ url: program.github.url, app, key, wall: ports.wall ?? Date.now, onWait, onSecret });
+};
+
 /** This function gives the text of an error, for a problem. */
 const textOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
@@ -612,14 +714,25 @@ const textOf = (error: unknown): string => (error instanceof Error ? error.messa
  * @throws Error when GitHub does not answer the check of the runner group. The text of the error has no secret.
  */
 export async function prepareProgram(program: Program, secrets: Secrets, ports: ProgramPorts): Promise<Result<Prepared>> {
-  const hidden = secretTexts(secrets);
+  const hidden = hiddenTexts(secretTexts(secrets));
   /** This function writes a line of the service to the log of the program and as a log record. */
   const log = (line: LogLine): void => {
     ports.log(line);
-    emitLogLine(line, program.settings.prefix, hidden);
+    emitLogLine(line, program.settings.prefix, hidden.list());
   };
   const clock = ports.clock ?? realClock;
-  const api = ports.github({ url: program.github.url, token: secrets.github, onWait: (wait) => log({ event: "github-wait", wait }) });
+  const onWait = (wait: GitHubWait, credential: string): void => log({ event: "github-wait", wait, credential });
+  const onSecret = (text: string): void => {
+    hidden.add(text);
+    ports.secret?.(text);
+  };
+  const needsToken = needsGitHubToken(program);
+  if (needsToken && secrets.github === null) return { ok: false, problems: [`The variable ${SECRET_VARIABLES.github} is not set.`] };
+  const tokenApi = needsToken && secrets.github !== null ? ports.github({ url: program.github.url, token: secrets.github, onWait: (wait) => onWait(wait, TOKEN_CREDENTIAL) }) : null;
+  const { apps } = program.github;
+  // Each owner has its own client. Thus each installation has its own stored answers and its own wait for the rate.
+  const api =
+    apps.length === 0 && tokenApi !== null ? tokenApi : routedGitHubApi(new Map(apps.map((app) => [app.owner, openApp(program, app, secrets, ports, onWait, onSecret).api])), tokenApi);
   let group: RunnerGroupCheck | null = null;
   if (program.github.organization !== null && program.github.runnerGroup !== null) {
     const signal = ports.signal ?? AbortSignal.timeout(GROUP_CHECK_TIMEOUT_MS);
@@ -788,6 +901,27 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
     return { ok: false, problems: violated.map((finding) => `The declaration violates the rule ${finding.rule} at ${finding.scope}.`) };
   }
   return { ok: true, value: { builder, parts, description, findings, group, alarms: () => values, pushes: async () => push?.settled(), doubleStarts: watch, status: host } };
+}
+
+/**
+ * This function checks each App of a program: its account, its permissions, and that it gets a token. It logs one line for each App.
+ *
+ * @param program - The program
+ * @param secrets - The secrets of the program
+ * @param ports - The ports of the program
+ * @returns The problems. The list is empty when each App can do the work of the program, and for a program with no App.
+ * @throws Error when GitHub gives no answer. The text of the error has no secret.
+ */
+export async function appProblems(program: Program, secrets: Secrets, ports: ProgramPorts): Promise<readonly string[]> {
+  const problems: string[] = [];
+  const signal = ports.signal ?? AbortSignal.timeout(GROUP_CHECK_TIMEOUT_MS);
+  for (const app of program.github.apps) {
+    const { check: checkOf } = openApp(program, app, secrets, ports, (wait, credential) => ports.log({ event: "github-wait", wait, credential }), (text) => ports.secret?.(text));
+    const check = await checkOf(neededPermissions(program.github.organization !== null), signal);
+    ports.log({ event: "github-app", check });
+    problems.push(...check.problems.map((problem) => `The App ${String(app.app)} for ${app.owner}: ${problem}`));
+  }
+  return problems;
 }
 
 /**

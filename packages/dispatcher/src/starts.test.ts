@@ -5,7 +5,7 @@ import { fakeClock, fakeProcess } from "@mark1russell7/service/testing";
 import { callerOf, type ProcedureModule } from "@procedures/client";
 import type { Meter } from "@opentelemetry/api";
 import { describe, expect, it } from "vitest";
-import { doc, REPO, SECRETS, settle, wireOf } from "./fixtures.ts";
+import { doc, NO_APPS, REPO, SECRETS, settle, wireOf } from "./fixtures.ts";
 import { STATUS_PATH } from "./procedures.ts";
 import { parseProgram, prepareProgram, runProgram, type LogLine, type ProgramPorts } from "./program.ts";
 import { doubleStartWatch, PEERS_READ_MS, startBook, STARTS_PATH, startsProcedure } from "./starts.ts";
@@ -118,6 +118,7 @@ describe("two programs that serve one repository", () => {
       exists: () => Promise.resolve(false),
       firstList: () => Promise.resolve(null),
     slotGrant: () => Promise.reject(new Error("The test reads no grant.")),
+    ...NO_APPS,
       log: (line) => lines.push(line),
       signal: new AbortController().signal,
       meter: meter.meter,

@@ -11,7 +11,7 @@ import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-ho
 import type { ReadableSpan } from "@opentelemetry/sdk-trace";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { restGitHubApi } from "./cli.ts";
-import { doc, GITHUB_TOKEN, PROXMOX_TOKEN, REPO, SECRETS, settle, wireOf } from "./fixtures.ts";
+import { doc, GITHUB_TOKEN, NO_APPS, PROXMOX_TOKEN, REPO, SECRETS, settle, wireOf } from "./fixtures.ts";
 import { HTTP_DURATION_METRIC, tracedExchange } from "./http-span.ts";
 import { round } from "./index.ts";
 import { emitLogLine } from "./log-line.ts";
@@ -75,6 +75,7 @@ const stage = async (over: Record<string, unknown> = {}, first: () => Promise<st
     exists: () => Promise.resolve(false),
     firstList: first,
     slotGrant: () => Promise.reject(new Error("The test reads no grant.")),
+    ...NO_APPS,
     log: (line) => lines.push(line),
     clock,
     suffix: countingSuffix(),

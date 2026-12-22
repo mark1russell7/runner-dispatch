@@ -5,20 +5,42 @@
  * These are the REST client of `@procedures/gh` for GitHub and the transport of `src/transport.ts` for Proxmox VE.
  * The other ports are the store of the folders of `src/folders.ts` and the stop file.
  * Each log line goes to stdout as one line of JSON. Each problem goes to stderr. Each line goes through `redactSecrets`
- * of `@mark1russell7/text/redact` with the two tokens, thus no output has a token.
+ * of `@mark1russell7/text/redact` with the tokens, thus no output has a token.
+ *
  * A token can also come from a file: the variable `<NAME>_FILE` gives the path of the file, for example a credential
  * of systemd (`LoadCredential=`).
  */
+import type { KeyObject } from "node:crypto";
 import { access, readFile } from "node:fs/promises";
 import type { GitHubApi } from "@mark1russell7/runner-dispatch/github";
 import { redactSecrets } from "@mark1russell7/text/redact";
-import { createRestClient, httpTransport, RestRateError, type RestClientOptions } from "@procedures/gh";
+import { createRestClient, httpTransport, RestRateError, type RestClientOptions, type RestTransport } from "@procedures/gh";
 import { nodeProcess, realClock } from "@mark1russell7/service";
+import { tokenStore } from "polite-crawler/api";
+import { appJwt, checkApp, grantInstallationToken, readAppKey, withInstallationToken, type GitHubApp } from "./app-credential.ts";
 import { nodeFolderStore } from "./folders.ts";
-import { countedExchange, countHeld, watchWaits, type GitHubWait } from "./github-calls.ts";
+import { appCredential, countedExchange, countHeld, installationCredential, TOKEN_CREDENTIAL, watchWaits, type GitHubWait } from "./github-calls.ts";
+import { hiddenTexts, withoutSecret } from "./hidden.ts";
 import { tracedExchange } from "./http-span.ts";
 import { round, ROUND_PASSES } from "./index.ts";
-import { parseProgram, prepareProgram, privilegeProblems, readSecrets, runProgram, SECRET_VARIABLES, type LogLine, type ProgramPorts, type SecretNeeds } from "./program.ts";
+import { KeyFileError, readKeyFile } from "./key-file.ts";
+import {
+  appProblems,
+  GROUP_CHECK_TIMEOUT_MS,
+  needsGitHubToken,
+  parseProgram,
+  prepareProgram,
+  privilegeProblems,
+  readSecrets,
+  runProgram,
+  SECRET_VARIABLES,
+  type AppGitHub,
+  type AppGitHubOptions,
+  type LogLine,
+  type ProgramPorts,
+  type Result,
+  type SecretNeeds,
+} from "./program.ts";
 import { proxmoxTransport } from "./transport.ts";
 
 /** This constant is the suffix of the variable that gives the path of the file of a token. */
@@ -27,17 +49,25 @@ export const FILE_SUFFIX = "_FILE";
 /** This constant is the `user-agent` header of each request to GitHub. */
 export const USER_AGENT = "runner-dispatch";
 
+/**
+ * This text is the token of a client whose transport adds the token of an installation. It goes to no server:
+ * `withInstallationToken` replaces the header of each exchange.
+ */
+const NO_TOKEN = "installation";
+
 /** This text tells how to use the command. */
 export const USAGE: string = [
   "Usage: runner-dispatch <program.json> [--check | --round]",
   "",
   "  <program.json>  The document dispatcher-program/1 of the program",
-  "  --check         Prepare the program, compare the privileges of the token of Proxmox VE, and stop before the first pass",
+  "  --check         Prepare the program, compare the permissions of each App and the privileges of the token of Proxmox VE,",
+  "                  and stop before the first pass",
   `  --round         Do passes until a pass is settled, at most ${ROUND_PASSES}, then stop`,
   "  -h, --help      This text",
   "",
   `The tokens come from the variables ${SECRET_VARIABLES.github} and ${SECRET_VARIABLES.proxmox}.`,
   `A variable with the suffix ${FILE_SUFFIX} gives the path of a file with the token, for example ${SECRET_VARIABLES.github}${FILE_SUFFIX}.`,
+  "A program whose owners each have an App in github.apps needs no token of GitHub. Only the owner of its key file has access to the file.",
   "A program with the folder provider needs no token of Proxmox VE.",
   `A program with the field push also needs the topic of ntfy in ${SECRET_VARIABLES.ntfy}.`,
   "With OTEL_EXPORTER_OTLP_ENDPOINT, the service sends its spans, metrics and log records over OTLP.",
@@ -117,29 +147,74 @@ export function nodeIo(): CliIo {
  *
  * @param options - The options of the REST client
  * @param onWait - The function that gets each wait for the rate of GitHub, one time
+ * @param credential - The name of the credential in the metrics
+ * @param around - The function that adds a credential to the transport. It is around the count and the span, thus each exchange has its own.
  * @returns The GitHub API
  */
-export function restGitHubApi(options: RestClientOptions, onWait: (wait: GitHubWait) => void = () => {}): GitHubApi<AbortSignal> {
-  const transport = options.transport ?? httpTransport;
+export function restGitHubApi(
+  options: RestClientOptions,
+  onWait: (wait: GitHubWait) => void = () => {},
+  credential: string = TOKEN_CREDENTIAL,
+  around: (send: RestTransport) => RestTransport = (send) => send,
+): GitHubApi<AbortSignal> {
+  const wire = options.transport ?? httpTransport;
+  /** This transport removes the credential of an exchange from an error, before a span or the core gets the error. */
+  const transport: RestTransport = async (exchange, signal) => {
+    try {
+      return await wire(exchange, signal);
+    } catch (error) {
+      throw withoutSecret(error, (exchange.headers["authorization"] ?? "").replace(/^Bearer /, ""));
+    }
+  };
   const clock = options.clock ?? realClock;
   const client = createRestClient({
     ...options,
-    transport: (exchange, signal) => countedExchange(exchange, () => tracedExchange(exchange, () => transport(exchange, signal))),
+    transport: around((exchange, signal) => countedExchange(exchange, () => tracedExchange(exchange, () => transport(exchange, signal)), credential)),
   });
-  const watch = watchWaits(() => clock.now(), onWait);
+  const watch = watchWaits(() => clock.now(), onWait, credential);
   return {
     async request(request, signal) {
       try {
         const answer = await client.request({ method: request.method, path: request.path, query: request.query, body: request.body }, signal);
         return { status: answer.status, body: answer.body };
       } catch (error) {
-        if (error instanceof RestRateError) countHeld(request.method, request.path, "status" in request.query);
+        if (error instanceof RestRateError) countHeld(request.method, request.path, "status" in request.query, credential);
         throw error;
       } finally {
         const { blockedForMs, remaining, rateRefusals } = client.state();
         watch({ waitMs: Math.ceil(blockedForMs), remaining, refusals: rateRefusals });
       }
     },
+  };
+}
+
+/**
+ * This function makes the GitHub API of one App. It has two REST clients, because an App and its installation have different limits.
+ * The first client has the JWT of the App, only to get a token. The second client has the token of the installation.
+ * The second client keeps its stored answers when the token changes.
+ *
+ * @param options - The App, its key, and the functions that get each wait and each secret
+ * @param rest - The transport and the clock of a test
+ * @returns The GitHub API of the App and its check
+ */
+export function appGitHubApi({ url, app, key, wall, onWait, onSecret }: AppGitHubOptions, rest: Pick<RestClientOptions, "transport" | "clock"> = {}): AppGitHub {
+  const shared = { ...rest, baseUrl: url, userAgent: USER_AGENT };
+  const appName = appCredential(app.app);
+  const installationName = installationCredential(app.installation);
+  const jwt = (): string => {
+    const text = appJwt(app.app, key, wall());
+    onSecret(text);
+    return text;
+  };
+  const appApi = restGitHubApi({ ...shared, token: jwt, cacheEntries: 0 }, (wait) => onWait(wait, appName), appName);
+  const tokens = tokenStore(async (signal: AbortSignal | undefined) => {
+    const grant = await grantInstallationToken(appApi, app, wall, signal ?? AbortSignal.timeout(GROUP_CHECK_TIMEOUT_MS));
+    onSecret(grant.token);
+    return grant;
+  }, wall);
+  return {
+    api: restGitHubApi({ ...shared, token: NO_TOKEN }, (wait) => onWait(wait, installationName), installationName, (send) => withInstallationToken(tokens, send)),
+    check: (needed, signal) => checkApp(appApi, tokens, app, needed, signal),
   };
 }
 
@@ -188,11 +263,14 @@ export async function readFirstList(path: string, signal: AbortSignal): Promise<
  *
  * @param write - The function that writes one line of the log
  * @param over - The ports that replace the ports of Node.js
+ * @param env - The environment of the process. Its variable `CREDENTIALS_DIRECTORY` is the folder of the credentials of systemd.
  * @returns The ports
  */
-export function nodePorts(write: (line: string) => void, over: Partial<ProgramPorts> = {}): ProgramPorts {
+export function nodePorts(write: (line: string) => void, over: Partial<ProgramPorts> = {}, env: Readonly<Record<string, string | undefined>> = process.env): ProgramPorts {
   return {
     github: ({ url, token, onWait }) => restGitHubApi({ token, baseUrl: url, userAgent: USER_AGENT }, onWait),
+    githubApp: (options) => appGitHubApi(options),
+    appKey: (path) => readKeyFile(path, env["CREDENTIALS_DIRECTORY"]),
     proxmox: proxmoxTransport,
     folders: (root) => nodeFolderStore(root),
     exists: fileExists,
@@ -230,7 +308,7 @@ export async function readSecretFiles(
   const result: Record<string, string | undefined> = { ...env };
   const problems: string[] = [];
   const names = [
-    SECRET_VARIABLES.github,
+    ...(needs.github === false ? [] : [SECRET_VARIABLES.github]),
     ...(needs.proxmox ? [SECRET_VARIABLES.proxmox] : []),
     ...(needs.ntfy === true ? [SECRET_VARIABLES.ntfy] : []),
   ];
@@ -251,6 +329,31 @@ export async function readSecretFiles(
   return problems.length > 0 ? { ok: false, problems } : { ok: true, env: result };
 }
 
+/**
+ * This function reads the private key of each App of a program. A problem names the App and the path, and it has no text of the file.
+ *
+ * @param apps - The Apps of the program
+ * @param readKey - The function that reads the text of a key file
+ * @returns The keys by the path of the file, or each problem
+ */
+export async function readAppKeys(apps: readonly GitHubApp[], readKey: (path: string) => Promise<string>): Promise<Result<ReadonlyMap<string, KeyObject>>> {
+  const keys = new Map<string, KeyObject>();
+  const problems: string[] = [];
+  for (const { app, key: path } of apps) {
+    if (keys.has(path)) continue;
+    const what = `the key file of the App ${String(app)} at ${path}`;
+    try {
+      const key = readAppKey(await readKey(path));
+      if (key === null) problems.push(`The text of ${what} is not an RSA private key in PEM form with no passphrase.`);
+      else keys.set(path, key);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException | null)?.code;
+      problems.push(`The command cannot use ${what}${error instanceof KeyFileError ? `. ${error.message}` : `${typeof code === "string" ? ` (${code})` : ""}.`}`);
+    }
+  }
+  return problems.length > 0 ? { ok: false, problems } : { ok: true, value: keys };
+}
+
 /** This function gives the text of an error for a problem. */
 const textOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
@@ -267,7 +370,8 @@ const namesField = (value: unknown, field: string): boolean => {
 /**
  * This function is the command. It reads the program and its tokens, and it prepares the program.
  *
- * - With `--check`, it compares the privileges of the token of Proxmox VE with the program, and it stops after the preparation.
+ * - With `--check`, it compares the permissions of each App and the privileges of the token of Proxmox VE with the program.
+ *   It stops after the preparation.
  * - With `--round`, it does passes until a pass is settled, at most `ROUND_PASSES`. A signal SIGINT or SIGTERM stops the round.
  * - Else it starts the service, and it waits for its exit.
  *
@@ -278,9 +382,9 @@ const namesField = (value: unknown, field: string): boolean => {
  * The code 1 is a problem, 2 is a bad command, and `ROUND_UNSETTLED` is a round with no settled pass.
  */
 export async function main(args: readonly string[], io: CliIo, over: Partial<ProgramPorts> = {}): Promise<number> {
-  let tokens = tokensOf(io.env);
-  const out = (line: string): void => io.out(redactSecrets(line, tokens));
-  const err = (line: string): void => io.err(redactSecrets(line, tokens));
+  let hidden = hiddenTexts(tokensOf(io.env));
+  const out = (line: string): void => io.out(redactSecrets(line, hidden.list()));
+  const err = (line: string): void => io.err(redactSecrets(line, hidden.list()));
   const command = parseCommand(args);
   if (command.kind === "help") {
     out(USAGE);
@@ -306,28 +410,48 @@ export async function main(args: readonly string[], io: CliIo, over: Partial<Pro
     err(`The program file ${command.path} is not JSON.`);
     return 1;
   }
-  const needs = { proxmox: namesField(value, "proxmox"), ntfy: namesField(value, "push") };
+  const program = parseProgram(value);
+  const needs = {
+    // A bad document with Apps gets no problem of the token: the program cannot tell yet if it needs the token.
+    github: program.ok ? needsGitHubToken(program.value) : !namesField((value as { readonly github?: unknown } | null)?.github, "apps"),
+    proxmox: namesField(value, "proxmox"),
+    ntfy: namesField(value, "push"),
+  };
   const files = await readSecretFiles(io.env, io.readText, needs);
   if (!files.ok) {
     for (const problem of files.problems) err(problem);
     return 1;
   }
-  tokens = tokensOf(files.env);
-  const program = parseProgram(value);
+  hidden = hiddenTexts(tokensOf(files.env));
   const secrets = readSecrets(files.env, needs);
   if (!program.ok || !secrets.ok) {
     for (const problem of [...(program.ok ? [] : program.problems), ...(secrets.ok ? [] : secrets.problems)]) err(problem);
     return 1;
   }
-  const ports = nodePorts(out, over);
+  const ports = { ...nodePorts(out, over, io.env), secret: (text: string) => hidden.add(text) };
+  const { apps } = program.value.github;
+  const keys = await readAppKeys(apps, ports.appKey);
+  if (!keys.ok) {
+    for (const problem of keys.problems) err(problem);
+    return 1;
+  }
+  const all = { ...secrets.value, appKeys: keys.value };
   try {
-    const prepared = await prepareProgram(program.value, secrets.value, ports);
+    if (command.mode === "check") {
+      // The check of the runner group needs the permissions of the App. Thus the missing permissions come first.
+      const missing = await appProblems(program.value, all, ports);
+      if (missing.length > 0) {
+        for (const problem of missing) err(problem);
+        return 1;
+      }
+    }
+    const prepared = await prepareProgram(program.value, all, ports);
     if (!prepared.ok) {
       for (const problem of prepared.problems) err(problem);
       return 1;
     }
     if (command.mode === "check") {
-      const missing = await privilegeProblems(program.value, secrets.value, ports);
+      const missing = await privilegeProblems(program.value, all, ports);
       if (missing.length > 0) {
         for (const problem of missing) err(problem);
         return 1;
