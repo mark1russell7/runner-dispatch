@@ -532,7 +532,7 @@ The report of a pass has the list `wanted` of the plan. With the setting `firstF
 
 ### The slots of a host
 
-The setting `capacity` is a constant. With the function `slots(signal)` in the options, the host of the machines also gives a limit: the count of the slots in its grant. A slot is the place of one machine.
+The setting `capacity` is a constant. With the function `slots(signal, used)` in the options, the host of the machines also gives a limit: the count of the slots in its grant. A slot is the place of one machine.
 
 - A grant has an `epoch`, a sequence number `seq` and the count `slots`. The dispatcher follows the grant with the highest epoch, then the highest sequence number.
 - The dispatcher makes a machine only when it has fewer machines than slots. The capacity stays a limit too.
@@ -545,6 +545,23 @@ The field `slots` of the status is the answer of the dispatcher to its host. It 
 A host that lowers a grant waits for two facts in the status. The first is the number of the new grant. The second is a count `used` that fits it. Then no machine is in the slots that came back.
 
 `parseSlotGrant` reads the document `slot-grant/1`, and `compareGrant` compares two grants. They have no effect.
+
+#### The lease of the slots
+
+The argument `used` is the count of the machines and the spares at this time. It is `null` when the dispatcher does not know this count.
+With it, the function can report to the host and get the order of the host in the answer. The functions of a lease are the rule of these messages, and they have no effect:
+
+| Function | Result |
+| --- | --- |
+| `openSlotLease(box, attach, heldMb)` | A new life of the lease. Its limit is the memory that the machines have at this time. |
+| `applyLeaseOrder(lease, order, heldMb)` | The lease after an order. An old order, or an order for a different life, gives the same lease. |
+| `settleSlotLease(lease, heldMb)` | The lease after some machines ended. Its limit goes down to the target of the last order, but not below the memory of the machines. |
+| `slotLeaseReport(lease, heldMb)` | The report to the host, with the number of the last order. |
+| `slotLeaseGrant(lease, slotMb)` | The grant for the dispatcher: the count of the slots in the target. |
+
+- A smaller order stops new machines at once. The host gets the memory back only when the report has the number of this order and a smaller limit.
+- Save the lease before you send its report. A dispatcher that starts again in a silence then knows the order that it told the host.
+- When the state is lost, open a new life. The host then counts the full memory until the first report of this life.
 
 ### The spares
 

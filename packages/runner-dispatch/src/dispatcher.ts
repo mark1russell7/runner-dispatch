@@ -55,8 +55,11 @@ export interface DispatcherOptions<Signal extends StopSignal = StopSignal> {
   /**
    * This optional function reads the grant of the host of the machines. It throws when the host gives no grant.
    * With it, the dispatcher makes a machine only in a slot of the newest grant that it read. The capacity of the settings stays a limit.
+   *
+   * The argument `used` is the count of the machines at this time, with the spares. A lease reports it to its host.
+   * It is `null` when the pass read no list of the provider, or when the dispatcher does not know its spares yet.
    */
-  readonly slots?: ((signal: Signal) => SlotGrant | Promise<SlotGrant>) | undefined;
+  readonly slots?: ((signal: Signal, used: number | null) => SlotGrant | Promise<SlotGrant>) | undefined;
   /**
    * This optional function asks the arbiter for the claim of one job. It throws when the arbiter gives no answer.
    * With it, the dispatcher makes a machine only for a job that it has the claim of. Without an answer, it makes no machine.
@@ -326,6 +329,8 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
   let held: SlotGrant | null = null;
   let counted = false;
   let spare: SpareCount = { ready: 0, total: 0 };
+  /** This value is `false` until the provider told its spares. A dispatcher that starts again can have spares of its last life. */
+  let sparesKnown = provider.spares === undefined;
   /** This map has the end of each claim of a different dispatcher that the arbiter told, by the id of the job. */
   const others = new Map<number, number>();
 
@@ -342,11 +347,24 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
     }
   };
 
+  /** This function counts the machines and the spares, or it gives `null` when no pass read the list of the provider. A spare uses the memory of the host also. */
+  const usedSlots = (): number | null => (counted && sparesKnown ? state.lives.length + spare.total : null);
+
+  /**
+   * This function counts the machines of the memory, the machines of the list and the spares. After a restart, the memory has no machine before the plan.
+   * It gives `null` for a pass with no list, because a count that is too small gives a slot back while its machine operates.
+   */
+  const heldSlots = (machines: readonly ProviderMachine[] | null): number | null => {
+    if (machines === null || !sparesKnown) return null;
+    const own = machines.map((each) => each.machine.name).filter((name) => parsePeerName(settings, name) === null);
+    return new Set([...state.lives.map((each) => each.machine.name), ...own]).size + spare.total;
+  };
+
   /** This function reads the grant of the host. A read with no newer grant keeps the grant that the dispatcher has. */
-  const slotsOf = async (signal: Signal): Promise<{ readonly read: SlotRead; readonly error: string | null } | null> => {
+  const slotsOf = async (signal: Signal, machines: readonly ProviderMachine[] | null): Promise<{ readonly read: SlotRead; readonly error: string | null } | null> => {
     if (options.slots === undefined) return null;
     try {
-      const answer = await options.slots(signal);
+      const answer = await options.slots(signal, heldSlots(machines));
       const parsed = parseSlotGrant({ format: SLOT_GRANT_FORMAT, epoch: answer.epoch, seq: answer.seq, slots: answer.slots });
       if (!parsed.ok) throw new TypeError(parsed.problems.join(" "));
       const next = parsed.grant;
@@ -358,9 +376,6 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
       return { read: "silent", error: reasonOf(error) };
     }
   };
-
-  /** This function counts the machines and the spares, or it gives `null` when no pass read the list of the provider. A spare uses the memory of the host also. */
-  const usedSlots = (): number | null => (counted ? state.lives.length + spare.total : null);
 
   /** This function gives the count of the spares of each size that fit in the free slots. The first sizes of the settings come first. */
   const sparesFor = (stopped: boolean): Record<string, number> => {
@@ -433,7 +448,7 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
 
     const first = await firstOf(signal);
     // The grant is the last read before the plan. Thus the time from the read to the use of a slot is short.
-    const granted = await slotsOf(signal);
+    const granted = await slotsOf(signal, machines);
 
     const read = options.now();
     const seen: RunRecord[] = views.flatMap((each) => (each.view?.runs ?? []).map(({ run }) => run));
@@ -619,6 +634,7 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
           noteAnswer({ [REQUEST_ATTRIBUTES.ready]: ready, [REQUEST_ATTRIBUTES.spares]: total });
           return { ready, total };
         });
+        sparesKnown = true;
       } catch (error) {
         fail("spares", "", error);
       }

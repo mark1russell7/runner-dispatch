@@ -63,7 +63,11 @@ type JobStart: build/index.d.ts#JobStart
 type JobStartedResult: build/index.d.ts#JobStartedResult
 type JobStatus: build/ports.chunk.d.ts#JobStatus
 type JobSummary: build/index.d.ts#JobSummary
+LEASE_PAST_STORES_MAX: build/index.d.ts#LEASE_PAST_STORES_MAX
 type LastPass: build/index.d.ts#LastPass
+type LeaseNumber: build/index.d.ts#LeaseNumber
+type LeaseOrder: build/index.d.ts#LeaseOrder
+type LeaseReport: build/index.d.ts#LeaseReport
 type LifeStep: build/index.d.ts#LifeStep
 type LongestLife: build/index.d.ts#LongestLife
 MACHINE_ACTIONS: build/index.d.ts#MACHINE_ACTIONS
@@ -141,6 +145,7 @@ SLOT_READS: build/index.d.ts#SLOT_READS
 SUMMARY_LEVELS: build/index.d.ts#SUMMARY_LEVELS
 type SlotGrant: build/index.d.ts#SlotGrant
 type SlotGrantResult: build/index.d.ts#SlotGrantResult
+type SlotLease: build/index.d.ts#SlotLease
 type SlotRead: build/index.d.ts#SlotRead
 type SlotReport: build/index.d.ts#SlotReport
 type SlotStatus: build/index.d.ts#SlotStatus
@@ -167,6 +172,7 @@ type WaitReason: build/index.d.ts#WaitReason
 type WantedRun: build/index.d.ts#WantedRun
 admissionOf: build/index.d.ts#admissionOf
 advance: build/index.d.ts#advance
+applyLeaseOrder: build/index.d.ts#applyLeaseOrder
 checkJob: build/ports.chunk.d.ts#checkJob
 checkSettingsDocument: build/ports.chunk.d.ts#checkSettingsDocument
 claimSeconds: build/index.d.ts#claimSeconds
@@ -192,6 +198,7 @@ machineName: build/index.d.ts#machineName
 machineSpans: build/index.d.ts#machineSpans
 noteAlarms: build/index.d.ts#noteAlarms
 noteReport: build/index.d.ts#noteReport
+openSlotLease: build/index.d.ts#openSlotLease
 parseCheckSettings: build/ports.chunk.d.ts#parseCheckSettings
 parseDispatchSettings: build/index.d.ts#parseDispatchSettings
 parseFirstList: build/index.d.ts#parseFirstList
@@ -207,7 +214,10 @@ runLabel: build/ports.chunk.d.ts#runLabel
 runnerLabels: build/index.d.ts#runnerLabels
 sameName: build/ports.chunk.d.ts#sameName
 sameRun: build/ports.chunk.d.ts#sameRun
+settleSlotLease: build/index.d.ts#settleSlotLease
 sizeOfLabels: build/index.d.ts#sizeOfLabels
+slotLeaseGrant: build/index.d.ts#slotLeaseGrant
+slotLeaseReport: build/index.d.ts#slotLeaseReport
 spanOf: build/index.d.ts#spanOf
 startLife: build/index.d.ts#startLife
 statusOf: build/index.d.ts#statusOf
@@ -694,7 +704,7 @@ interface DispatcherOptions<Signal extends StopSignal = StopSignal> {
   readonly suffix: () => string;
   readonly stopped: (signal: Signal) => boolean | Promise<boolean>;
   readonly firstList?: ((path: string, signal: Signal) => string | null | Promise<string | null>) | undefined;
-  readonly slots?: ((signal: Signal) => SlotGrant | Promise<SlotGrant>) | undefined;
+  readonly slots?: ((signal: Signal, used: number | null) => SlotGrant | Promise<SlotGrant>) | undefined;
   readonly claim?: ((request: ClaimRequest, signal: Signal) => ClaimAnswer | Promise<ClaimAnswer>) | undefined;
 }
 
@@ -808,6 +818,9 @@ interface JobSummary {
   readonly run: SpanSummary | null;
 }
 
+### build/index.d.ts#LEASE_PAST_STORES_MAX
+export declare const LEASE_PAST_STORES_MAX = 32;
+
 ### build/index.d.ts#LastPass
 interface LastPass {
   readonly at: number;
@@ -816,6 +829,31 @@ interface LastPass {
   readonly waits: readonly PlannedWait[];
   readonly runs: readonly RunRecord[];
   readonly grant?: SlotGrant | null;
+}
+
+### build/index.d.ts#LeaseNumber
+interface LeaseNumber {
+  readonly epoch: number;
+  readonly seq: number;
+  readonly store?: string;
+}
+
+### build/index.d.ts#LeaseOrder
+interface LeaseOrder {
+  readonly box: string;
+  readonly attach: string;
+  readonly number: LeaseNumber;
+  readonly limitMb: number;
+}
+
+### build/index.d.ts#LeaseReport
+interface LeaseReport {
+  readonly box: string;
+  readonly attach: string;
+  readonly kind: "attach" | "shrinking" | "settled";
+  readonly number: LeaseNumber | null;
+  readonly limitMb: number;
+  readonly heldMb: number;
 }
 
 ### build/index.d.ts#LifeStep
@@ -1266,6 +1304,17 @@ type SlotGrantResult = {
   readonly problems: readonly string[];
 };
 
+### build/index.d.ts#SlotLease
+interface SlotLease {
+  readonly box: string;
+  readonly attach: string;
+  readonly number: LeaseNumber | null;
+  readonly pastStores: readonly string[];
+  readonly targetMb: number;
+  readonly limitMb: number;
+  readonly orders: number;
+}
+
 ### build/index.d.ts#SlotRead
 type SlotRead = "new" | "same" | "old" | "silent";
 
@@ -1350,6 +1399,9 @@ export declare function admissionOf(rules: TrustRules, run: RunRecord): Admissio
 ### build/index.d.ts#advance
 export declare function advance(life: MachineLife, event: MachineEvent, at: number): MachineStep | null;
 
+### build/index.d.ts#applyLeaseOrder
+export declare function applyLeaseOrder(lease: SlotLease, order: LeaseOrder, heldMb: number): SlotLease;
+
 ### build/index.d.ts#claimSeconds
 export declare function claimSeconds(times: MachineTimes): number;
 
@@ -1412,6 +1464,9 @@ export declare function noteAlarms(state: AlarmState, report: PassReport, rules?
 ### build/index.d.ts#noteReport
 export declare function noteReport(state: MeasureState, report: PassReport): MeasureNote;
 
+### build/index.d.ts#openSlotLease
+export declare function openSlotLease(box: string, attach: string, heldMb: number): SlotLease;
+
 ### build/index.d.ts#parseDispatchSettings
 export declare function parseDispatchSettings(value: unknown): DispatchSettingsResult;
 
@@ -1436,8 +1491,17 @@ export declare function readClaimAnswer(value: unknown, request: ClaimRequest): 
 ### build/index.d.ts#runnerLabels
 export declare function runnerLabels(label: string, size: string): readonly string[];
 
+### build/index.d.ts#settleSlotLease
+export declare function settleSlotLease(lease: SlotLease, heldMb: number): SlotLease;
+
 ### build/index.d.ts#sizeOfLabels
 export declare function sizeOfLabels(settings: DispatchSettings, label: string, labels: readonly string[]): string | null;
+
+### build/index.d.ts#slotLeaseGrant
+export declare function slotLeaseGrant(lease: SlotLease, slotMb: number): SlotGrant;
+
+### build/index.d.ts#slotLeaseReport
+export declare function slotLeaseReport(lease: SlotLease, heldMb: number): LeaseReport;
 
 ### build/index.d.ts#spanOf
 export declare function spanOf(from: Moment | number | null, to: Moment | null): Span | null;

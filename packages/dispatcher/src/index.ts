@@ -115,8 +115,8 @@ export interface Options {
   readonly stopped: (signal: AbortSignal) => boolean | Promise<boolean>;
   /** This function reads the text of the first list at a path, or it gives `null` when the file is not there. Settings with the field `firstFile` need it. */
   readonly firstList?: ((path: string, signal: AbortSignal) => Promise<string | null>) | undefined;
-  /** This function reads the grant of slots of the host. It throws when there is no grant. Without it, only the capacity of the settings is the limit. */
-  readonly slots?: ((signal: AbortSignal) => Promise<SlotGrant>) | undefined;
+  /** This function reads the grant of slots of the host. It gets the count of the machines, and it throws when there is no grant. Without it, only the capacity of the settings is the limit. */
+  readonly slots?: ((signal: AbortSignal, used: number | null) => Promise<SlotGrant>) | undefined;
   /** This function asks the arbiter for the claim of one job. Without it, the dispatcher makes a machine with no claim. */
   readonly claim?: ((request: ClaimRequest, signal: AbortSignal) => Promise<ClaimAnswer>) | undefined;
   /** This field has the times of the loop. */
@@ -273,6 +273,7 @@ export const declare = (options: Options): ServiceBuilder => {
 
 export { ALARMS_PATH, alarmsProcedure, dispatcherModule, STATUS_PATH, statusProcedure, type AlarmSource, type AlarmStatus, type StatusSource } from "./procedures.ts";
 export { askArbiter, CLAIMS_PATH, claimsModule, memoryArbiter, type ClaimArbiter, type ClaimCall } from "./claims.ts";
+export { isLeaseUrl, LEASE_PATH, sendLeaseReport, slotLease, type LeaseAnswer, type LeaseCall, type LeasePorts, type LeaseSettings } from "./slot-lease.ts";
 export { doubleStartWatch, startBook, STARTS_PATH, startsProcedure, type DoubleStartWatch, type StartBook, type StartSource } from "./starts.ts";
 export { diagnosticLogger, STATUS_BASE_PATH, STATUS_CALL_LIMIT_MS, STATUS_DEFAULT_HOST, STATUS_HOST, statusHost, type StatusHostOptions } from "./status-host.ts";
 

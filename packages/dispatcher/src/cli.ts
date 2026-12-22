@@ -311,6 +311,7 @@ export async function readSecretFiles(
     ...(needs.github === false ? [] : [SECRET_VARIABLES.github]),
     ...(needs.proxmox ? [SECRET_VARIABLES.proxmox] : []),
     ...(needs.ntfy === true ? [SECRET_VARIABLES.ntfy] : []),
+    ...(needs.slots === true ? [SECRET_VARIABLES.slots] : []),
   ];
   for (const name of names) {
     const path = env[`${name}${FILE_SUFFIX}`];
@@ -416,6 +417,7 @@ export async function main(args: readonly string[], io: CliIo, over: Partial<Pro
     github: program.ok ? needsGitHubToken(program.value) : !namesField((value as { readonly github?: unknown } | null)?.github, "apps"),
     proxmox: namesField(value, "proxmox"),
     ntfy: namesField(value, "push"),
+    slots: namesField((value as { readonly slots?: unknown } | null)?.slots, "lease"),
   };
   const files = await readSecretFiles(io.env, io.readText, needs);
   if (!files.ok) {

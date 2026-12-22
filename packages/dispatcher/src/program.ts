@@ -42,6 +42,7 @@ import type { Permission } from "./probe.ts";
 import { dispatcherModule } from "./procedures.ts";
 import { createAlarmPush, type AlarmPush } from "./push.ts";
 import { doubleStartWatch, startBook, type DoubleStartWatch, type PeerStarts } from "./starts.ts";
+import { isLeaseUrl, LEASE_TIMEOUT_MS, slotLease, type LeaseCall, type LeaseSettings } from "./slot-lease.ts";
 import { STATUS_DEFAULT_HOST, statusHost } from "./status-host.ts";
 import { claimMetrics, dispatchMetrics, emitAlarmEvent, METER_NAME, NO_ALARMS, observeDoubleStarts, slotMetrics, spareMetrics, type AlarmValues, type ClaimMetrics, type DispatchMeter, type DispatchMetrics, type SlotMetrics, type SpareMetrics } from "./telemetry.ts";
 
@@ -58,15 +59,18 @@ export const GITHUB_API_URL = "https://api.github.com";
 /**
  * These constants are the names of the environment variables of the secrets. No document has a secret.
  * A program with the folder provider needs no token of Proxmox VE. Only a program with the field `push` needs the topic of ntfy.
+ * Only a program with the field `slots.lease` needs the token of its box at the host.
  */
 export const SECRET_VARIABLES: {
   readonly github: "RUNNER_DISPATCH_GITHUB_TOKEN";
   readonly proxmox: "RUNNER_DISPATCH_PROXMOX_TOKEN";
   readonly ntfy: "RUNNER_DISPATCH_NTFY_TOPIC";
+  readonly slots: "RUNNER_DISPATCH_SLOTS_TOKEN";
 } = Object.freeze({
   github: "RUNNER_DISPATCH_GITHUB_TOKEN",
   proxmox: "RUNNER_DISPATCH_PROXMOX_TOKEN",
   ntfy: "RUNNER_DISPATCH_NTFY_TOPIC",
+  slots: "RUNNER_DISPATCH_SLOTS_TOKEN",
 });
 
 /**
@@ -178,11 +182,16 @@ export interface ProgramClaims {
   readonly url: string;
 }
 
-/** This record tells where the program reads the grant of the host. */
-export interface ProgramSlots {
-  /** This field is the absolute path of the file with the document `slot-grant/1`. The program reads it at each pass. */
-  readonly file: string;
-}
+/** This type tells where the program gets the grant of the host: a file, or a live lease from the daemon of the host. */
+export type ProgramSlots =
+  | {
+      /** This field is the absolute path of the file with the document `slot-grant/1`. The program reads it at each pass. */
+      readonly file: string;
+    }
+  | {
+      /** This field has the host, the name of the box, the memory of a slot and the state file of the lease. The token of the box is a secret, thus it is not in the document. */
+      readonly lease: LeaseSettings;
+    };
 
 /** This record names the other dispatchers of the live count of the double starts. */
 export interface ProgramDoubleStarts {
@@ -209,6 +218,8 @@ export interface Secrets {
   readonly proxmox: string | null;
   /** This field is the topic of ntfy. It is absent or `null` for a program with no field `push`. */
   readonly ntfy?: string | null;
+  /** This field is the token of the box at the host of the slots. It is absent or `null` for a program with no field `slots.lease`. */
+  readonly slots?: string | null;
 }
 
 const PROGRAM_KEYS: readonly string[] = ["format", "rules", "times", "settings", "loop", "profile", "drain", "stop", "github", "proxmox", "folder", "probes", "status", "push", "doubleStarts", "slots", "claims"];
@@ -230,7 +241,10 @@ const PROBES_KEYS: readonly string[] = ["host", "port"];
 const STATUS_KEYS: readonly string[] = ["host", "port"];
 const PUSH_KEYS: readonly string[] = ["server"];
 const DOUBLE_STARTS_KEYS: readonly string[] = ["peers"];
-const SLOTS_KEYS: readonly string[] = ["file"];
+const SLOTS_KEYS: readonly string[] = ["file", "lease"];
+const LEASE_KEYS: readonly string[] = ["url", "box", "slotMb", "state"];
+/** These are the characters of the token of a box: 32 to 1,024 printable ASCII characters, with no space. */
+const BOX_TOKEN = /^[!-~]{32,1024}$/;
 const CLAIMS_KEYS: readonly string[] = ["url"];
 /** This constant is the most peers of the live count of the double starts. */
 export const MAX_PEERS = 8;
@@ -430,9 +444,33 @@ function readSlots(value: unknown, problems: string[]): ProgramSlots | null {
     return null;
   }
   problems.push(...unknownKeys(value, SLOTS_KEYS, "field slots"));
-  if (!isAbsolutePath(value["file"])) problems.push("The field slots.file is not an absolute path.");
-  return { file: String(value["file"]) };
+  if (value["lease"] === undefined) {
+    if (!isAbsolutePath(value["file"])) problems.push("The field slots.file is not an absolute path.");
+    return { file: String(value["file"]) };
+  }
+  if (value["file"] !== undefined) problems.push("The field slots has a file and a lease. Give one of the two.");
+  const lease = value["lease"];
+  if (!isRecord(lease)) {
+    problems.push("The field slots.lease is not an object.");
+    return null;
+  }
+  problems.push(...unknownKeys(lease, LEASE_KEYS, "field slots.lease"));
+  if (!isLeaseUrl(lease["url"])) problems.push("The field slots.lease.url is not an https URL, or an http URL with a private address. The token of the box goes there.");
+  if (typeof lease["box"] !== "string" || lease["box"].trim() !== lease["box"] || lease["box"] === "" || lease["box"].length > 200) problems.push("The field slots.lease.box is not a name of 1 to 200 characters.");
+  if (!isWhole(lease["slotMb"], 1, 1_000_000)) problems.push("The field slots.lease.slotMb is not a whole number of MiB from 1.");
+  if (!isAbsolutePath(lease["state"])) problems.push("The field slots.lease.state is not an absolute path.");
+  return { lease: { url: String(lease["url"]).replace(/\/+$/, ""), box: String(lease["box"]), slotMb: Number(lease["slotMb"]), state: String(lease["state"]) } };
 }
+
+/** This function gives a problem for each size of Proxmox VE that needs more memory than one slot. The host then counts too little for a machine. */
+const slotProblems = (slots: ProgramSlots | null, sizes: readonly string[], proxmox: ProgramProxmox | null): string[] => {
+  if (slots === null || !("lease" in slots) || proxmox === null) return [];
+  const { slotMb } = slots.lease;
+  return sizes.flatMap((size) => {
+    const memory = proxmox.sizes[size]?.memory;
+    return typeof memory === "number" && memory > slotMb ? [`The size ${size} has ${String(memory)} MiB, more than the field slots.lease.slotMb (${String(slotMb)}).`] : [];
+  });
+};
 
 function readClaims(value: unknown, problems: string[]): ProgramClaims | null {
   if (value === undefined || value === null) return null;
@@ -514,6 +552,7 @@ export function parseProgram(value: unknown): Result<Program> {
   const slots = readSlots(value["slots"], problems);
   const claims = readClaims(value["claims"], problems);
   if (settings.ok && settings.settings.spares !== undefined && !hasProxmox) problems.push("The settings have the field spares, but the document has no field proxmox. Only Proxmox VE makes spares.");
+  if (settings.ok) problems.push(...slotProblems(slots, settings.settings.sizes, proxmox));
   if (settings.ok && proxmox !== null) {
     for (const size of settings.settings.sizes) {
       if (!Object.hasOwn(proxmox.sizes, size)) problems.push(`The size ${size} of the settings has no template in the field proxmox.sizes.`);
@@ -560,6 +599,8 @@ export interface SecretNeeds {
   readonly proxmox: boolean;
   /** This field is `true` when the program needs the topic of ntfy. */
   readonly ntfy?: boolean;
+  /** This field is `true` when the program needs the token of its box at the host of the slots. */
+  readonly slots?: boolean;
 }
 
 /**
@@ -581,8 +622,11 @@ export function readSecrets(env: Readonly<Record<string, string | undefined>>, n
   const ntfy = needs.ntfy === true ? env[SECRET_VARIABLES.ntfy] : null;
   if (ntfy === undefined || ntfy === "") problems.push(`The variable ${SECRET_VARIABLES.ntfy} is not set.`);
   else if (ntfy !== null && !NTFY_TOPIC.test(ntfy)) problems.push(`The variable ${SECRET_VARIABLES.ntfy} is not a topic of ntfy: 1 to 64 letters, digits, "_" or "-".`);
-  if (problems.length > 0 || github === undefined || proxmox === undefined || ntfy === undefined) return { ok: false, problems };
-  return { ok: true, value: { github, proxmox, ...(ntfy === null ? {} : { ntfy }) } };
+  const slots = needs.slots === true ? env[SECRET_VARIABLES.slots] : null;
+  if (slots === undefined || slots === "") problems.push(`The variable ${SECRET_VARIABLES.slots} is not set.`);
+  else if (slots !== null && !BOX_TOKEN.test(slots)) problems.push(`The variable ${SECRET_VARIABLES.slots} is not a token of 32 to 1,024 printable characters with no space.`);
+  if (problems.length > 0 || github === undefined || proxmox === undefined || ntfy === undefined || slots === undefined) return { ok: false, problems };
+  return { ok: true, value: { github, proxmox, ...(ntfy === null ? {} : { ntfy }), ...(slots === null ? {} : { slots }) } };
 }
 
 /** This record has the options of the client of one App. */
@@ -628,6 +672,8 @@ export interface ProgramPorts {
   readonly firstList: (path: string, signal: AbortSignal) => Promise<string | null>;
   /** This function reads the text of the grant of slots. It throws when the file is not there. The program uses it only with the field `slots`. */
   readonly slotGrant: (path: string, signal: AbortSignal) => Promise<string>;
+  /** This function sends a report of the lease to the host. The default is an HTTP call. The program uses it only with the field `slots.lease`. */
+  readonly slotReport?: LeaseCall | undefined;
   /** This function writes one line of the log. The program also writes each line of the service as an OpenTelemetry log record. */
   readonly log: (line: LogLine) => void;
   /** This meter is for a test. The default is the meter of the one OpenTelemetry context of the process. */
@@ -687,14 +733,25 @@ const quietFault = ({ first, slots, spares }: PassReport): string =>
   ].join("\n");
 
 /** This function gives each text that no log record can have: the secrets, and the secret part of a token of Proxmox VE. */
-const secretTexts = ({ github, proxmox, ntfy }: Secrets): string[] =>
-  [github, proxmox, proxmox?.slice(proxmox.indexOf("=") + 1), ntfy].filter((text) => typeof text === "string" && text !== "") as string[];
+const secretTexts = ({ github, proxmox, ntfy, slots }: Secrets): string[] =>
+  [github, proxmox, proxmox?.slice(proxmox.indexOf("=") + 1), ntfy, slots].filter((text) => typeof text === "string" && text !== "") as string[];
 
 /** This function makes the client of an App. A program with no key of the App gets no client. */
 const openApp = (program: Program, app: GitHubApp, secrets: Secrets, ports: ProgramPorts, onWait: AppGitHubOptions["onWait"], onSecret: (text: string) => void): AppGitHub => {
   const key = secrets.appKeys?.get(app.key);
   if (key === undefined) throw new Error(`The program has no key of the App ${String(app.app)} from ${app.key}.`);
   return ports.githubApp({ url: program.github.url, app, key, wall: ports.wall ?? Date.now, onWait, onSecret });
+};
+
+/** This function gives the reader of the slots of a program: from the file or from the lease. It gives `null` for a lease with no token. */
+const readerOf = ({ slots, loop }: Program, secrets: Secrets, ports: ProgramPorts): RoundParts["slots"] | null => {
+  if (slots === null) return undefined;
+  if ("file" in slots) return async (signal) => grantOf(await ports.slotGrant(slots.file, signal));
+  const token = secrets.slots ?? null;
+  if (token === null) return null;
+  // A silent host must not stop the work in the slots that the dispatcher has. Thus the reports take one half of the bound of a pass at most.
+  const timeout = Math.max(1, Math.min(LEASE_TIMEOUT_MS, Math.floor(loop.bound * 500)));
+  return slotLease(slots.lease, { token, timeout, call: ports.slotReport, meter: ports.meter });
 };
 
 /** This function gives the text of an error, for a problem. */
@@ -798,7 +855,8 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
       ...(program.github.organization === null ? {} : { organization: program.github.organization }),
       ...(program.github.runnerGroup === null ? {} : { runnerGroup: program.github.runnerGroup }),
     });
-    const grantFile = program.slots?.file;
+    const slots = readerOf(program, secrets, ports);
+    if (slots === null) return { ok: false, problems: [`The variable ${SECRET_VARIABLES.slots} is not set.`] };
     const arbiter = program.claims?.url;
     const askClaim = ports.claim ?? askArbiter;
     // A pass waits for the claims. Thus the time limit is not more than one half of the time of a pass.
@@ -811,7 +869,7 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
       provider,
       stopped: () => ports.exists(program.stop),
       firstList: ports.firstList,
-      slots: grantFile === undefined ? undefined : async (signal) => grantOf(await ports.slotGrant(grantFile, signal)),
+      slots,
       // The dispatcher examines the shape of the answer.
       claim: arbiter === undefined ? undefined : async (request, signal) => (await askClaim(arbiter, request, signal, claimLimit)) as ClaimAnswer,
       onReport: (report) => {
