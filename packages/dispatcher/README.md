@@ -708,6 +708,24 @@ The output of the procedure has the field `joined`. Its value is `false` for a c
 - The gauge `runner_dispatch.double_starts` gives the count. It gives no value for a count with no join.
 - The gauge `runner_dispatch.double_starts.dispatchers` gives the count of the dispatchers with a start. An alert on a value under 2 finds a count with no data.
 
+### The comparison with runners that stay
+
+A one-job machine is new for each job, and a runner that stays keeps its files. To compare the two, start the same workflow on the two kinds of runners for some days. Give each kind a label of its own. Then give the pages of the jobs to the command:
+
+```sh
+gh api "repos/octo/app/actions/runs/100/jobs?per_page=100" > 100.json
+node src/measures-bin.ts --compare one-job,stays 100.json 101.json > comparison.json
+```
+
+- A pair is the first job of each kind with the same repository, commit, workflow and name.
+- `wait` compares the time in the queue, and `run` compares the time on the runner. Each has the median of the difference in the pairs, with its 95% interval.
+- The interval comes from draws of whole commits (`bootstrapClusters`), because the jobs of one commit are not independent. A difference under 0 tells that the one-job machines are faster.
+- `run` uses only the pairs with two jobs that passed.
+- `different` lists each pair with two different results. The good count is 0.
+- The exit code 4 tells that there is no pair.
+
+The procedure `measures.compareRunners` gives the same comparison in one typed call. Its input is the pages and the two labels.
+
 ### The live count of the double starts
 
 A program with the field `doubleStarts` counts the double starts while it operates. The field names the status host of each other dispatcher:

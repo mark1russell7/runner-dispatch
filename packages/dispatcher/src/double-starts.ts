@@ -8,6 +8,7 @@
 import { countDoubleStarts, DOUBLE_STARTS_FORMAT, type DoubleStarts } from "@mark1russell7/runner-dispatch";
 import { defineProcedure, type AnyProcedure, type ProcedureModule } from "@procedures/client";
 import * as z from "zod";
+import { compareRunnersProcedure } from "./compare.ts";
 import { recordsOfLogs } from "./measures-cli.ts";
 import { isJoined } from "./telemetry.ts";
 
@@ -100,8 +101,8 @@ export function doubleStartsProcedure(): AnyProcedure {
 /**
  * This function makes the procedure module of the measures. A host, for example `callerOf` or a peer, registers it.
  *
- * @returns The module `measures`, with the procedure `measures.doubleStarts`
+ * @returns The module `measures`, with the procedures `measures.doubleStarts` and `measures.compareRunners`
  */
 export function measuresModule(): ProcedureModule {
-  return { name: "measures", procedures: [doubleStartsProcedure()] };
+  return { name: "measures", procedures: [doubleStartsProcedure(), compareRunnersProcedure()] };
 }

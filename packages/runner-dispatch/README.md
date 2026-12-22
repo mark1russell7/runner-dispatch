@@ -1089,6 +1089,42 @@ The programs of a machine import only modules of Node.js and of this package, be
 
 A new version: `TEMPLATE_DOWNLOADS` has the URL and the hash of each download. A new runner program must pass the probes of the check on the machine first (R2 in `docs/ROADMAP.md`). The tests in `src/template.test.ts` start the build and the check of a clone on a stand-in node.
 
+### The caches of the template
+
+A clone starts with an empty store of pnpm, thus each job downloads its packages again. With `--caches`, the template has the packages, the browsers and the Docker images of the usual jobs:
+
+```json
+{
+  "format": "template-caches/1",
+  "lockfiles": ["https://raw.githubusercontent.com/octo/app/main/pnpm-lock.yaml"],
+  "browsers": ["chromium"],
+  "images": ["postgres:18"],
+  "npmProxy": "http://192.0.2.10:4873",
+  "dockerMirror": "http://192.0.2.10:5000"
+}
+```
+
+```sh
+runner-dispatch-build-template --refresh 9000,9001 --caches caches.json
+```
+
+- `lockfiles`: `pnpm fetch` puts the packages of each lockfile into the store of the user `runner`. It compares each package with its hash in the lockfile, and it starts no script of a package. The runner program gives the jobs the path of the store as `pnpm_config_store_dir`, which pnpm 11 and later read.
+- `browsers`: the Playwright of each lockfile installs these browsers. Thus their versions are the versions of the jobs.
+- `images`: Docker of Debian, and a copy of each image.
+- `npmProxy`: an npm registry on the local network. The jobs read each package from it, thus each job needs it. The hashes of a lockfile also hold for its packages.
+- `dockerMirror`: a mirror of Docker Hub on the local network. Docker asks Docker Hub when the mirror does not answer.
+
+The rules of the caches:
+
+- A user with no rights gets the packages and the browsers. The build stops its processes and removes it. Then the user `runner` gets the files.
+- A cache that fails does not stop the build. The result and the output name it with its reason, and the job downloads its files as before.
+- The check of a clone examines each cache that the build filled, the npm registry and the mirror.
+- Each cache has one span `runner_dispatch.cache` with its kind and its name.
+- An URL has no name, no password and no query, because the log shows it. Thus a lockfile of a private repository does not operate here.
+- Docker starts at its first use, thus the boot of a clone does not wait for it.
+- The user `runner` is in the group `docker`, and that group has the rights of root on the machine. The machine does one job and then goes. Do not set `images` or `dockerMirror` when a job must not have these rights.
+- The caches need space. Give the template a larger disk with `--disk-gb`.
+
 ### The refresh of the template
 
 A template gets old: its packages have no new security updates. With `--refresh`, the program builds a second template next to the one in use. A timer of the node can start it each night.

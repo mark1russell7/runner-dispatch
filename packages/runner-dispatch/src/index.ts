@@ -210,6 +210,17 @@ export {
   type SummaryOptions,
 } from "./summary.ts";
 export {
+  compareRunners,
+  jobsOfPages,
+  RUNNER_COMPARISON_FORMAT,
+  type ComparedJob,
+  type DifferentResult,
+  type JobsReading,
+  type RunnerComparison,
+  type RunnerKinds,
+  type TimeComparison,
+} from "./compare.ts";
+export {
   countDoubleStarts,
   lifetimeOf,
   dispatcherOf,

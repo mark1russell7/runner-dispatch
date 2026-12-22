@@ -32,7 +32,8 @@ import {
   userData,
   waitForAgent,
 } from "./template.ts";
-import type { Argv, CommandResult, GuestStep, TemplateHost } from "./template.ts";
+import type { Argv, CommandResult, GuestStep, TemplateCaches, TemplateHost } from "./template.ts";
+import { cacheEndSteps, cacheFiles, PNPM_DOWNLOAD } from "./template-caches.ts";
 
 const pkg = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const source = (file: string): string => readFileSync(join(pkg, file), "utf8");
@@ -536,6 +537,61 @@ describe("buildTemplate", () => {
     const node = fakeNode({ agentAfter: 1_000_000 });
     await expect(buildTemplate(node.host)).rejects.toThrow("did not start in 900 seconds");
     expect(node.guestCalls).toEqual([]);
+  });
+});
+
+describe("a template with caches", () => {
+  const caches: TemplateCaches = { lockfiles: ["https://raw.example.com/octo/app/main/pnpm-lock.yaml"], browsers: ["chromium"], images: ["postgres:18", "redis:8"], npmProxy: "http://10.0.0.2:4873" };
+  const guest = (down: () => boolean = () => false): Guest => (argv) => {
+    if (argv[0] === "sha512sum" && argv[1] === "/tmp/pnpm.tgz") return ok(`${PNPM_DOWNLOAD.digest}  /tmp/pnpm.tgz\n`);
+    if (argv[0] === "stat" && argv[2] === "%U:%G") return ok(`${MACHINE_LAYOUT.user}:${MACHINE_LAYOUT.user}\n`);
+    if (argv.includes("find") && argv[0] === "runuser") return ok("/var/cache/x/cli.js\n");
+    if (argv[0] === "docker" && argv.at(-1) === "redis:8" && down()) return fail(1, "toomanyrequests");
+    return goodGuest(argv);
+  };
+
+  it("fills the caches after the runner program and before the DNS resolver, and removes the user of the caches", async () => {
+    const node = fakeNode({ guest: guest() });
+    const result = await buildTemplate(node.host, { caches });
+    expect(result).toMatchObject({ status: "built", runnerVersion: TEMPLATE_DOWNLOADS.runner.version });
+    expect(result.caches?.map((cache) => [cache.kind, cache.filled])).toEqual([["packages", true], ["browsers", true], ["image", true], ["image", true]]);
+    const words = node.guestCalls.map((call) => call.argv.join(" "));
+    const at = (part: string): number => words.findIndex((word) => word.includes(part));
+    const order = [at("Runner.Listener"), at("useradd --system"), at(" fetch "), at("docker pull"), at("pkill "), at("userdel "), at("systemd-resolved")];
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(order[0]).toBeGreaterThan(-1);
+    // Each step of the build without caches is there, in its order.
+    const plain = fakeNode();
+    await buildTemplate(plain.host);
+    const rest = words.filter((word) => plain.guestCalls.some((call) => call.argv.join(" ") === word));
+    expect(rest).toEqual(plain.guestCalls.map((call) => call.argv.join(" ")));
+    for (const step of cacheEndSteps(caches)) if (step.kind === "run") expect(words).toContain(step.argv.join(" "));
+    // The cloud-init file has the files of the caches.
+    expect(node.calls.find((call) => call.argv[0] === "dd")?.input).toBe(userData([...GUEST_FILES, ...cacheFiles(caches, dirname(MACHINE_LAYOUT.runner))]));
+  });
+
+  it("makes the new template the current one when one image does not come, and tells that image", async () => {
+    const node = fakeNode({ guest: guest(() => true) });
+    const report = await refreshTemplate(node.host, { slots: [9000, 9001], caches });
+    expect(report).toMatchObject({ status: "rebuilt", current: 9000 });
+    expect(report.caches?.filter((cache) => !cache.filled)).toMatchObject([{ kind: "image", name: "redis:8", problem: expect.stringContaining("toomanyrequests") as string }]);
+    const names = report.checks?.results.map((check) => check.name) ?? [];
+    expect(names).toContain("the image postgres:18 is there");
+    expect(names).not.toContain("the image redis:8 is there");
+  });
+
+  it("keeps the current template when a clone does not reach the npm registry of the local network", async () => {
+    const node = fakeNode({ guest: (argv) => (argv.at(-1) === "http://10.0.0.2:4873/-/ping" ? fail(7, "refused") : guest()(argv)) });
+    await expect(refreshTemplate(node.host, { slots: [9000, 9001], caches })).resolves.toMatchObject({ status: "refused", current: null, checks: { pass: false } });
+  });
+
+  it("refuses caches that are not valid, before a command", async () => {
+    const node = fakeNode();
+    const bad = { ...caches, images: ["--privileged"] };
+    await expect(buildTemplate(node.host, { caches: bad })).rejects.toThrow(RangeError);
+    await expect(refreshTemplate(node.host, { slots: [9000, 9001], caches: bad })).rejects.toThrow(RangeError);
+    await expect(smokeTemplate(node.host, { caches: bad })).rejects.toThrow(RangeError);
+    expect(node.calls).toEqual([]);
   });
 });
 
