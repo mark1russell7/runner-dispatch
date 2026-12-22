@@ -155,9 +155,9 @@ The program also records these metrics through `@opentelemetry/api`:
 | `runner_dispatch.first.bad_lines` | gauge | None |
 | `runner_dispatch.machine.phase.duration` | histogram, in seconds | The phase and the size |
 | `runner_dispatch.job.phase.duration` | histogram, in seconds | The phase |
-| `runner_dispatch.github.calls` | counter | The name of the call and its answer |
-| `runner_dispatch.github.remaining` | gauge | The resource of the limit, as GitHub names it |
-| `runner_dispatch.github.wait` | gauge, in seconds | None |
+| `runner_dispatch.github.calls` | counter | The name of the call, its answer and its credential |
+| `runner_dispatch.github.remaining` | gauge | The resource of the limit, as GitHub names it, and the credential |
+| `runner_dispatch.github.wait` | gauge, in seconds | The credential |
 | `http.client.request.duration` | histogram, in seconds | The method, the server and the status, from the semantic conventions |
 
 - The kind of an end is the event that ended the work of the machine, for example `job.completed`, `timer.register` or `provider.failed`.
@@ -171,9 +171,10 @@ The program also records these metrics through `@opentelemetry/api`:
 
 ### The calls to GitHub
 
-The other clients of the same user share the primary limit of the token. Thus the program tells what its own calls cost:
+The other clients of the same user share the primary limit of a token of that user. With [a GitHub App](#the-github-app), the dispatcher has a limit of its own. The program tells what its own calls cost:
 
-- `runner_dispatch.github.call` names the call: `runs`, `runs-newest`, `run`, `jobs`, `runners`, `runner-group`, `runner-group-repositories`, `register` or `remove`.
+- `runner_dispatch.github.call` names the call: `runs`, `runs-newest`, `run`, `jobs`, `runners`, `runner-group`, `runner-group-repositories`, `register`, `remove`, `installation` or `installation-token`.
+- `runner_dispatch.github.credential` names the credential: `token` for the token of the environment, `installation:<id>` for an installation, or `app:<id>` for the App itself. It has no secret.
 - `runner_dispatch.github.answer` has one of these values:
 
 | Answer | Meaning |
@@ -189,11 +190,12 @@ A pass for one repository with no open run sends 7 calls. A pass adds one call f
 After a refusal, or when no call is left, the client sends nothing until the time that GitHub gives. It uses `retry-after`, or `x-ratelimit-reset` when no call is left. The program then writes one line:
 
 ```json
-{ "event": "github-wait", "wait": { "waitMs": 601000, "remaining": 0, "refusals": 1 } }
+{ "event": "github-wait", "wait": { "waitMs": 601000, "remaining": 0, "refusals": 1 }, "credential": "installation:34" }
 ```
 
 - A wait gives one line, not one line for each pass. It gives a new line only when its end moves by more than 5 s.
 - The passes in the wait fail, and they start no machine. The next pass after the wait reads each list again, thus no job is lost.
+- Each credential has its own limit and its own wait. A wait of one installation does not hold the calls of another credential.
 - A query on `runner_dispatch.github.remaining` gives an alarm before the limit is used up.
 
 ### The spans and the log records
@@ -283,6 +285,7 @@ The entry `src/program.ts` joins the parts into one program. A program is one do
 - With `DynamicUser=yes`, the service cannot read a folder that only root can read, for example `/etc/runner-dispatch` with mode 700. A read of the stop file there fails each pass. Put the stop file and the list in the folder of `StateDirectory=`, and give the list mode 644.
 - Write a new list to a temporary file in the same folder, then move it onto the old file. Thus a pass does not read half a list at any time.
 - With an organization, the field `runnerGroup` is necessary. The field `github.url` has the default `https://api.github.com`.
+- The field `github.apps` is optional. It gives [a GitHub App](#the-github-app) to an owner in place of the token of the environment.
 - The document has one provider: the field `proxmox` or the field `folder`. Refer to [the folder provider and the rounds](#the-folder-provider-and-the-rounds).
 - Each size of the settings has a template in `proxmox.sizes`. The field `proxmox.files` changes the two paths in the machine.
 - A size can have the field `secondTemplate`. Refer to [the refresh of the template](../runner-dispatch/README.md#the-refresh-of-the-template).
@@ -343,6 +346,7 @@ The arbiter is a procedures host with the procedure `claims.take`. `claimsModule
 #### The secrets
 
 The secrets come from the environment: `RUNNER_DISPATCH_GITHUB_TOKEN` and `RUNNER_DISPATCH_PROXMOX_TOKEN`. `readSecrets` names a variable in a problem, but not its value.
+A program whose owners each have [a GitHub App](#the-github-app) needs no `RUNNER_DISPATCH_GITHUB_TOKEN`.
 A program with the folder provider needs no token of Proxmox VE. A program with the field `push` also needs `RUNNER_DISPATCH_NTFY_TOPIC`.
 
 The command can also read each token from a file. The variable with the suffix `_FILE` gives the path of the file, for example `RUNNER_DISPATCH_GITHUB_TOKEN_FILE`:
@@ -363,6 +367,94 @@ LoadCredential=proxmox.token:/etc/runner-dispatch/proxmox.token
 Environment=RUNNER_DISPATCH_GITHUB_TOKEN_FILE=%d/github.token
 Environment=RUNNER_DISPATCH_PROXMOX_TOKEN_FILE=%d/proxmox.token
 ```
+
+#### The GitHub App
+
+A dispatcher can sign in to GitHub as a GitHub App. Each installation of an App has its own limit of calls. Thus the other clients of a user do not use the calls of the dispatcher. The token of the environment stays the default.
+
+Each entry of the list `github.apps` is one installation, for one owner:
+
+```json
+{
+  "github": {
+    "apps": [
+      { "owner": "octo", "app": 12, "installation": 34, "key": "/run/credentials/runner-dispatch.service/app.pem" },
+      { "owner": "hexa", "app": 56, "installation": 78, "key": "/run/credentials/runner-dispatch.service/hexa.pem" }
+    ]
+  }
+}
+```
+
+| Field | Value |
+| --- | --- |
+| `owner` | The user or the organization that has the installation |
+| `app` | The id of the App, a number |
+| `installation` | The id of the installation, a number |
+| `key` | The absolute path of the file with the private key of the App. The document does not have the key |
+
+- Each request goes with the credential of the owner in its path. An owner with no App uses the token of the environment.
+- A list has a maximum of 16 Apps, and one App for each owner. An App for an owner with no served repository is a problem.
+- Two dispatchers with the same installation share its limit. For a limit of its own, give each dispatcher its own App.
+
+**The permissions.** Give the App these permissions and no other permission:
+
+| Where the runner registers | Permission in the settings of the App | Level | Name in the check |
+| --- | --- | --- | --- |
+| A repository | Repository: Administration | Read and write | `administration: write` |
+| A repository | Repository: Actions | Read-only | `actions: read` |
+| A repository | Repository: Metadata | Read-only | `metadata: read` |
+| An organization | Organization: Self-hosted runners | Read and write | `organization_self_hosted_runners: write` |
+| An organization | Repository: Actions | Read-only | `actions: read` |
+| An organization | Repository: Metadata | Read-only | `metadata: read` |
+
+A repository of a personal account always uses the rows of a repository. The permission `Administration` can change and delete each repository of the installation, thus select only the served repositories.
+
+**The steps to make the App:**
+
+1. Open "Settings", "Developer settings", "GitHub Apps", "New GitHub App". For an organization, start from the settings of the organization.
+2. Give the App a name and the URL of a page. Clear the box "Active" of the webhook, because the dispatcher gets no webhook.
+3. Set the permissions of the table. Select no event.
+4. Keep "Only on this account". An App for a second owner is then a second App, with its own entry.
+5. Make the App, and write its "App ID" in the field `app`.
+6. Select "Generate a private key". The browser saves a `.pem` file.
+7. Select "Install App" and the account, then "Only select repositories" and the served repositories.
+8. Read the URL of the page of the installation. The number at its end is the field `installation`.
+
+**The steps to place the key:**
+
+1. Move the `.pem` file to the host of the dispatcher, and delete each other copy.
+2. Give the file only to its owner: `chown root:root` and `chmod 600`.
+3. With systemd, add `LoadCredential=app.pem:/etc/runner-dispatch/app.pem` to the unit.
+4. Write the path `/run/credentials/<unit>/app.pem` in the field `key`, because the document does not know the variable `%d`.
+5. Start the command with `--check`.
+
+The command refuses a key file when others than its owner have access to it. A file in the folder of the credentials of systemd can have a read right of its group. On Windows, the command does not examine the access.
+
+**The token.** The program makes a JWT with the key, and gets a token of the installation for it:
+
+- The token store of `polite-crawler/api` keeps the token. Requests at one time share one grant.
+- A new token comes 60 s before the end of the old token, at the first request after that time.
+- After an answer 401, the program drops the token, and it sends the request one more time with a new token. A second 401 is an error of the request.
+- The JWT starts 60 s before the time of the host and ends after 9 minutes. A clock that is wrong by more than that gives a 401.
+- No log line, span, metric or error text has the key, a JWT or a token.
+
+**The stored answers.** An installation keeps its stored answers when its token changes. The next request sends the old `ETag` with the new token:
+
+- When GitHub accepts the `ETag`, the answer is a 304, and it costs nothing.
+- When GitHub gives another `ETag` for the new token, the answer is full. The client then stores it, and each list costs one call for each new token.
+- The tests hold the two cases on a scripted server. No test measured which case GitHub has.
+
+**The check.** With `--check`, the command writes one line `github-app` for each App:
+
+```json
+{ "event": "github-app", "check": { "owner": "octo", "app": 12, "installation": 34, "account": "octo", "repositories": "selected", "granted": [{ "name": "metadata", "level": "read" }], "missing": [{ "name": "administration", "level": "write" }, { "name": "actions", "level": "read" }], "pass": false, "problems": ["The installation does not have the permission administration: write.", "The installation does not have the permission actions: read."] } }
+```
+
+- The check also gives a problem for a suspended installation, for another account, and when GitHub gives no token.
+- A problem gives the exit code 1. The command then does not continue with the check of the runner group.
+- The check tells if the installation has all repositories or a selection. It does not compare the selection with the served repositories.
+
+#### The preparation and the start
 
 `prepareProgram` starts nothing. It does these steps:
 
@@ -451,6 +543,7 @@ node src/bin.ts /etc/runner-dispatch/program.json --round
 ```
 
 - With `--check`, the command prepares the program and writes its log lines. It then writes the line `{"event":"checked"}` and stops before the first pass.
+- With `--check` and a GitHub App, the command compares the permissions of each installation with the program. Refer to [the GitHub App](#the-github-app).
 - With `--check` and Proxmox VE, the command also compares the privileges of the token with the program. It writes the result in the line `privileges`.
 - A missing privilege gives a problem and the exit code 1. An example is `proxmox.macPrefix` with no `VM.Config.Network` on the pool.
 - The check reads the configuration of each template. Thus it also examines the privileges on the storage of its disks and on its bridge.
@@ -469,11 +562,12 @@ node src/bin.ts /etc/runner-dispatch/program.json --round
 The command makes the ports of Node.js in `src/cli.ts`:
 
 - `restGitHubApi` puts the GitHub API of the dispatcher on the REST client of `@procedures/gh`. The client sends a conditional request for a stored answer, and it keeps the limits of the rate of GitHub.
+- `appGitHubApi` makes the GitHub API of one App: a client with the JWT, and a client with the token of the installation.
 - The transport of `src/transport.ts` sends each exchange to Proxmox VE.
 - `nodeFolderStore` of `src/folders.ts` is the store of the folder provider.
 - `fileExists` examines the stop file. An error that is not `ENOENT` makes the pass fail, and the stop switch does not change.
 - `readFirstList` reads the first list. It gives `null` for a file that is not there, and it gives each other error to the caller.
-- Each line of each output goes through `redactSecrets` of `@mark1russell7/text/redact` with the two tokens. Thus an error text from a library also has no token.
+- Each line of each output goes through `redactSecrets` of `@mark1russell7/text/redact` with the tokens, and with each new JWT and token of an App. An error of the transport to GitHub loses its credential at once, because a later step can cut its text.
 
 ## The folder provider and the rounds
 
@@ -713,6 +807,14 @@ Tests hold the program:
 - The transport refuses another origin and a redirect, and it gives the reason phrase of an error.
 - 17 changes of the checks of the program and the transport make the tests fail.
 
+Tests hold the GitHub App of `src/app-credential.ts`, on a scripted server that examines each JWT with the public key:
+
+- Requests at one time share one grant, and a new token comes before the end of the old token.
+- A 401 gives one new token and one new request. A second 401 goes to the caller.
+- A stored `ETag` gives a 304 after the token changes. On a server with an `ETag` for each token, the client stores the new answer.
+- A wrong clock, a suspended installation, a cut and a bad answer each give a problem with no secret.
+- `readKeyFile` refuses a file that others can read.
+
 Tests hold the command line:
 
 - `parseCommand` reads each form of the command, and it refuses each bad command with the exit code 2.
@@ -720,6 +822,7 @@ Tests hold the command line:
 - A check writes the lines of the runner group and of the declaration, then the line `checked`. It starts nothing.
 - An error text with a token, in each form, gets the mark `[secret]` in place of the token.
 - A program on fakes makes a machine for a job, and a `SIGTERM` gives the exit code 0. No output has a token or a one-job configuration.
+- A program with an App on fakes works for more than the life of a token. No output, span, metric or log record has a part of a credential.
 - `restGitHubApi` sends the token, the user agent and the query, and it gives the stored answer for a 304.
 - A pass with no change gets only answers 304, and its view does not change. A list that changes after a 304 shows its new job.
 - When only page 2 of a list changes, the source joins the stored page 1 and the new page 2.
