@@ -310,6 +310,10 @@ export function dispatchMetrics(meter: DispatchMeter = metrics.getMeter(METER_NA
     // A run of the first list stays in the reports until its jobs have machines. The counter takes it only at its entry.
     const now = new Set((report.wanted ?? []).flatMap((each) => (each.line === null ? [] : [runKey(each.run)])));
     const entered = [...now].filter((key) => !named.has(key)).length;
+    // A pass that could not read the list, the machines or a repository, or that the stop switch held, does not know that a run left.
+    const blind = !report.listed || report.stopped !== false || (report.first !== undefined && report.first.error !== null);
+    const viewed = new Set(report.viewed.map((repository) => repository.toLowerCase()));
+    for (const key of named) if (blind || !viewed.has(key.slice(0, key.indexOf(" ")))) now.add(key);
     named = now;
     // The first point of each counter has the value 0, thus a metric store shows that the first list is on.
     if (report.first !== undefined) {
