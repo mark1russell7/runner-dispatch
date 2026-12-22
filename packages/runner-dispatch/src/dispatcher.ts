@@ -107,6 +107,14 @@ export interface MemoryRead {
   readonly guestMb: number;
 }
 
+/** This record is one read of the memory of one machine on its host in a pass. */
+export interface HostMemoryRead {
+  /** This field is the name of the machine. */
+  readonly machine: string;
+  /** This field is the memory that the machine used on its host at the read, in MiB. */
+  readonly hostMb: number;
+}
+
 /** This record is the network traffic of one machine since its start, as a read of the provider showed it. */
 export interface MachineTraffic extends Traffic {
   /** This field is the name of the machine. */
@@ -182,6 +190,8 @@ export interface PassReport {
   readonly partial?: readonly RunKey[];
   /** This optional list has each read of the memory of a machine in the list of the provider. A report with no read does not have it. */
   readonly memory?: readonly MemoryRead[];
+  /** This optional list has the memory of each machine on its host. It is there only when the provider read one. */
+  readonly hostMemory?: readonly HostMemoryRead[];
   /** This list has the time of the request for each machine of `made`. */
   readonly asked: readonly MachineAsk[];
   /** This optional list has the address of each machine that the provider read. It is there only when the provider read one. */
@@ -455,6 +465,7 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
     const memory: MemoryRead[] = (machines ?? []).flatMap((each) =>
       each.memory === undefined ? [] : [{ machine: each.machine.name, guestMb: each.memory.guestMb }],
     );
+    const hostMemory = (machines ?? []).flatMap(({ machine, hostMb }): HostMemoryRead[] => (hostMb === undefined ? [] : [{ machine: machine.name, hostMb }]));
     const viewed = views.flatMap((each) => (each.view === null ? [] : [each.repository]));
     const jobs: JobSight[] = views.flatMap((each) =>
       (each.view?.runs ?? []).flatMap((run) =>
@@ -659,6 +670,7 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
       jobs,
       ...(partial.length === 0 ? {} : { partial }),
       ...(memory.length > 0 ? { memory } : {}),
+      ...(hostMemory.length > 0 ? { hostMemory } : {}),
       asked,
       ...(addresses.length === 0 ? {} : { addresses }),
       ...(traffic.length === 0 ? {} : { traffic }),

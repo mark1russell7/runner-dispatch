@@ -138,6 +138,7 @@ The program also records these metrics through `@opentelemetry/api`:
 | `runner_dispatch.machine.start.duration` | histogram, in seconds | The size, and `runner_dispatch.machine.spare`: `true` for a machine from a spare |
 | `runner_dispatch.spare.wanted`, `.ready` and `.total` | gauges, only with `settings.spares` | None |
 | `runner_dispatch.machine.memory.peak` | histogram, in bytes | The size, and `cicd.pipeline.task.name`: the name of the job |
+| `runner_dispatch.machine.host.memory.peak` | histogram, in bytes | The same attributes. The value is the memory of the machine on its host |
 | `runner_dispatch.machine.received` | histogram, in bytes | The size |
 | `runner_dispatch.machine.sent` | histogram, in bytes | The size |
 | `runner_dispatch.machine.unregistered` | gauge | None |

@@ -355,6 +355,7 @@ interface Row {
   readonly tags: readonly string[];
   readonly uptime: number;
   readonly traffic: Traffic | null;
+  readonly hostMb: number | null;
 }
 
 /** This function gives the VMID of each template of the list that has the tag of the current template. */
@@ -375,6 +376,15 @@ const isCount = (value: unknown): value is number => typeof value === "number" &
 const trafficOf = (item: Readonly<Record<string, unknown>>): Traffic | null => {
   const { netin: received, netout: sent } = item;
   return item["status"] === "running" && isCount(received) && isCount(sent) ? { received, sent } : null;
+};
+
+/**
+ * This function gives the memory that a VM uses on its host, in MiB and rounded up, from the field `memhost` of the list.
+ * Proxmox VE has this field from version 9. It gives `null` for a VM that does not operate and for a list with no such field.
+ */
+const hostMemoryOf = (item: Readonly<Record<string, unknown>>): number | null => {
+  const { memhost: bytes } = item;
+  return item["status"] === "running" && isCount(bytes) && bytes > 0 ? Math.ceil(bytes / 2 ** 20) : null;
 };
 
 /** This function gives the text of a value, or the empty text. */
@@ -407,6 +417,7 @@ function rowsOf(data: unknown, pool: string, range: VmidRange | undefined): Row[
       tags: tagsOf(item["tags"]),
       uptime: typeof uptime === "number" ? uptime : 0,
       traffic: trafficOf(item),
+      hostMb: hostMemoryOf(item),
     });
   }
   return rows;
@@ -491,7 +502,7 @@ interface Spare extends Leaving {
  * - The method `spares` keeps booted machines with no job. The method `make` gives such a machine its name and its record, thus the job does not wait for a boot.
  * - The method `machines` also reads the addresses of each operating machine that this provider made, until it has an IPv4 address.
  *   A read that fails does not stop the list.
- * - The method `machines` gives the network traffic of each operating machine. The counts are in the list of the VMs, thus they need no request.
+ * - The method `machines` gives the network traffic and the memory on the host of each operating machine. They are in the list of the VMs, thus they need no request.
  *
  * @param options - The client of the API, the pool, the sizes, the range of the VMIDs, the paths of the files and the receiver of the problems
  * @returns The provider
@@ -1033,7 +1044,9 @@ export function createProxmoxProvider<Signal extends StopSignal = StopSignal>(op
         const memory = memories[index];
         const address = addresses.get(each.machine.name);
         const traffic = each.row?.traffic ?? null;
-        shown.push({ machine: each.machine, status, ...(address === undefined ? {} : { address }), ...(traffic === null ? {} : { traffic }), ...(memory === null || memory === undefined ? {} : { memory }), ...(taken.has(each.machine.name) ? { spare: true as const } : {}) });
+        // A machine that is not in operation has no job. Its memory is not that of a job.
+        const hostMb = status === "operating" ? (each.row?.hostMb ?? null) : null;
+        shown.push({ machine: each.machine, status, ...(address === undefined ? {} : { address }), ...(traffic === null ? {} : { traffic }), ...(memory === null || memory === undefined ? {} : { memory }), ...(hostMb === null ? {} : { hostMb }), ...(taken.has(each.machine.name) ? { spare: true as const } : {}) });
       });
       for (const name of taken.keys()) if (!shown.some((each) => each.machine.name === name) && !making.has(name)) taken.delete(name);
       for (const name of addresses.keys()) if (!shown.some((each) => each.machine.name === name) && !making.has(name)) addresses.delete(name);
@@ -1077,7 +1090,7 @@ export function createProxmoxProvider<Signal extends StopSignal = StopSignal>(op
           const runs = spare.stage === "running";
           spare.stage = "ending";
           // The memory of the spare is for a machine now, thus the stop does not wait for the next list.
-          if (runs) await leave(spare, spare.name, { vmid: spare.vmid, node: size.node, name: spare.name, status: "running", lock: "", tags: [], uptime: 0, traffic: null }, signal);
+          if (runs) await leave(spare, spare.name, { vmid: spare.vmid, node: size.node, name: spare.name, status: "running", lock: "", tags: [], uptime: 0, traffic: null, hostMb: null }, signal);
         }
       }
       // A spare that leaves still has its memory. Thus a new spare waits for its end.

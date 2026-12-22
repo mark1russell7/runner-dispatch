@@ -163,6 +163,12 @@ export interface MachinePeak {
   readonly guestMb: number;
 }
 
+/** This record is the highest memory that one machine used on its host. */
+export interface MachineHostPeak extends Omit<MachinePeak, "guestMb"> {
+  /** This field is the highest memory of the machine on its host, in MiB. */
+  readonly hostMb: number;
+}
+
 /** This record is the network traffic of one machine whose record is complete. */
 export interface MachineTotalTraffic extends Traffic {
   /** This field is the name of the machine. */
@@ -181,6 +187,8 @@ export interface MachineFacts {
   readonly starts?: readonly MachineStart[];
   /** This optional list has the peak memory of each machine whose record became complete in the pass. It is there only when a record has a peak. */
   readonly peaks?: readonly MachinePeak[];
+  /** This optional list has the peak memory on the host of each machine whose record became complete in the pass. It is there only when a record has such a peak. */
+  readonly hostPeaks?: readonly MachineHostPeak[];
   /** This list has the network traffic of each machine whose record the pass completed. A machine with no read of its traffic is not in it. */
   readonly traffic: readonly MachineTotalTraffic[];
 }
@@ -213,6 +221,7 @@ export function machineFacts(before: MeasureState, note: MeasureNote): MachineFa
   const peaks = note.machines.flatMap(({ machine, size, job, guestPeakMb }): MachinePeak[] =>
     guestPeakMb === undefined ? [] : [{ machine, size, job: job ?? null, guestMb: guestPeakMb }],
   );
+  const hostPeaks = note.machines.flatMap(({ machine, size, job, hostPeakMb }): MachineHostPeak[] => (hostPeakMb === undefined ? [] : [{ machine, size, job: job ?? null, hostMb: hostPeakMb }]));
   const traffic = note.machines.flatMap(({ machine, size, traffic: counts }): MachineTotalTraffic[] => (counts === undefined ? [] : [{ machine, size, ...counts }]));
-  return { ends, addresses, traffic, ...(starts.length === 0 ? {} : { starts }), ...(peaks.length === 0 ? {} : { peaks }) };
+  return { ends, addresses, traffic, ...(starts.length === 0 ? {} : { starts }), ...(peaks.length === 0 ? {} : { peaks }), ...(hostPeaks.length === 0 ? {} : { hostPeaks }) };
 }

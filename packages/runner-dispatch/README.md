@@ -687,6 +687,8 @@ for (const record of note.jobs) log(record, jobSpans(record));
 - A record `peer-measure/1` has the counts of [the other dispatchers](#the-other-dispatchers). `noteReport` gives it in the field `peers` when a pass changed a count.
 - The optional field `guestPeakMb` of a machine record is the highest memory in use in the guest, in MiB. It comes from the field `memory` of the reports.
 - The provider reads the memory one time in each pass. Thus a short peak between two reads is not in `guestPeakMb`. A record with no read has no field.
+- The optional field `hostPeakMb` is the highest memory of the machine on its host, in MiB. It includes the memory of the hypervisor process. Thus a slot of a host must hold it.
+- Proxmox VE 9 gives this memory in the list of the VMs, in the field `memhost`. The provider sends no request for it, and an older version gives none.
 - The optional field `job` of a machine record is the name of the job of its runner in the workflow. The first view of the name gives it.
 
 A property test on the fake world holds the bounds. It has random times, slow reads, failed reads, partial lists of jobs and new starts of the dispatcher. Each true time is in its bounds.
@@ -758,6 +760,7 @@ summary.job.queue; // { count: 120, open: 3, quantiles: [{ p: 0.5, low: 41000, h
 - Each span holds its true time. Thus each pair of bounds holds the true quantile, because a sort keeps the order of each pair.
 - A span with no high bound counts in `open`. When such spans have the rank of a quantile, the quantile has no high bound.
 - The optional field `traffic` has the sum and the quantiles of the bytes that the machines got and sent. It is absent when no record has them.
+- The optional list `memory` has the peaks of each job in each size: in the guest and on the host. The largest peak comes first. Choose the size of a machine and of a slot from it.
 - `isMachineMeasure`, `isJobMeasure` and `isMoment` examine a record that comes from a log or from JSON.
 
 A property test holds the bounds: for random times and random spans that hold them, each pair of bounds holds the true quantile.

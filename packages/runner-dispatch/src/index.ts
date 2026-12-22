@@ -124,6 +124,7 @@ export {
   type MachineAddress,
   type MachineTraffic,
   type MachineAsk,
+  type HostMemoryRead,
   type MemoryRead,
   type PassFailure,
   type PassReport,
@@ -184,6 +185,7 @@ export {
   type MachineEnd,
   type MachineFacts,
   type MachineFirstAddress,
+  type MachineHostPeak,
   type MachinePeak,
   type MachineStart,
   type MachineTotalTraffic,
@@ -203,6 +205,8 @@ export {
   type StartSummary,
   type ByteSummary,
   type TrafficSummary,
+  type PeakSummary,
+  type JobMemorySummary,
   type SummaryOptions,
 } from "./summary.ts";
 export {

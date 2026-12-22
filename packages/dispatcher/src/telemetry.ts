@@ -41,6 +41,12 @@ export const MACHINE_START_METRIC = "runner_dispatch.machine.start.duration";
 /** This constant is the name of the histogram of the highest memory in use in the guest of a machine. */
 export const MACHINE_MEMORY_METRIC = "runner_dispatch.machine.memory.peak";
 
+/** This constant is the name of the histogram of the highest memory of a machine on its host. */
+export const MACHINE_HOST_MEMORY_METRIC = "runner_dispatch.machine.host.memory.peak";
+
+/** This constant has the limits of the buckets of the memory of a machine: from 0.5 GiB to 64 GiB. */
+const MEMORY_BUCKETS = [0.5, 1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32, 64].map((gib) => gib * 2 ** 30);
+
 /** This constant is the attribute of the name of a job, from the OpenTelemetry semantic conventions. */
 export const JOB_NAME_ATTRIBUTE = "cicd.pipeline.task.name";
 
@@ -313,7 +319,12 @@ export function dispatchMetrics(meter: DispatchMeter = metrics.getMeter(METER_NA
   const memory = meter.createHistogram(MACHINE_MEMORY_METRIC, {
     description: "The highest memory in use in the guest of a machine, from one read in each pass.",
     unit: "By",
-    advice: { explicitBucketBoundaries: [0.5, 1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32, 64].map((gib) => gib * 2 ** 30) },
+    advice: { explicitBucketBoundaries: MEMORY_BUCKETS },
+  });
+  const hostMemory = meter.createHistogram(MACHINE_HOST_MEMORY_METRIC, {
+    description: "The highest memory of a machine on its host, with the memory of the hypervisor process, from one read in each pass.",
+    unit: "By",
+    advice: { explicitBucketBoundaries: MEMORY_BUCKETS },
   });
   const received = meter.createHistogram(MACHINE_RECEIVED_METRIC, {
     description: "The bytes that a machine got from the network, from its start to the last read of the provider.",
@@ -377,7 +388,9 @@ export function dispatchMetrics(meter: DispatchMeter = metrics.getMeter(METER_NA
       }
       for (const each of facts.addresses) address.record(each.seconds, sized(each.size));
       for (const each of facts.starts ?? []) start.record(each.seconds, { [MACHINE_SPARE_ATTRIBUTE]: each.spare, ...sized(each.size) });
-      for (const each of facts.peaks ?? []) memory.record(each.guestMb * 2 ** 20, { ...sized(each.size), ...(each.job === null ? {} : { [JOB_NAME_ATTRIBUTE]: each.job }) });
+      const ofJob = (each: { readonly size: string | null; readonly job: string | null }) => ({ ...sized(each.size), ...(each.job === null ? {} : { [JOB_NAME_ATTRIBUTE]: each.job }) });
+      for (const each of facts.peaks ?? []) memory.record(each.guestMb * 2 ** 20, ofJob(each));
+      for (const each of facts.hostPeaks ?? []) hostMemory.record(each.hostMb * 2 ** 20, ofJob(each));
       for (const each of facts.traffic) {
         received.record(each.received, sized(each.size));
         sent.record(each.sent, sized(each.size));

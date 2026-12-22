@@ -51,10 +51,12 @@ type FirstEntry: build/index.d.ts#FirstEntry
 type FirstList: build/index.d.ts#FirstList
 type FirstReport: build/index.d.ts#FirstReport
 HELD_REASONS: build/index.d.ts#HELD_REASONS
+type HostMemoryRead: build/index.d.ts#HostMemoryRead
 JOB_MEASURE_FORMAT: build/index.d.ts#JOB_MEASURE_FORMAT
 type JobCheck: build/ports.chunk.d.ts#JobCheck
 type JobEnvironment: build/ports.chunk.d.ts#JobEnvironment
 type JobMeasure: build/index.d.ts#JobMeasure
+type JobMemorySummary: build/index.d.ts#JobMemorySummary
 type JobRecord: build/ports.chunk.d.ts#JobRecord
 type JobSight: build/index.d.ts#JobSight
 type JobSource: build/ports.chunk.d.ts#JobSource
@@ -85,6 +87,7 @@ type MachineEnd: build/index.d.ts#MachineEnd
 type MachineEvent: build/index.d.ts#MachineEvent
 type MachineFacts: build/index.d.ts#MachineFacts
 type MachineFirstAddress: build/index.d.ts#MachineFirstAddress
+type MachineHostPeak: build/index.d.ts#MachineHostPeak
 type MachineLife: build/index.d.ts#MachineLife
 type MachineMeasure: build/index.d.ts#MachineMeasure
 type MachineMemory: build/ports.chunk.d.ts#MachineMemory
@@ -116,6 +119,7 @@ PEER_MEASURE_FORMAT: build/index.d.ts#PEER_MEASURE_FORMAT
 type PassFailure: build/index.d.ts#PassFailure
 type PassReport: build/index.d.ts#PassReport
 type PassRequest: build/index.d.ts#PassRequest
+type PeakSummary: build/index.d.ts#PeakSummary
 type PeerMeasure: build/index.d.ts#PeerMeasure
 type PeerReport: build/index.d.ts#PeerReport
 type PeerSight: build/index.d.ts#PeerSight
@@ -766,6 +770,12 @@ interface FirstReport {
 ### build/index.d.ts#HELD_REASONS
 export declare const HELD_REASONS: readonly WaitReason[];
 
+### build/index.d.ts#HostMemoryRead
+interface HostMemoryRead {
+  readonly machine: string;
+  readonly hostMb: number;
+}
+
 ### build/index.d.ts#JOB_MEASURE_FORMAT
 export declare const JOB_MEASURE_FORMAT = "job-measure/1";
 
@@ -781,6 +791,14 @@ interface JobMeasure {
   readonly completed: Moment | null;
   readonly runner: string | null;
   readonly last: JobStatus;
+}
+
+### build/index.d.ts#JobMemorySummary
+interface JobMemorySummary {
+  readonly size: string | null;
+  readonly job: string | null;
+  readonly guest: PeakSummary | null;
+  readonly host: PeakSummary | null;
 }
 
 ### build/index.d.ts#JobSight
@@ -930,6 +948,7 @@ interface MachineFacts {
   readonly addresses: readonly MachineFirstAddress[];
   readonly starts?: readonly MachineStart[];
   readonly peaks?: readonly MachinePeak[];
+  readonly hostPeaks?: readonly MachineHostPeak[];
   readonly traffic: readonly MachineTotalTraffic[];
 }
 
@@ -938,6 +957,11 @@ interface MachineFirstAddress {
   readonly machine: string;
   readonly size: string | null;
   readonly seconds: number;
+}
+
+### build/index.d.ts#MachineHostPeak
+interface MachineHostPeak extends Omit<MachinePeak, "guestMb"> {
+  readonly hostMb: number;
 }
 
 ### build/index.d.ts#MachineLife
@@ -966,6 +990,7 @@ interface MachineMeasure {
   readonly spare?: true;
   readonly job?: string;
   readonly guestPeakMb?: number;
+  readonly hostPeakMb?: number;
   readonly traffic?: Traffic;
 }
 
@@ -1089,6 +1114,7 @@ interface MeasureSummary {
   readonly job: JobSummary;
   readonly starts?: StartSummary;
   readonly traffic?: TrafficSummary;
+  readonly memory?: readonly JobMemorySummary[];
 }
 
 ### build/index.d.ts#MemoryRead
@@ -1140,6 +1166,7 @@ interface PassReport {
   readonly jobs: readonly JobSight[];
   readonly partial?: readonly RunKey[];
   readonly memory?: readonly MemoryRead[];
+  readonly hostMemory?: readonly HostMemoryRead[];
   readonly asked: readonly MachineAsk[];
   readonly addresses?: readonly MachineAddress[];
   readonly traffic?: readonly MachineTraffic[];
@@ -1163,6 +1190,16 @@ interface PassReport {
 
 ### build/index.d.ts#PassRequest
 type PassRequest = "stop-switch" | "machines" | "view" | "destroy" | "remove" | "claim" | "register" | "make" | "spares";
+
+### build/index.d.ts#PeakSummary
+interface PeakSummary {
+  readonly count: number;
+  readonly highestMb: number;
+  readonly quantiles: readonly {
+    readonly p: number;
+    readonly mb: number;
+  }[];
+}
 
 ### build/index.d.ts#PeerMeasure
 interface PeerMeasure extends PeerReport {
@@ -1641,6 +1678,7 @@ export interface ProviderMachine {
   readonly address?: number | null;
   readonly spare?: true;
   readonly memory?: MachineMemory;
+  readonly hostMb?: number;
   readonly traffic?: Traffic;
 }
 
@@ -2307,6 +2345,7 @@ interface FakeVm {
   readonly scsi0: string;
   readonly files: Map<string, string>;
   used: number | null;
+  host: number | null;
 }
 
 ### build/testing.d.ts#FakeWorld
