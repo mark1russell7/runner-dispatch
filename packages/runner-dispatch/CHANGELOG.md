@@ -1,5 +1,36 @@
 # Changes
 
+## 0.3.2
+
+### Patch Changes
+
+- ec85b08: A dispatcher can take a claim of each job before it makes a machine, with the new option `claim`. Thus two dispatchers of one repository do not start two machines for one job.
+  While the arbiter gives no answer, the dispatcher makes no machine. The new reasons of a wait are `claim` and `arbiter`.
+  `takeClaim` is the rule of an arbiter, and `claimSeconds` gives the term of a claim.
+- ec85b08: The count of the double starts takes only machines that were there at one time.
+  A dispatcher with the new option `wall` writes the wall time of its clock into each report and each record, as the field `epoch`.
+  `countDoubleStarts` compares the lives of the machines on that wall clock. The new field `unproven` counts the jobs whose records have no `epoch`.
+- ec85b08: The record `machine-measure/1` gets two optional fields: `guestPeakMb`, the highest memory in use in the guest, and `job`, the name of the job of the machine. The Proxmox provider reads `/proc/meminfo` of each operating machine through the guest agent at each list. The token needs the privilege `VM.GuestAgent.FileRead` on the pool for it, and `checkPrivileges` examines it. The option `memory: false` stops the reads.
+  `machineFacts` gives the peak of each complete machine in the optional list `peaks`.
+- ec85b08: The Proxmox provider gives the network traffic of each machine that operates, with no new request. The record `machine-measure/1` keeps the bytes that the machine got and sent, and `summarizeMeasures` gives their sum and quantiles.
+  
+  PATCH: before 1.0.0, a backward-compatible feature raises PATCH. Each new field of an input is optional.
+- ec85b08: The job-started program writes its lines to its standard output, and not through the console. The text is the same.
+- ec85b08: Each request of a pass has an OpenTelemetry span: `runner_dispatch.machines`, `views`, `register`, `make`, `destroy`, `remove`, `claim` and `spares`. The span has the names of the semantic conventions for the machine, the run and the repository, and the status `ERROR` for a request that failed. No span has the one-job configuration. Without an OpenTelemetry SDK, nothing changes.
+  
+  PATCH: before 1.0.0, a backward-compatible feature raises PATCH.
+- ec85b08: `checkPrivileges` also examines the storage of the disks and the bridge of each template: `Datastore.AllocateSpace` and `SDN.Use`.
+  It reads them from the configuration of the template. The new function `templateNeeds` gives the needs of a configuration.
+- ec85b08: The option `--refresh` of `runner-dispatch-build-template` and the function `refreshTemplate` build a new template next to the current one.
+  The new template becomes the current one only when each check of a clone passes. The new option `--pool` puts a template in a pool.
+  A size of the Proxmox provider can have a `secondTemplate`. The provider clones the template with the tag `runner-current`.
+- ec85b08: A dispatcher can follow a grant of slots from the host of the machines, with the new option `slots`.
+  It makes a machine only in a slot of the newest grant. While the host is silent, it keeps its slots and takes no more.
+  The status has the grant and the count of the machines, thus a host knows when a slot is free. The new reason of a wait is `slots`.
+- ec85b08: The new setting `spares` keeps started machines for the next jobs. A job that takes a spare waits for no clone and no boot.
+  The spares use only free slots. The Proxmox provider makes them with its new method `spares`.
+  The measures, their summary and the facts of the machines tell which machine came from a spare.
+
 ## 0.3.1
 
 ### Patch Changes
