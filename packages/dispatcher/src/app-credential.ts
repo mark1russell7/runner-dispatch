@@ -40,6 +40,16 @@ export const JWT_LIFE_S = 540;
 export const KEY_BITS_MIN = 2048;
 
 /**
+ * This function tells if a key can sign for an App: an RSA key of `KEY_BITS_MIN` bits or more.
+ *
+ * @param key - The type and the details of a key, as `node:crypto` gives them
+ * @returns `true` for a key that is good for an App
+ */
+export function isAppKey(key: { readonly asymmetricKeyType?: string | undefined; readonly asymmetricKeyDetails?: { readonly modulusLength?: number | undefined } | undefined }): boolean {
+  return key.asymmetricKeyType === "rsa" && (key.asymmetricKeyDetails?.modulusLength ?? 0) >= KEY_BITS_MIN;
+}
+
+/**
  * This function reads the private key of an App. The result is an object of `node:crypto`, thus no print of it shows the key.
  *
  * @param pem - The text of the key file
@@ -53,7 +63,7 @@ export function readAppKey(pem: string): KeyObject | null {
     // The error of `node:crypto` tells nothing more about a text that is not a key.
     return null;
   }
-  return key.asymmetricKeyType === "rsa" && (key.asymmetricKeyDetails?.modulusLength ?? 0) >= KEY_BITS_MIN ? key : null;
+  return isAppKey(key) ? key : null;
 }
 
 /** This function gives a JSON value as a part of a JWT. */

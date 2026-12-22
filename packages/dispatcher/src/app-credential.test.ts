@@ -10,7 +10,7 @@ import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-ho
 import type { RestReply } from "@procedures/gh";
 import fc from "fast-check";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { appJwt, neededPermissions, readAppKey, routedGitHubApi, type GitHubApp } from "./app-credential.ts";
+import { appJwt, isAppKey, KEY_BITS_MIN, neededPermissions, readAppKey, routedGitHubApi, type GitHubApp } from "./app-credential.ts";
 import { appKeys, EPOCH, fakeAppServer, TOKEN_LIFE_MS, type FakeAppOptions, type FakeInstallation } from "./app-fake.ts";
 import { appGitHubApi } from "./cli.ts";
 import { settle } from "./fixtures.ts";
@@ -85,11 +85,18 @@ describe("the key and the JWT", () => {
     const pkcs8 = KEYS.privateKey.export({ type: "pkcs8", format: "pem" }).toString();
     expect(readAppKey(KEYS.pem)?.equals(KEYS.privateKey)).toBe(true);
     expect(readAppKey(pkcs8)?.equals(KEYS.privateKey)).toBe(true);
-    const small = generateKeyPairSync("rsa", { modulusLength: 1024 }).privateKey.export({ type: "pkcs8", format: "pem" }).toString();
     const curve = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ type: "pkcs8", format: "pem" }).toString();
     const locked = KEYS.privateKey.export({ type: "pkcs8", format: "pem", cipher: "aes-256-cbc", passphrase: "x" }).toString();
     const open = KEYS.publicKey.export({ type: "spki", format: "pem" }).toString();
-    for (const text of ["", "not a key", small, curve, locked, open]) expect(readAppKey(text)).toBeNull();
+    for (const text of ["", "not a key", curve, locked, open]) expect(readAppKey(text)).toBeNull();
+  });
+
+  it("refuses an RSA key below the least size, and a key with no size", () => {
+    const rsa = (modulusLength?: number) => isAppKey({ asymmetricKeyType: "rsa", asymmetricKeyDetails: { modulusLength } });
+    expect([KEY_BITS_MIN, 4096].map(rsa)).toEqual([true, true]);
+    expect([1024, KEY_BITS_MIN - 1, undefined].map(rsa)).toEqual([false, false, false]);
+    expect(isAppKey({ asymmetricKeyType: "rsa" })).toBe(false);
+    expect(isAppKey({ asymmetricKeyType: "rsa-pss", asymmetricKeyDetails: { modulusLength: 4096 } })).toBe(false);
   });
 
   it("shows no part of the key when a program prints it", () => {
