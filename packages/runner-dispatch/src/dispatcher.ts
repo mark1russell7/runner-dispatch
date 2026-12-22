@@ -18,6 +18,7 @@ import { parseTrustRules, show, TRUST_RULES_FORMAT, type TrustRules } from "./po
 import type { JobSource, JobStatus, MachineProvider, ProviderMachine, StopSignal, ViewAnswer, ViewRequest } from "./ports.ts";
 import { runLabel, sameName, sameRun, type MachineRecord, type RunKey, type RunRecord } from "./records.ts";
 import { machineName, parsePeerName, runnerLabels, settingsProblems, type DispatchSettings } from "./settings.ts";
+import { compareGrant, parseSlotGrant, SLOT_GRANT_FORMAT, type SlotGrant, type SlotRead, type SlotReport } from "./slots.ts";
 import { statusOf, type DispatchStatus, type LastPass } from "./status.ts";
 
 /** This record has the parts of a dispatcher: its documents, its two ports, its clock and its stop switch. */
@@ -48,6 +49,11 @@ export interface DispatcherOptions<Signal extends StopSignal = StopSignal> {
    * The dispatcher uses it at each pass, and only when the settings have the field `firstFile`.
    */
   readonly firstList?: ((path: string, signal: Signal) => string | null | Promise<string | null>) | undefined;
+  /**
+   * This optional function reads the grant of the host of the machines. It throws when the host gives no grant.
+   * With it, the dispatcher makes a machine only in a slot of the newest grant that it read. The capacity of the settings stays a limit.
+   */
+  readonly slots?: ((signal: Signal) => SlotGrant | Promise<SlotGrant>) | undefined;
 }
 
 /** This type names a request of a pass. */
@@ -162,6 +168,8 @@ export interface PassReport {
   readonly first?: FirstReport;
   /** This optional field counts the jobs of the other dispatchers. It is there only when the settings have the field `peers` or `after`. */
   readonly peers?: PeerReport;
+  /** This optional field tells what the pass did with the grant of the host. It is there only with `slots` in the options. */
+  readonly slots?: SlotReport;
   /** This list has each request that failed. */
   readonly failures: readonly PassFailure[];
   /** This list has each machine of the memory after the pass. */
@@ -260,6 +268,8 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
   let last: LastPass | null = null;
   let running = false;
   let firstTotal = 0;
+  let held: SlotGrant | null = null;
+  let counted = false;
 
   /** This function reads the first list. A list that it cannot read is an empty list with its error: the order is a wish, and it must not stop a pass. */
   const firstOf = async (signal: Signal): Promise<FirstList & { readonly error: string | null }> => {
@@ -273,6 +283,26 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
       return { entries: [], bad: 0, error: reasonOf(error) };
     }
   };
+
+  /** This function reads the grant of the host. A read with no newer grant keeps the grant that the dispatcher has. */
+  const slotsOf = async (signal: Signal): Promise<{ readonly read: SlotRead; readonly error: string | null } | null> => {
+    if (options.slots === undefined) return null;
+    try {
+      const answer = await options.slots(signal);
+      const parsed = parseSlotGrant({ format: SLOT_GRANT_FORMAT, epoch: answer.epoch, seq: answer.seq, slots: answer.slots });
+      if (!parsed.ok) throw new TypeError(parsed.problems.join(" "));
+      const next = parsed.grant;
+      const read = compareGrant(held, next);
+      if (read === "new") held = next;
+      const error = `The grant ${String(next.epoch)}.${String(next.seq)} of ${String(next.slots)} slots is not newer than the grant that the dispatcher has.`;
+      return { read, error: read === "old" ? error : null };
+    } catch (error) {
+      return { read: "silent", error: reasonOf(error) };
+    }
+  };
+
+  /** This function counts the machines, or it gives `null` when no pass read the list of the provider. */
+  const usedSlots = (): number | null => (counted ? state.lives.length : null);
 
   const once = async (signal: Signal): Promise<PassReport> => {
     const at = options.now();
@@ -294,6 +324,7 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
     let machines: readonly ProviderMachine[] | null = null;
     try {
       machines = await provider.machines(signal);
+      counted = true;
     } catch (error) {
       fail("machines", "", error);
     }
@@ -321,6 +352,8 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
     });
 
     const first = await firstOf(signal);
+    // The grant is the last read before the plan. Thus the time from the read to the use of a slot is short.
+    const granted = await slotsOf(signal);
 
     const read = options.now();
     const seen: RunRecord[] = views.flatMap((each) => (each.view?.runs ?? []).map(({ run }) => run));
@@ -340,7 +373,7 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
       address === undefined ? [] : [{ machine: machine.name, seconds: address }],
     );
 
-    const planned = plan(state, { now: at, stopped, views, machines, first: first.entries }, { rules, times, settings });
+    const planned = plan(state, { now: at, stopped, views, machines, first: first.entries, ...(granted === null ? {} : { slots: held?.slots ?? 0 }) }, { rules, times, settings });
     state = planned.state;
     const steps: LifeStep[] = [...planned.steps];
     const destroys: string[] = [];
@@ -451,11 +484,12 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
       wanted: planned.wanted,
       ...(firstFile === undefined ? {} : { first: { runs: firstRuns.length, made: firstMade, total: firstTotal, bad: first.bad, error: first.error } }),
       ...(alone ? {} : { peers: { covered: planned.covered ?? 0, after: early } }),
+      ...(granted === null ? {} : { slots: { grant: held, ...granted, used: usedSlots() } }),
       failures,
       lives: state.lives,
       cut,
     };
-    last = { at, stopped, jobs, waits: planned.waits, runs: seen };
+    last = { at, stopped, jobs, waits: planned.waits, runs: seen, ...(granted === null ? {} : { grant: held }) };
     return report;
   };
 
@@ -470,6 +504,10 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
       }
     },
     state: (): DispatchState => state,
-    status: (): DispatchStatus => statusOf({ rules, state, last }),
+    status: (): DispatchStatus => {
+      const status = statusOf({ rules, state, last });
+      // The grant is that of the last pass that ended. Thus no request of an older grant is in work when a host reads its number here.
+      return options.slots === undefined ? status : { ...status, slots: { grant: last?.grant ?? null, used: usedSlots() } };
+    },
   };
 }

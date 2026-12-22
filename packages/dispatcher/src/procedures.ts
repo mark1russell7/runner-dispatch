@@ -29,7 +29,7 @@ const admission = z
     z.object({ trusted: z.literal(false), refusals: z.array(refusal).readonly() }).readonly(),
   ])
   .nullable();
-const waitReason = z.enum(["trust", "label", "stop", "provider", "backoff", "capacity", "after"]);
+const waitReason = z.enum(["trust", "label", "stop", "provider", "backoff", "capacity", "slots", "after"]);
 
 /** This schema is the status record `dispatch-status/1`, as the procedure gives it. */
 const statusSchema = z
@@ -71,6 +71,13 @@ const statusSchema = z
       .object({ count: z.number().int().min(0), dispatchers: z.array(z.string()).readonly() })
       .readonly()
       .nullable()
+      .optional(),
+    slots: z
+      .object({
+        grant: z.object({ epoch: z.number().int().min(0), seq: z.number().int().min(0), slots: z.number().int().min(0) }).readonly().nullable(),
+        used: z.number().int().min(0).nullable(),
+      })
+      .readonly()
       .optional(),
   })
   .readonly();

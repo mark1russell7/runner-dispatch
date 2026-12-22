@@ -123,7 +123,14 @@ type RunnerJob: build/index.d.ts#RunnerJob
 type RunnerRegistration: build/ports.chunk.d.ts#RunnerRegistration
 type RunnerRequest: build/ports.chunk.d.ts#RunnerRequest
 type RunnerStatus: build/index.d.ts#RunnerStatus
+SLOT_GRANT_FORMAT: build/index.d.ts#SLOT_GRANT_FORMAT
+SLOT_READS: build/index.d.ts#SLOT_READS
 SUMMARY_LEVELS: build/index.d.ts#SUMMARY_LEVELS
+type SlotGrant: build/index.d.ts#SlotGrant
+type SlotGrantResult: build/index.d.ts#SlotGrantResult
+type SlotRead: build/index.d.ts#SlotRead
+type SlotReport: build/index.d.ts#SlotReport
+type SlotStatus: build/index.d.ts#SlotStatus
 type SourceJob: build/ports.chunk.d.ts#SourceJob
 type SourceRun: build/ports.chunk.d.ts#SourceRun
 type SourceRunner: build/ports.chunk.d.ts#SourceRunner
@@ -144,6 +151,7 @@ admissionOf: build/index.d.ts#admissionOf
 advance: build/index.d.ts#advance
 checkJob: build/ports.chunk.d.ts#checkJob
 checkSettingsDocument: build/ports.chunk.d.ts#checkSettingsDocument
+compareGrant: build/index.d.ts#compareGrant
 countDoubleStarts: build/index.d.ts#countDoubleStarts
 createDispatcher: build/index.d.ts#createDispatcher
 decide: build/ports.chunk.d.ts#decide
@@ -171,6 +179,7 @@ parseFirstList: build/index.d.ts#parseFirstList
 parseMachineName: build/index.d.ts#parseMachineName
 parseMachineTimes: build/index.d.ts#parseMachineTimes
 parseRunLabel: build/ports.chunk.d.ts#parseRunLabel
+parseSlotGrant: build/index.d.ts#parseSlotGrant
 parseTrustRules: build/ports.chunk.d.ts#parseTrustRules
 plan: build/index.d.ts#plan
 readJobRun: build/ports.chunk.d.ts#readJobRun
@@ -586,6 +595,7 @@ interface DispatchStatus {
   readonly runners: readonly RunnerStatus[];
   readonly queue: readonly QueueStatus[];
   readonly doubleStarts?: DoubleStartsStatus | null;
+  readonly slots?: SlotStatus;
 }
 
 ### build/index.d.ts#Dispatcher
@@ -607,6 +617,7 @@ interface DispatcherOptions<Signal extends StopSignal = StopSignal> {
   readonly suffix: () => string;
   readonly stopped: (signal: Signal) => boolean | Promise<boolean>;
   readonly firstList?: ((path: string, signal: Signal) => string | null | Promise<string | null>) | undefined;
+  readonly slots?: ((signal: Signal) => SlotGrant | Promise<SlotGrant>) | undefined;
 }
 
 ### build/index.d.ts#DoubleStart
@@ -725,6 +736,7 @@ interface LastPass {
   readonly jobs: readonly Pick<SourceJob, "repository" | "runId" | "runAttempt" | "jobId" | "status" | "runner">[];
   readonly waits: readonly PlannedWait[];
   readonly runs: readonly RunRecord[];
+  readonly grant?: SlotGrant | null;
 }
 
 ### build/index.d.ts#LifeStep
@@ -945,6 +957,7 @@ interface Observation {
   readonly views: readonly RepositoryObservation[];
   readonly machines: readonly ProviderMachine[] | null;
   readonly first?: readonly FirstEntry[];
+  readonly slots?: number;
 }
 
 ### build/index.d.ts#PEER_MEASURE_FORMAT
@@ -978,6 +991,7 @@ interface PassReport {
   readonly wanted?: readonly WantedRun[];
   readonly first?: FirstReport;
   readonly peers?: PeerReport;
+  readonly slots?: SlotReport;
   readonly failures: readonly PassFailure[];
   readonly lives: readonly DispatchLife[];
   readonly cut: boolean;
@@ -1101,8 +1115,47 @@ interface RunnerStatus {
   readonly trust: Admission | null;
 }
 
+### build/index.d.ts#SLOT_GRANT_FORMAT
+export declare const SLOT_GRANT_FORMAT = "slot-grant/1";
+
+### build/index.d.ts#SLOT_READS
+export declare const SLOT_READS: readonly SlotRead[];
+
 ### build/index.d.ts#SUMMARY_LEVELS
 export declare const SUMMARY_LEVELS: readonly number[];
+
+### build/index.d.ts#SlotGrant
+interface SlotGrant {
+  readonly epoch: number;
+  readonly seq: number;
+  readonly slots: number;
+}
+
+### build/index.d.ts#SlotGrantResult
+type SlotGrantResult = {
+  readonly ok: true;
+  readonly grant: SlotGrant;
+} | {
+  readonly ok: false;
+  readonly problems: readonly string[];
+};
+
+### build/index.d.ts#SlotRead
+type SlotRead = "new" | "same" | "old" | "silent";
+
+### build/index.d.ts#SlotReport
+interface SlotReport {
+  readonly grant: SlotGrant | null;
+  readonly read: SlotRead;
+  readonly used: number | null;
+  readonly error: string | null;
+}
+
+### build/index.d.ts#SlotStatus
+interface SlotStatus {
+  readonly grant: SlotGrant | null;
+  readonly used: number | null;
+}
 
 ### build/index.d.ts#Span
 interface Span {
@@ -1136,7 +1189,7 @@ interface ViewRead {
 }
 
 ### build/index.d.ts#WaitReason
-type WaitReason = "trust" | "label" | "stop" | "provider" | "backoff" | "capacity" | "after";
+type WaitReason = "trust" | "label" | "stop" | "provider" | "backoff" | "capacity" | "slots" | "after";
 
 ### build/index.d.ts#WantedRun
 interface WantedRun {
@@ -1151,6 +1204,9 @@ export declare function admissionOf(rules: TrustRules, run: RunRecord): Admissio
 
 ### build/index.d.ts#advance
 export declare function advance(life: MachineLife, event: MachineEvent, at: number): MachineStep | null;
+
+### build/index.d.ts#compareGrant
+export declare function compareGrant(held: SlotGrant | null, next: SlotGrant): Exclude<SlotRead, "silent">;
 
 ### build/index.d.ts#countDoubleStarts
 export declare function countDoubleStarts(records: readonly MachineMeasure[]): DoubleStarts;
@@ -1219,6 +1275,9 @@ export declare function parseMachineName(prefix: string, name: string): RunLabel
 
 ### build/index.d.ts#parseMachineTimes
 export declare function parseMachineTimes(value: unknown): MachineTimesResult;
+
+### build/index.d.ts#parseSlotGrant
+export declare function parseSlotGrant(value: unknown): SlotGrantResult;
 
 ### build/index.d.ts#plan
 export declare function plan(state: DispatchState, seen: Observation, config: DispatchConfig): Plan;

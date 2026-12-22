@@ -65,6 +65,7 @@ const programWith = async (
     },
     exists: () => Promise.resolve(false),
     firstList: () => Promise.resolve(null),
+    slotGrant: () => Promise.reject(new Error("The test reads no grant.")),
     log: (line) => lines.push(line),
     ...(ownMeter ? { meter: memory.meter } : {}),
     clock,

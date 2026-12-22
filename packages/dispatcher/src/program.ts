@@ -8,6 +8,7 @@ import {
   noteReport,
   parseDispatchSettings,
   parseMachineTimes,
+  parseSlotGrant,
   parseTrustRules,
   type AlarmChange,
   type AlarmState,
@@ -22,6 +23,7 @@ import {
   type MeasureState,
   type PassReport,
   type PeerMeasure,
+  type SlotGrant,
   type TrustRules,
 } from "@mark1russell7/runner-dispatch";
 import { createFolderProvider, type FolderStore } from "@mark1russell7/runner-dispatch/folder";
@@ -38,7 +40,7 @@ import { dispatcherModule } from "./procedures.ts";
 import { createAlarmPush, type AlarmPush } from "./push.ts";
 import { doubleStartWatch, startBook, type DoubleStartWatch, type PeerStarts } from "./starts.ts";
 import { STATUS_DEFAULT_HOST, statusHost } from "./status-host.ts";
-import { dispatchMetrics, emitAlarmEvent, METER_NAME, NO_ALARMS, observeDoubleStarts, type AlarmValues, type DispatchMeter, type DispatchMetrics } from "./telemetry.ts";
+import { dispatchMetrics, emitAlarmEvent, METER_NAME, NO_ALARMS, observeDoubleStarts, slotMetrics, type AlarmValues, type DispatchMeter, type DispatchMetrics, type SlotMetrics } from "./telemetry.ts";
 
 const s = (value: number) => ({ value, unit: "s" });
 
@@ -152,6 +154,14 @@ export interface Program {
   readonly push: ProgramPush | null;
   /** This field tells where the program reads the starts of the other dispatchers, or `null` for no live count of the double starts. */
   readonly doubleStarts: ProgramDoubleStarts | null;
+  /** This field tells where the program reads its grant of slots, or `null` for the capacity of the settings only. */
+  readonly slots: ProgramSlots | null;
+}
+
+/** This record tells where the program reads the grant of the host. */
+export interface ProgramSlots {
+  /** This field is the absolute path of the file with the document `slot-grant/1`. The program reads it at each pass. */
+  readonly file: string;
 }
 
 /** This record names the other dispatchers of the live count of the double starts. */
@@ -179,7 +189,7 @@ export interface Secrets {
   readonly ntfy?: string | null;
 }
 
-const PROGRAM_KEYS: readonly string[] = ["format", "rules", "times", "settings", "loop", "profile", "drain", "stop", "github", "proxmox", "folder", "probes", "status", "push", "doubleStarts"];
+const PROGRAM_KEYS: readonly string[] = ["format", "rules", "times", "settings", "loop", "profile", "drain", "stop", "github", "proxmox", "folder", "probes", "status", "push", "doubleStarts", "slots"];
 
 /**
  * This constant is the longest drain of a program, in seconds.
@@ -193,6 +203,7 @@ const PROBES_KEYS: readonly string[] = ["host", "port"];
 const STATUS_KEYS: readonly string[] = ["host", "port"];
 const PUSH_KEYS: readonly string[] = ["server"];
 const DOUBLE_STARTS_KEYS: readonly string[] = ["peers"];
+const SLOTS_KEYS: readonly string[] = ["file"];
 /** This constant is the most peers of the live count of the double starts. */
 export const MAX_PEERS = 8;
 /** These are the characters of a topic of ntfy that the procedure `notify.send` takes. */
@@ -340,6 +351,24 @@ function readDoubleStarts(value: unknown, problems: string[]): ProgramDoubleStar
   return { peers: peers.map((peer) => String(peer).replace(/\/+$/, "")) };
 }
 
+function readSlots(value: unknown, problems: string[]): ProgramSlots | null {
+  if (value === undefined || value === null) return null;
+  if (!isRecord(value)) {
+    problems.push("The field slots is not an object.");
+    return null;
+  }
+  problems.push(...unknownKeys(value, SLOTS_KEYS, "field slots"));
+  if (!isAbsolutePath(value["file"])) problems.push("The field slots.file is not an absolute path.");
+  return { file: String(value["file"]) };
+}
+
+/** This function reads the text of a grant. It throws for a text that is not a grant, and the dispatcher then keeps the grant that it has. */
+function grantOf(text: string): SlotGrant {
+  const read = parseSlotGrant(JSON.parse(text));
+  if (!read.ok) throw new TypeError(read.problems.join(" "));
+  return read.grant;
+}
+
 function readLoop(value: unknown, problems: string[]): LoopTimes | null {
   if (!isRecord(value)) {
     problems.push("The field loop is not an object.");
@@ -399,6 +428,7 @@ export function parseProgram(value: unknown): Result<Program> {
   }
   const push = readPush(value["push"], problems);
   const doubleStarts = readDoubleStarts(value["doubleStarts"], problems);
+  const slots = readSlots(value["slots"], problems);
   if (settings.ok && proxmox !== null) {
     for (const size of settings.settings.sizes) {
       if (!Object.hasOwn(proxmox.sizes, size)) problems.push(`The size ${size} of the settings has no template in the field proxmox.sizes.`);
@@ -425,6 +455,7 @@ export function parseProgram(value: unknown): Result<Program> {
       status,
       push,
       doubleStarts,
+      slots,
     },
   };
 }
@@ -488,6 +519,8 @@ export interface ProgramPorts {
   readonly exists: (path: string) => Promise<boolean>;
   /** This function reads the text of the first list. It gives `null` when the file is not there. The program uses it only for settings with the field `firstFile`. */
   readonly firstList: (path: string, signal: AbortSignal) => Promise<string | null>;
+  /** This function reads the text of the grant of slots. It throws when the file is not there. The program uses it only with the field `slots`. */
+  readonly slotGrant: (path: string, signal: AbortSignal) => Promise<string>;
   /** This function writes one line of the log. */
   readonly log: (line: LogLine) => void;
   /** This meter is for a test. The default is the meter of the one OpenTelemetry context of the process. */
@@ -529,15 +562,19 @@ export interface Prepared {
 
 /**
  * This function tells if a pass did something. A log keeps only these passes and the passes that change a count or a fault.
- * The counts are those of the waits and of the other dispatchers. The fault is that of the first list.
+ * The counts are those of the waits and of the other dispatchers. The fault is that of the first list or of the grant.
  */
 const busy = (report: PassReport): boolean =>
   report.stopped !== false ||
   report.cut ||
   report.steps.length + report.adopted.length + report.destroys.length + report.removals.length + report.made.length + report.failures.length > 0;
 
-/** This function gives the fault of the first list of a pass as one text: the count of its bad lines and its error. */
-const firstFault = ({ first }: PassReport): string => (first === undefined ? "" : `${String(first.bad)} ${first.error ?? ""}`);
+/** This function gives the faults of the first list and of the grant of a pass as one text. The number of the grant is a part, thus a new grant is in the log. */
+const quietFault = ({ first, slots }: PassReport): string =>
+  [
+    ...(first === undefined ? [] : [`${String(first.bad)} ${first.error ?? ""}`]),
+    ...(slots === undefined ? [] : [`${String(slots.grant?.epoch)}.${String(slots.grant?.seq)} ${slots.error ?? ""}`]),
+  ].join("\n");
 
 /** This function gives the text of an error, for a problem. */
 const textOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -581,6 +618,7 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
   // The first pass makes the instruments: `run()` sets the meter provider after this function. The API of the metrics
   // gives a meter with no effect before that, and such a meter stays with no effect.
   let recorder: DispatchMetrics | null = null;
+  let slotRecorder: SlotMetrics | null = null;
   const problem = (text: string): void => ports.log({ event: "problem", text });
   let push: AlarmPush | null = null;
   let host: ProcedureHost | null = null;
@@ -617,6 +655,7 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
       ...(program.github.organization === null ? {} : { organization: program.github.organization }),
       ...(program.github.runnerGroup === null ? {} : { runnerGroup: program.github.runnerGroup }),
     });
+    const grantFile = program.slots?.file;
     parts = {
       rules: program.rules,
       times: program.times,
@@ -625,6 +664,7 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
       provider,
       stopped: () => ports.exists(program.stop),
       firstList: ports.firstList,
+      slots: grantFile === undefined ? undefined : async (signal) => grantOf(await ports.slotGrant(grantFile, signal)),
       onReport: (report) => {
         // Each pass goes into the measures. A record goes to the log when its machine or its job is complete.
         const note = noteReport(measures, report);
@@ -638,6 +678,10 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
           if (watch !== null) observeDoubleStarts(ports.meter ?? metrics.getMeter(METER_NAME), () => watch.last());
         }
         recorder.record(facts, alarm);
+        if (report.slots !== undefined) {
+          slotRecorder ??= slotMetrics(program.settings.prefix, ports.meter);
+          slotRecorder.record(report.slots);
+        }
         for (const change of alarm.changes) {
           ports.log({ event: "alarm", alarm: change });
           emitAlarmEvent(change, program.settings.prefix);
@@ -648,7 +692,7 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
         for (const record of note.machines) ports.log({ event: "machine-measure", record, spans: machineSpans(record) });
         for (const record of note.jobs) ports.log({ event: "job-measure", record, spans: jobSpans(record) });
         if (note.peers !== undefined) ports.log({ event: "peer-measure", record: note.peers });
-        const nextFault = firstFault(report);
+        const nextFault = quietFault(report);
         if (!busy(report) && report.waits.length === waits && nextFault === fault && note.peers === undefined) return;
         waits = report.waits.length;
         fault = nextFault;

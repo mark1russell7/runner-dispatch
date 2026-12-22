@@ -4,7 +4,7 @@
  * The metrics go to the one OpenTelemetry context of the process. Without such a context, the meter of the API does nothing.
  * The gauges have the value of each alarm, thus a saved query of a metric store can give the same alarm with `ALARM_QUERIES`.
  */
-import { ALARM_RULES, type AlarmChange, type AlarmKind, type AlarmNote, type DoubleStarts, type MachineFacts } from "@mark1russell7/runner-dispatch";
+import { ALARM_RULES, type AlarmChange, type AlarmKind, type AlarmNote, type DoubleStarts, type MachineFacts, type SlotReport } from "@mark1russell7/runner-dispatch";
 import { logs, metrics, SeverityNumber, type Meter } from "@opentelemetry/api";
 
 /** This constant is the name of the meter and of the logger of the dispatcher. */
@@ -115,6 +115,69 @@ export function dispatchMetrics(meter: DispatchMeter = metrics.getMeter(METER_NA
         ends.add(1, { [ATTRIBUTES.end]: each.end, ...sized(each.size), [ATTRIBUTES.address]: each.addressed === null ? "unknown" : each.addressed ? "present" : "absent" });
       }
       for (const each of facts.addresses) address.record(each.seconds, sized(each.size));
+    },
+  };
+}
+
+/** This constant has the names of the metrics of the slots: the two gauges and the counter of the reads. */
+export const SLOT_METRICS: Readonly<Record<"granted" | "used" | "reads", string>> = Object.freeze({
+  granted: "runner_dispatch.slot.granted",
+  used: "runner_dispatch.slot.used",
+  reads: "runner_dispatch.slot.reads",
+});
+
+/** This constant is the name of the attribute of the kind of a read of the grant. */
+export const SLOT_READ_ATTRIBUTE = "runner_dispatch.slot.read";
+
+/** This constant is the event name of the log record of a new grant, a refused grant, or the start of a silence. */
+export const SLOT_EVENT_NAME = "runner_dispatch.slot";
+
+/** This type records the slots of each pass. */
+export interface SlotMetrics {
+  /** This method records what one pass did with the grant. */
+  record(slots: SlotReport): void;
+}
+
+/**
+ * This function makes the metrics and the events of the slots.
+ * The gauges have the count of the granted slots and of the machines. The counter has the reads by kind.
+ * The event is a log record. The function writes it for each new grant, and at the first pass of a silence or of a refusal.
+ *
+ * @param prefix - The prefix of the dispatcher
+ * @param meter - The meter. The default is the meter of the one OpenTelemetry context of the process.
+ * @returns The recorder of the slots
+ */
+export function slotMetrics(prefix: string, meter: DispatchMeter = metrics.getMeter(METER_NAME)): SlotMetrics {
+  let last: SlotReport | null = null;
+  const reads = meter.createCounter(SLOT_METRICS.reads, { description: "The count of the reads of the grant of slots, by the kind of the read.", unit: "{read}" });
+  meter
+    .createObservableGauge(SLOT_METRICS.granted, { description: "The count of the slots of the grant that the dispatcher follows. It is 0 with no grant.", unit: "{slot}" })
+    .addCallback((result) => {
+      if (last !== null) result.observe(last.grant?.slots ?? 0);
+    });
+  meter.createObservableGauge(SLOT_METRICS.used, { description: "The count of the machines of the dispatcher, one for each slot.", unit: "{slot}" }).addCallback((result) => {
+    if (last !== null && last.used !== null) result.observe(last.used);
+  });
+  return {
+    record(slots) {
+      const before = last?.read;
+      last = slots;
+      reads.add(1, { [SLOT_READ_ATTRIBUTE]: slots.read });
+      if (slots.read === "same" || (slots.read === before && slots.read !== "new")) return;
+      const good = slots.read === "new";
+      logs.getLogger(METER_NAME).emit({
+        eventName: SLOT_EVENT_NAME,
+        severityNumber: good ? SeverityNumber.INFO : SeverityNumber.WARN,
+        severityText: good ? "INFO" : "WARN",
+        body: slots.error ?? `The host grants ${String(slots.grant?.slots ?? 0)} slots.`,
+        attributes: {
+          "runner_dispatch.prefix": prefix,
+          [SLOT_READ_ATTRIBUTE]: slots.read,
+          ...(slots.grant === null
+            ? {}
+            : { "runner_dispatch.slot.epoch": slots.grant.epoch, "runner_dispatch.slot.seq": slots.grant.seq, "runner_dispatch.slot.count": slots.grant.slots }),
+        },
+      });
     },
   };
 }

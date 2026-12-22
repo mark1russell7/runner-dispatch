@@ -3,6 +3,7 @@ import type { DispatchState, PlannedWait, WaitReason } from "./plan.ts";
 import { decide, type Refusal, type TrustRules } from "./policy.ts";
 import type { JobStatus, SourceJob } from "./ports.ts";
 import { sameName, sameRun, type RunKey, type RunRecord } from "./records.ts";
+import type { SlotGrant, SlotStatus } from "./slots.ts";
 
 /** This constant is the format id of a status record of a dispatcher. */
 export const DISPATCH_STATUS_FORMAT = "dispatch-status/1";
@@ -110,6 +111,8 @@ export interface DispatchStatus {
   readonly queue: readonly QueueStatus[];
   /** This optional field is the live count of the double starts. A host with peers adds it. It is `null` before the first count. */
   readonly doubleStarts?: DoubleStartsStatus | null;
+  /** This optional field is the answer of the dispatcher to the grant of its host. It is there only for a dispatcher that follows a grant. */
+  readonly slots?: SlotStatus;
 }
 
 /** This record has the facts of the last pass of a dispatcher that the status reads. A report of a pass has the first four fields. */
@@ -124,6 +127,8 @@ export interface LastPass {
   readonly waits: readonly PlannedWait[];
   /** This list has the record of each run that the views of the pass showed. */
   readonly runs: readonly RunRecord[];
+  /** This optional field is the grant that the pass followed, or `null` for no grant. */
+  readonly grant?: SlotGrant | null;
 }
 
 /** This record has the facts that `statusOf` reads. */

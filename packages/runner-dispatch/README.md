@@ -529,6 +529,22 @@ The report of a pass has the list `wanted` of the plan. With the setting `firstF
 | `bad` | The count of the bad lines of the file. |
 | `error` | The text of the error of the read, or `null`. |
 
+### The slots of a host
+
+The setting `capacity` is a constant. With the function `slots(signal)` in the options, the host of the machines also gives a limit: the count of the slots in its grant. A slot is the place of one machine.
+
+- A grant has an `epoch`, a sequence number `seq` and the count `slots`. The dispatcher follows the grant with the highest epoch, then the highest sequence number.
+- The dispatcher makes a machine only when it has fewer machines than slots. The capacity stays a limit too.
+- When a new grant has fewer slots, each machine goes on to the end of its work. No new machine starts in a slot that the dispatcher gave back.
+- When the function throws, the dispatcher keeps the grant that it has. It uses its slots and takes no more. The pass does not fail.
+- A dispatcher that starts has no grant. It adopts its machines, and it makes no machine before its first grant.
+- A job with no slot waits with the reason `slots`.
+
+The field `slots` of the status is the answer of the dispatcher to its host. It has the grant of the last pass that ended, and the count `used` of the machines.
+A host that lowers a grant waits for two facts in the status: the number of the new grant, and a count `used` that fits it. Then no machine is in the slots that came back.
+
+`parseSlotGrant` reads the document `slot-grant/1`, and `compareGrant` compares two grants. They have no effect.
+
 ### A pass
 
 ```ts

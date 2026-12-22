@@ -88,6 +88,8 @@ export interface Observation {
   readonly machines: readonly ProviderMachine[] | null;
   /** This optional list has the good lines of the first list. Without it, no run goes first. */
   readonly first?: readonly FirstEntry[];
+  /** This optional field is the count of the slots that the host grants. Without it, only the capacity of the settings is the limit. */
+  readonly slots?: number;
 }
 
 /** This record has the documents that a dispatcher follows. */
@@ -150,9 +152,10 @@ export interface PlannedRemoval {
  * - `provider`: the provider gave no list of its machines.
  * - `backoff`: a machine of the run failed, and the wait before the next request did not end.
  * - `capacity`: the dispatcher has its largest count of machines.
+ * - `slots`: the dispatcher has a machine in each slot that the host grants, or it has no grant.
  * - `after`: the job did not wait for the time `after` of the settings.
  */
-export type WaitReason = "trust" | "label" | "stop" | "provider" | "backoff" | "capacity" | "after";
+export type WaitReason = "trust" | "label" | "stop" | "provider" | "backoff" | "capacity" | "slots" | "after";
 
 /** This record tells that queued jobs of a run get no machine in a pass. */
 export interface PlannedWait {
@@ -209,6 +212,7 @@ const WAIT_TEXT: Readonly<Record<Exclude<WaitReason, "trust">, string>> = Object
   provider: "The provider gave no list of its machines.",
   backoff: "A machine of the run failed before a job. The dispatcher waits before the next request.",
   capacity: "The dispatcher has its largest count of machines.",
+  slots: "The dispatcher has a machine in each slot that the host grants, or it has no grant.",
   after: "The job did not wait for the time after of the settings yet.",
 });
 
@@ -314,6 +318,7 @@ function scopeKey(observation: RepositoryObservation): string | null {
  * - A registration of a peer with no connection decreases the count only for the times `make` plus `register` after its first sight.
  *   Thus a peer that registered a runner and then stopped does not hold the job.
  * - With the time `after`, a job gets a machine only when the memory has it for this time. The machines that wait go to the oldest jobs.
+ * - With the count `slots` of the host, it asks for no machine above this count. A machine above the count goes on to the end of its work.
  * - It removes each runner registration of the dispatcher that has no job and no machine that works. It removes a registration of a scope one time.
  *
  * @param state - The memory of the dispatcher
@@ -519,7 +524,7 @@ export function plan(state: DispatchState, seen: Observation, config: DispatchCo
 
   // The requests for machines, to the capacity. Each line of the first list is one group, and the other runs are the last group.
   // A group gets its machines before the next group. The runs of one group get one machine each in turn.
-  const block = (run: RunKey): Exclude<WaitReason, "trust" | "label" | "capacity" | "after"> | null => {
+  const block = (run: RunKey): Exclude<WaitReason, "trust" | "label" | "capacity" | "slots" | "after"> | null => {
     if (seen.stopped !== false) return "stop";
     if (seen.machines === null) return "provider";
     const failed = failures.find((each) => sameRun(each.run, run));
@@ -554,7 +559,8 @@ export function plan(state: DispatchState, seen: Observation, config: DispatchCo
     if (each.need > each.early) open.push({ ...each, need: each.need - each.early, ids: each.ids.slice(0, each.need - each.early) });
   }
   const makes: PlannedMake[] = [];
-  let room = settings.capacity - [...entries.values()].filter((entry) => entry.life.state !== "destroyed").length;
+  const most = Math.min(settings.capacity, seen.slots ?? settings.capacity);
+  let room = most - [...entries.values()].filter((entry) => entry.life.state !== "destroyed").length;
   for (const group of new Set(open.map(groupOf))) {
     const members = open.filter((each) => groupOf(each) === group);
     for (let turn = true; turn && room > 0; ) {
@@ -570,7 +576,8 @@ export function plan(state: DispatchState, seen: Observation, config: DispatchCo
     }
   }
   for (const each of open) {
-    if (each.need > 0) waits.push({ run: each.run, jobs: each.need, reason: "capacity", text: WAIT_TEXT.capacity });
+    const reason = most < settings.capacity ? "slots" : "capacity";
+    if (each.need > 0) waits.push({ run: each.run, jobs: each.need, reason, text: WAIT_TEXT[reason] });
   }
 
   // A registration of this dispatcher with no job is removed when its machine has no more work, or is not there.

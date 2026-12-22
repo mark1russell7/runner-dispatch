@@ -226,7 +226,25 @@ The entry `src/program.ts` joins the parts into one program. A program is one do
 - The field `push` is optional. Refer to [the push of an alarm](#the-push-of-an-alarm).
 - The field `probes` is optional. It starts a probe server of `@mark1russell7/service/http` on its port, with the default host `127.0.0.1`.
 - The field `doubleStarts` is optional. It starts [the live count of the double starts](#the-live-count-of-the-double-starts).
+- The field `slots` is optional. It limits the machines to [the slots that the host grants](#the-slots-that-the-host-grants).
 - The field `status` is optional. It starts [the status host](#the-status-host) on its port, with the default host `127.0.0.1`. Its port is not the port of the probes.
+
+#### The slots that the host grants
+
+A host can share its memory between the machines and other work. With the field `slots`, the program reads a grant at each pass:
+
+```json
+"slots": { "file": "/run/runner-dispatch/slots.json" }
+```
+
+The file has the document `slot-grant/1`, for example `{ "format": "slot-grant/1", "epoch": 4, "seq": 17, "slots": 3 }`. Refer to [the rules of a grant](../runner-dispatch/README.md#the-slots-of-a-host).
+
+- Write the new document to a temporary file in the same folder, then move it onto the old file.
+- The field `slots` of `dispatcher.status` has the grant that the last pass followed and the count of the machines.
+- The gauges `runner_dispatch.slot.granted` and `runner_dispatch.slot.used` have the same two counts. The counter `runner_dispatch.slot.reads` has the reads by kind.
+- The event `runner_dispatch.slot` tells a new grant, a refused grant and the start of a silence.
+
+#### The secrets
 
 The secrets come from the environment: `RUNNER_DISPATCH_GITHUB_TOKEN` and `RUNNER_DISPATCH_PROXMOX_TOKEN`. `readSecrets` names a variable in a problem, but not its value.
 A program with the folder provider needs no token of Proxmox VE. A program with the field `push` also needs `RUNNER_DISPATCH_NTFY_TOPIC`.

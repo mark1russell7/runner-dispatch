@@ -73,6 +73,7 @@ export {
   type DispatchSettings,
   type DispatchSettingsResult,
 } from "./settings.ts";
+export { compareGrant, parseSlotGrant, SLOT_GRANT_FORMAT, SLOT_READS, type SlotGrant, type SlotGrantResult, type SlotRead, type SlotReport, type SlotStatus } from "./slots.ts";
 export type {
   JobSource,
   JobStatus,

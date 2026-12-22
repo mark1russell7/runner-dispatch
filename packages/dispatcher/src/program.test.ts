@@ -257,6 +257,7 @@ const portsOf = (api: GitHubApi<AbortSignal>, transport: ProxmoxTransport<AbortS
     },
     exists: () => Promise.resolve(stop),
     firstList: () => Promise.reject(new Error("The test reads no first list.")),
+    slotGrant: () => Promise.reject(new Error("The test reads no grant.")),
     log: (line) => lines.push(line),
     signal: new AbortController().signal,
   };

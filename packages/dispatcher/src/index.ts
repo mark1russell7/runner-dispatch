@@ -9,6 +9,7 @@ import {
   type MachineTimes,
   type PassFailure,
   type PassReport,
+  type SlotGrant,
   type TrustRules,
 } from "@mark1russell7/runner-dispatch";
 import { daemon, localDev, realClock, service, workerLoop } from "@mark1russell7/service";
@@ -110,6 +111,8 @@ export interface Options {
   readonly stopped: (signal: AbortSignal) => boolean | Promise<boolean>;
   /** This function reads the text of the first list at a path, or it gives `null` when the file is not there. Settings with the field `firstFile` need it. */
   readonly firstList?: ((path: string, signal: AbortSignal) => Promise<string | null>) | undefined;
+  /** This function reads the grant of slots of the host. It throws when there is no grant. Without it, only the capacity of the settings is the limit. */
+  readonly slots?: ((signal: AbortSignal) => Promise<SlotGrant>) | undefined;
   /** This field has the times of the loop. */
   readonly loop: LoopTimes;
   /** This profile gives the phases of the shutdown and the effect of a second signal. */
@@ -159,7 +162,7 @@ const failureText = (failures: readonly PassFailure[]): string => {
  * @throws RangeError when the trust rules, the times of a machine or the settings are not valid
  */
 export const dispatcherFor = (
-  options: Pick<Options, "rules" | "times" | "settings" | "source" | "provider" | "stopped" | "firstList" | "clock" | "wall" | "suffix">,
+  options: Pick<Options, "rules" | "times" | "settings" | "source" | "provider" | "stopped" | "firstList" | "slots" | "clock" | "wall" | "suffix">,
 ): Dispatcher<AbortSignal> => {
   const clock = options.clock ?? realClock;
   return createDispatcher<AbortSignal>({
@@ -173,6 +176,7 @@ export const dispatcherFor = (
     suffix: options.suffix ?? randomSuffix,
     stopped: options.stopped,
     firstList: options.firstList,
+    slots: options.slots,
   });
 };
 
@@ -257,7 +261,7 @@ export { diagnosticLogger, STATUS_BASE_PATH, STATUS_CALL_LIMIT_MS, STATUS_DEFAUL
 export const ROUND_PASSES = 30;
 
 /** This type has the parts of a dispatcher for a round: the options of the service, with no loop and no profile. */
-export type RoundParts = Pick<Options, "rules" | "times" | "settings" | "source" | "provider" | "stopped" | "firstList" | "onReport" | "clock" | "wall" | "suffix">;
+export type RoundParts = Pick<Options, "rules" | "times" | "settings" | "source" | "provider" | "stopped" | "firstList" | "slots" | "onReport" | "clock" | "wall" | "suffix">;
 
 /** These are the options of a round. */
 export interface RoundOptions extends RoundParts {
@@ -338,6 +342,7 @@ export const round = async (options: RoundOptions, signal: AbortSignal): Promise
     suffix: options.suffix ?? randomSuffix,
     stopped: options.stopped,
     firstList: options.firstList,
+    slots: options.slots,
   });
   let failures = 0;
   for (let pass = 1; ; pass += 1) {
