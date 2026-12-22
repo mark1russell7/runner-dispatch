@@ -137,10 +137,39 @@ The program also records these metrics through `@opentelemetry/api`:
 | `runner_dispatch.machine.address.duration` | histogram, in seconds | The size |
 | `runner_dispatch.machine.unregistered` | gauge | None |
 | `runner_dispatch.job.starved` | gauge, in seconds | None |
+| `runner_dispatch.pass.duration` | histogram, in seconds | The outcome of the pass: `ok`, `failed` or `cut` |
+| `runner_dispatch.request.failures` | counter | The name of the request |
+| `runner_dispatch.machine.made` | counter | The size |
+| `runner_dispatch.machine.destroys` | counter | None |
+| `runner_dispatch.runner.removals` | counter | None |
+| `runner_dispatch.machine.adopted` | counter | None |
+| `runner_dispatch.machine.count` | gauge | The state of the machine |
+| `runner_dispatch.job.waiting` | gauge | The reason of the wait |
+| `runner_dispatch.first.runs` | counter | None |
+| `runner_dispatch.first.machines` | counter | None |
+| `runner_dispatch.first.bad_lines` | gauge | None |
+| `runner_dispatch.machine.phase.duration` | histogram, in seconds | The phase and the size |
+| `runner_dispatch.job.phase.duration` | histogram, in seconds | The phase |
+| `http.client.request.duration` | histogram, in seconds | The method, the server and the status, from the semantic conventions |
 
 - The kind of an end is the event that ended the work of the machine, for example `job.completed`, `timer.register` or `provider.failed`.
+- The three metrics of the first list are there only for settings with the field `firstFile`.
+- `runner_dispatch.first.runs` counts a run one time, at the pass in which the run starts to want a machine and a line names it.
+- A first list that the program cannot read counts in `runner_dispatch.request.failures`, with the request name `first-list`.
+- A phase has the longest time that the reads permit.
+- No attribute of a metric has the name of a machine or the id of a run.
 - Each alarm that starts or stops is also an event: a log record with the event name `runner_dispatch.alarm`.
 - `ALARM_QUERIES` of `src/telemetry.ts` has one PromQL query for each alarm. The query gives a value only while its alarm is on.
+
+### The spans and the log records
+
+- Each pass has the span `runner_dispatch.pass`. It is the root of a trace, and it has the counts of the report.
+- Under it, each request of the pass has a span, for example `runner_dispatch.make`. The [README of the library](../runner-dispatch/README.md#the-spans-of-a-pass) lists them.
+- Under a request, each HTTP exchange with GitHub or Proxmox VE has a CLIENT span. No header and no body goes into a span.
+- The program sends no trace header to GitHub or Proxmox VE.
+- A pass that is cut or has a failed request sets the status of its span to `ERROR`.
+- Each line that the service logs is also a log record with an event name, for example `runner_dispatch.machine_measure`. The record has the trace of its pass.
+- The lines of JSON stay, because `runner-dispatch-measures` reads them.
 
 ### The export of the telemetry
 
@@ -154,7 +183,7 @@ The service starts the context of OpenTelemetry with `run()` of `@mark1russell7/
 Environment=OTEL_EXPORTER_OTLP_ENDPOINT=http://sink.example:4318
 ```
 
-Then `GET /api/events?name=runner_dispatch.alarm` of the sink gives the alarms.
+Then `GET /api/events?name=runner_dispatch.alarm` of the sink gives the alarms. The name `runner_dispatch.pass` gives the passes.
 
 ### The push of an alarm
 

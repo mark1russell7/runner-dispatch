@@ -12,9 +12,10 @@
 import { access, readFile } from "node:fs/promises";
 import type { GitHubApi } from "@mark1russell7/runner-dispatch/github";
 import { redactSecrets } from "@mark1russell7/text/redact";
-import { createRestClient, type RestClientOptions } from "@procedures/gh";
+import { createRestClient, httpTransport, type RestClientOptions } from "@procedures/gh";
 import { nodeProcess } from "@mark1russell7/service";
 import { nodeFolderStore } from "./folders.ts";
+import { tracedExchange } from "./http-span.ts";
 import { round, ROUND_PASSES } from "./index.ts";
 import { parseProgram, prepareProgram, privilegeProblems, readSecrets, runProgram, SECRET_VARIABLES, type LogLine, type ProgramPorts, type SecretNeeds } from "./program.ts";
 import { proxmoxTransport } from "./transport.ts";
@@ -110,12 +111,14 @@ export function nodeIo(): CliIo {
 /**
  * This function makes the GitHub API of the dispatcher on the REST client of `@procedures/gh`. The client adds the
  * token, sends a conditional request for a stored answer, and keeps the limits of the rate of GitHub.
+ * Each exchange has a CLIENT span and a time in `http.client.request.duration`, with no header and no body.
  *
  * @param options - The options of the REST client
  * @returns The GitHub API
  */
 export function restGitHubApi(options: RestClientOptions): GitHubApi<AbortSignal> {
-  const client = createRestClient(options);
+  const transport = options.transport ?? httpTransport;
+  const client = createRestClient({ ...options, transport: (exchange, signal) => tracedExchange(exchange, () => transport(exchange, signal)) });
   return {
     async request(request, signal) {
       const answer = await client.request({ method: request.method, path: request.path, query: request.query, body: request.body }, signal);

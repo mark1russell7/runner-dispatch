@@ -9,33 +9,30 @@ import {
   parseDispatchSettings,
   parseMachineTimes,
   parseTrustRules,
-  type AlarmChange,
   type AlarmState,
   type DispatchSettings,
-  type JobMeasure,
-  type JobSpans,
-  type MachineMeasure,
   type MachineProvider,
-  type MachineSpans,
   type MachineTimes,
   type MeasureState,
   type PassReport,
-  type PeerMeasure,
   type TrustRules,
 } from "@mark1russell7/runner-dispatch";
 import { createFolderProvider, type FolderStore } from "@mark1russell7/runner-dispatch/folder";
-import { checkRunnerGroup, createGitHubSource, type GitHubApi, type PartialJobList, type PartialRunList, type RunnerGroupCheck } from "@mark1russell7/runner-dispatch/github";
+import { checkRunnerGroup, createGitHubSource, type GitHubApi, type RunnerGroupCheck } from "@mark1russell7/runner-dispatch/github";
 import { createProxmoxProvider, type MachineFiles, type ProxmoxSize, type VmidRange } from "@mark1russell7/runner-dispatch/proxmox";
-import { checkPrivileges, createProxmoxClient, isProxmoxToken, proxmoxUrlProblems, type PrivilegeCheck, type ProxmoxTransport } from "@mark1russell7/runner-dispatch/proxmox-client";
-import { lint } from "@mark1russell7/service";
+import { checkPrivileges, createProxmoxClient, isProxmoxToken, proxmoxUrlProblems, type ProxmoxTransport } from "@mark1russell7/runner-dispatch/proxmox-client";
+import { lint, realClock } from "@mark1russell7/service";
 import type { Clock, Finding, Lifecycle, ProcessPort, Scenario, ServiceBuilder, ServiceDescription } from "@mark1russell7/service";
 import { probeServer } from "@mark1russell7/service/http";
 import type { ProcedureHost } from "@procedures/peer";
-import { declare, dispatcherFor, loopProblems, PROFILES, withDrain, type LoopTimes, type RoundParts, type RoundResult } from "./index.ts";
+import { declare, dispatcherFor, loopProblems, PROFILES, withDrain, type LoopTimes, type RoundParts } from "./index.ts";
+import { emitLogLine, type LogLine } from "./log-line.ts";
 import { dispatcherModule } from "./procedures.ts";
 import { createAlarmPush, type AlarmPush } from "./push.ts";
 import { STATUS_DEFAULT_HOST, statusHost } from "./status-host.ts";
 import { dispatchMetrics, emitAlarmEvent, NO_ALARMS, type AlarmValues, type DispatchMeter, type DispatchMetrics } from "./telemetry.ts";
+
+export type { LogLine } from "./log-line.ts";
 
 const s = (value: number) => ({ value, unit: "s" });
 
@@ -427,22 +424,6 @@ export function readSecrets(env: Readonly<Record<string, string | undefined>>, n
   return { ok: true, value: { github, proxmox, ...(ntfy === null ? {} : { ntfy }) } };
 }
 
-/** This record is one line of the log of a program. No line has a secret or a one-job configuration. */
-export type LogLine =
-  | { readonly event: "pass"; readonly report: Omit<PassReport, "lives" | "jobs">; readonly machines: number; readonly jobs: number }
-  | { readonly event: "machine-measure"; readonly record: MachineMeasure; readonly spans: MachineSpans }
-  | { readonly event: "job-measure"; readonly record: JobMeasure; readonly spans: JobSpans }
-  | { readonly event: "peer-measure"; readonly record: PeerMeasure }
-  | { readonly event: "alarm"; readonly alarm: AlarmChange }
-  | { readonly event: "privileges"; readonly check: PrivilegeCheck }
-  | { readonly event: "pass-failed"; readonly failures: number; readonly text: string }
-  | { readonly event: "problem"; readonly text: string }
-  | { readonly event: "partial-run-list"; readonly list: PartialRunList }
-  | { readonly event: "partial-job-list"; readonly list: PartialJobList }
-  | { readonly event: "runner-group"; readonly check: RunnerGroupCheck }
-  | { readonly event: "round"; readonly result: RoundResult }
-  | { readonly event: "declaration"; readonly findings: readonly Pick<Finding, "rule" | "scope" | "verdict">[] };
-
 /** These are the ports of a program: the clients of the two APIs, the stop file, the log, and the parts of a test. */
 export interface ProgramPorts {
   /** This function makes the client of the REST API of GitHub. */
@@ -455,7 +436,7 @@ export interface ProgramPorts {
   readonly exists: (path: string) => Promise<boolean>;
   /** This function reads the text of the first list. It gives `null` when the file is not there. The program uses it only for settings with the field `firstFile`. */
   readonly firstList: (path: string, signal: AbortSignal) => Promise<string | null>;
-  /** This function writes one line of the log. */
+  /** This function writes one line of the log. The program also writes each line of the service as an OpenTelemetry log record. */
   readonly log: (line: LogLine) => void;
   /** This meter is for a test. The default is the meter of the one OpenTelemetry context of the process. */
   readonly meter?: DispatchMeter | undefined;
@@ -500,6 +481,10 @@ const busy = (report: PassReport): boolean =>
 /** This function gives the fault of the first list of a pass as one text: the count of its bad lines and its error. */
 const firstFault = ({ first }: PassReport): string => (first === undefined ? "" : `${String(first.bad)} ${first.error ?? ""}`);
 
+/** This function gives each text that no log record can have: the secrets, and the secret part of a token of Proxmox VE. */
+const secretTexts = ({ github, proxmox, ntfy }: Secrets): string[] =>
+  [github, proxmox, proxmox?.slice(proxmox.indexOf("=") + 1), ntfy].filter((text) => typeof text === "string" && text !== "") as string[];
+
 /** This function gives the text of an error, for a problem. */
 const textOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
@@ -517,6 +502,13 @@ const textOf = (error: unknown): string => (error instanceof Error ? error.messa
  * @throws Error when GitHub does not answer the check of the runner group. The text of the error has no secret.
  */
 export async function prepareProgram(program: Program, secrets: Secrets, ports: ProgramPorts): Promise<Result<Prepared>> {
+  const hidden = secretTexts(secrets);
+  /** This function writes a line of the service to the log of the program and as a log record. */
+  const log = (line: LogLine): void => {
+    ports.log(line);
+    emitLogLine(line, program.settings.prefix, hidden);
+  };
+  const clock = ports.clock ?? realClock;
   const api = ports.github({ url: program.github.url, token: secrets.github });
   let group: RunnerGroupCheck | null = null;
   if (program.github.organization !== null && program.github.runnerGroup !== null) {
@@ -542,13 +534,14 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
   // The first pass makes the instruments: `run()` sets the meter provider after this function. The API of the metrics
   // gives a meter with no effect before that, and such a meter stays with no effect.
   let recorder: DispatchMetrics | null = null;
-  const problem = (text: string): void => ports.log({ event: "problem", text });
+  const problem = (text: string): void => log({ event: "problem", text });
   let push: AlarmPush | null = null;
   let host: ProcedureHost | null = null;
   if (program.push !== null) {
     const topic = secrets.ntfy ?? null;
     if (topic === null) return { ok: false, problems: [`The variable ${SECRET_VARIABLES.ntfy} is not set.`] };
-    push = createAlarmPush({ topic, server: program.push.server, prefix: program.settings.prefix, onFailure: problem });
+    // The push writes its own error record. Thus the line of the problem goes only to the log.
+    push = createAlarmPush({ topic, server: program.push.server, prefix: program.settings.prefix, onFailure: (text) => ports.log({ event: "problem", text }) });
   }
   try {
     let provider: MachineProvider<AbortSignal>;
@@ -571,8 +564,8 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
     }
     const source = createGitHubSource({
       api,
-      partial: (list) => ports.log({ event: "partial-run-list", list }),
-      partialJobs: (list) => ports.log({ event: "partial-job-list", list }),
+      partial: (list) => log({ event: "partial-run-list", list }),
+      partialJobs: (list) => log({ event: "partial-job-list", list }),
       ...(program.github.organization === null ? {} : { organization: program.github.organization }),
       ...(program.github.runnerGroup === null ? {} : { runnerGroup: program.github.runnerGroup }),
     });
@@ -592,22 +585,29 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
         const alarm = noteAlarms(alarms, report);
         alarms = alarm.state;
         values = alarm.values;
+        const machines = note.machines.map((record) => ({ record, spans: machineSpans(record) }));
+        const finished = note.jobs.map((record) => ({ record, spans: jobSpans(record) }));
         recorder ??= dispatchMetrics(ports.meter);
-        recorder.record(facts, alarm);
+        recorder.record(facts, alarm, {
+          report,
+          seconds: (clock.now() - report.at) / 1000,
+          machines: machines.map(({ record, spans }) => ({ size: record.size, spans })),
+          jobs: finished.map(({ spans }) => spans),
+        });
         for (const change of alarm.changes) {
-          ports.log({ event: "alarm", alarm: change });
+          log({ event: "alarm", alarm: change });
           emitAlarmEvent(change, program.settings.prefix);
         }
         push?.note(alarm, report.at);
-        for (const record of note.machines) ports.log({ event: "machine-measure", record, spans: machineSpans(record) });
-        for (const record of note.jobs) ports.log({ event: "job-measure", record, spans: jobSpans(record) });
-        if (note.peers !== undefined) ports.log({ event: "peer-measure", record: note.peers });
+        for (const { record, spans } of machines) log({ event: "machine-measure", record, spans });
+        for (const { record, spans } of finished) log({ event: "job-measure", record, spans });
+        if (note.peers !== undefined) log({ event: "peer-measure", record: note.peers });
         const nextFault = firstFault(report);
         if (!busy(report) && report.waits.length === waits && nextFault === fault && note.peers === undefined) return;
         waits = report.waits.length;
         fault = nextFault;
         const { lives, jobs, ...rest } = report;
-        ports.log({ event: "pass", report: rest, machines: lives.length, jobs: jobs.length });
+        log({ event: "pass", report: rest, machines: lives.length, jobs: jobs.length });
       },
       clock: ports.clock,
       suffix: ports.suffix,
@@ -619,7 +619,7 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
       dispatcher,
       loop: program.loop,
       profile: program.drain === undefined ? PROFILES[program.profile] : withDrain(PROFILES[program.profile], program.drain),
-      onError: (error, failures) => ports.log({ event: "pass-failed", failures, text: textOf(error) }),
+      onError: (error, failures) => log({ event: "pass-failed", failures, text: textOf(error) }),
       random: ports.random,
     });
     if (program.probes !== null) builder = builder.healthServer(probeServer({ host: program.probes.host, port: program.probes.port, server_retry_after: s(1) }));

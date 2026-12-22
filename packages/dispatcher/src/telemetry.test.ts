@@ -1,4 +1,4 @@
-import { createDispatcher, type AlarmNote } from "@mark1russell7/runner-dispatch";
+import { createDispatcher, type AlarmNote, type PassReport } from "@mark1russell7/runner-dispatch";
 import type { GitHubApi } from "@mark1russell7/runner-dispatch/github";
 import { countingSuffix, fakeGitHubApi, fakeProxmox, fakeWorld } from "@mark1russell7/runner-dispatch/testing";
 import { startScriptedServer, type ScriptedReply } from "@mark1russell7/rigor-testkit/http";
@@ -11,7 +11,7 @@ import { doc, REPO, SECRETS, wireOf } from "./fixtures.ts";
 import { ALARMS_PATH, dispatcherModule, type AlarmStatus } from "./procedures.ts";
 import { parseProgram, prepareProgram, readSecrets, SECRET_VARIABLES, telemetryEnvironment, type LogLine, type Secrets } from "./program.ts";
 import { PUSH_RETRY_MS } from "./push.ts";
-import { ALARM_EVENT_NAME, ALARM_METRICS, ALARM_QUERIES, ATTRIBUTES, dispatchMetrics, MACHINE_ADDRESS_METRIC, MACHINE_ENDS_METRIC, type DispatchMeter } from "./telemetry.ts";
+import { ALARM_EVENT_NAME, ALARM_METRICS, ALARM_QUERIES, ATTRIBUTES, dispatchMetrics, MACHINE_ADDRESS_METRIC, MACHINE_ENDS_METRIC, PASS_METRICS, type DispatchMeter } from "./telemetry.ts";
 
 /** This record is one value of a counter or of a histogram. */
 interface Point {
@@ -149,7 +149,59 @@ describe("dispatchMetrics", () => {
       [MACHINE_ADDRESS_METRIC]: "s",
       [ALARM_METRICS["machines.unregistered"]]: "{machine}",
       [ALARM_METRICS["jobs.starved"]]: "s",
+      [PASS_METRICS.duration]: "s",
+      [PASS_METRICS.failures]: "{request}",
+      [PASS_METRICS.made]: "{machine}",
+      [PASS_METRICS.destroys]: "{request}",
+      [PASS_METRICS.removals]: "{request}",
+      [PASS_METRICS.adopted]: "{machine}",
+      [PASS_METRICS.machines]: "{machine}",
+      [PASS_METRICS.waiting]: "{job}",
+      [PASS_METRICS.firstRuns]: "{run}",
+      [PASS_METRICS.firstMachines]: "{machine}",
+      [PASS_METRICS.firstBadLines]: "{line}",
+      [PASS_METRICS.machinePhase]: "s",
+      [PASS_METRICS.jobPhase]: "s",
     });
+  });
+
+  it("does not count a run of the first list again after a pass that could not read its repository, the list or the machines", () => {
+    const memory = memoryMeter();
+    const recorder = dispatchMetrics(memory.meter);
+    const run = { repository: REPO, runId: 100, runAttempt: 1 };
+    const base: PassReport = {
+      at: 0,
+      read: 0,
+      listed: true,
+      viewed: [REPO],
+      jobs: [],
+      asked: [],
+      stopped: false,
+      steps: [],
+      adopted: [],
+      destroys: [],
+      removals: [],
+      made: [],
+      waits: [],
+      wanted: [{ run, rank: 1, jobs: 1, line: 1 }],
+      first: { runs: 1, made: 0, total: 0, bad: 0, error: null },
+      failures: [],
+      lives: [],
+      cut: false,
+    };
+    const none = { wanted: [], first: { runs: 0, made: 0, total: 0, bad: 0, error: null } };
+    const count = (change: Partial<PassReport>): number => {
+      recorder.record({ ends: [], addresses: [] }, note(0, 0), { report: { ...base, ...change }, seconds: 1, machines: [], jobs: [] });
+      return memory.points.filter((point) => point.name === PASS_METRICS.firstRuns).reduce((sum, point) => sum + point.value, 0);
+    };
+    expect(count({})).toBe(1);
+    for (const gap of [{ viewed: [] }, { first: { ...none.first, error: "no disk" } }, { listed: false }, { stopped: null }, { stopped: true }]) {
+      expect(count({ ...none, ...gap })).toBe(1);
+      expect(count({})).toBe(1);
+    }
+    // A run that left the list in a full pass, and then comes back, starts to want a machine again.
+    expect(count(none)).toBe(1);
+    expect(count({})).toBe(2);
   });
 
   it("uses the meter of the process when there is no other meter, and does nothing without an OpenTelemetry SDK", () => {
