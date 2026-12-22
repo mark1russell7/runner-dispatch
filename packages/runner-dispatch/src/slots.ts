@@ -86,8 +86,8 @@ export interface SlotReport {
 }
 
 /**
- * This record is the answer of a dispatcher to its grant. A host that lowers a grant waits for two facts before it uses a slot again:
- * the field `grant` has the new number, and the count `used` fits the new grant.
+ * This record is the answer of a dispatcher to its grant. A host that lowers a grant waits for two facts before it uses a slot again.
+ * The first is the new number in the field `grant`. The second is a count `used` that fits the new grant.
  */
 export interface SlotStatus {
   /** This field is the grant of the last pass that ended. It is `null` before the first grant. */

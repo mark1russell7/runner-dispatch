@@ -541,7 +541,7 @@ The setting `capacity` is a constant. With the function `slots(signal)` in the o
 - A job with no slot waits with the reason `slots`.
 
 The field `slots` of the status is the answer of the dispatcher to its host. It has the grant of the last pass that ended, and the count `used` of the machines.
-A host that lowers a grant waits for two facts in the status: the number of the new grant, and a count `used` that fits it. Then no machine is in the slots that came back.
+A host that lowers a grant waits for two facts in the status. The first is the number of the new grant. The second is a count `used` that fits it. Then no machine is in the slots that came back.
 
 `parseSlotGrant` reads the document `slot-grant/1`, and `compareGrant` compares two grants. They have no effect.
 
