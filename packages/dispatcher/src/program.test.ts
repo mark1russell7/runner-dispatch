@@ -13,6 +13,8 @@ import { describe, expect, it } from "vitest";
 import {
   GITHUB_API_URL,
   livenessUrl,
+  MAX_APPS,
+  needsGitHubToken,
   parseProgram,
   prepareProgram,
   readSecrets,
@@ -23,7 +25,7 @@ import {
   type ProgramPorts,
 } from "./program.ts";
 import { STATUS_PATH } from "./procedures.ts";
-import { doc, GITHUB_TOKEN, groupApi, noProxmox, ORGANIZATION, PROXMOX_TOKEN, PVE, REPO, SECRETS, settle, wireOf } from "./fixtures.ts";
+import { doc, GITHUB_TOKEN, groupApi, NO_APPS, noProxmox, ORGANIZATION, PROXMOX_TOKEN, PVE, REPO, SECRETS, settle, wireOf } from "./fixtures.ts";
 import { recordsOfLogs } from "./measures-cli.ts";
 
 const programOf = (over: Record<string, unknown> = {}): Program => {
@@ -45,7 +47,8 @@ describe("parseProgram", () => {
     const read = parseProgram(doc());
     expect(read.ok).toBe(true);
     if (!read.ok) return;
-    expect(read.value.github).toEqual({ url: GITHUB_API_URL, organization: null, runnerGroup: null, publicRepositories: false });
+    expect(read.value.github).toEqual({ url: GITHUB_API_URL, organization: null, runnerGroup: null, publicRepositories: false, apps: [] });
+    expect(needsGitHubToken(read.value)).toBe(true);
     expect(read.value.probes).toBeNull();
     expect(read.value.proxmox?.files).toBeNull();
     expect(read.value.proxmox?.vmids).toBeNull();
@@ -70,7 +73,7 @@ describe("parseProgram", () => {
     );
     expect(read.ok).toBe(true);
     if (!read.ok) return;
-    expect(read.value.github).toEqual({ url: "https://ghe.example/api/v3", organization: "octo", runnerGroup: 3, publicRepositories: true });
+    expect(read.value.github).toEqual({ url: "https://ghe.example/api/v3", organization: "octo", runnerGroup: 3, publicRepositories: true, apps: [] });
     expect(read.value.probes).toEqual({ host: "127.0.0.1", port: 9464 });
     expect(read.value.proxmox?.files).toEqual(files);
     expect(read.value.proxmox?.vmids).toEqual(vmids);
@@ -107,7 +110,37 @@ describe("parseProgram", () => {
     expect(proxmox.ok && proxmox.value.folder).toBeNull();
   });
 
+  const APP = { owner: "Octo", app: 12, installation: 34, key: "/run/credentials/rd.service/app.pem" };
+
+  it("reads an App for each owner, and needs the token of the environment only for an owner with no App", () => {
+    const rules = { ...(doc()["rules"] as object), repositories: [REPO, "hexa/tool"] };
+    const hexa = { owner: "hexa", app: 12, installation: 35, key: "C:\\keys\\app.pem" };
+    const one = programOf({ rules, github: { apps: [APP] } });
+    expect(one.github.apps).toEqual([APP]);
+    expect(needsGitHubToken(one)).toBe(true);
+    const two = programOf({ rules, github: { apps: [APP, hexa] } });
+    expect(two.github.apps).toEqual([APP, hexa]);
+    expect(needsGitHubToken(two)).toBe(false);
+    expect(needsGitHubToken(programOf({ github: { organization: "hexa", runnerGroup: 3, apps: [APP] } }))).toBe(true);
+  });
+
+  it("does not show a key that is in the place of its path", () => {
+    const problems = problemsOf(doc({ github: { apps: [{ ...APP, key: "-----BEGIN RSA PRIVATE KEY----- MIIEsecret" }] } }));
+    expect(problems).toEqual(["The field github.apps[0].key is not the absolute path of the key file."]);
+  });
+
   const bad: readonly (readonly [string, unknown, string])[] = [
+    ["Apps that are not a list", doc({ github: { apps: APP } }), `The field github.apps is not a list of 1 to ${String(MAX_APPS)} Apps.`],
+    ["an empty list of Apps", doc({ github: { apps: [] } }), "The field github.apps is not a list of 1 to"],
+    ["too many Apps", doc({ github: { apps: Array.from({ length: MAX_APPS + 1 }, () => APP) } }), "The field github.apps is not a list of 1 to"],
+    ["an App that is not an object", doc({ github: { apps: ["12"] } }), "The field github.apps[0] is not an object."],
+    ["an unknown field of an App", doc({ github: { apps: [{ ...APP, token: "x" }] } }), 'The field github.apps[0] has the unknown field "token".'],
+    ["an owner that is not a name", doc({ github: { apps: [{ ...APP, owner: "octo/app" }] } }), "The field github.apps[0].owner is not a name of GitHub."],
+    ["an id of an App that is a text", doc({ github: { apps: [{ ...APP, app: "12" }] } }), "The field github.apps[0].app is not the id of an App: a whole number from 1."],
+    ["an id of an installation of 0", doc({ github: { apps: [{ ...APP, installation: 0 }] } }), "The field github.apps[0].installation is not the id of an installation: a whole number from 1."],
+    ["a relative path of a key", doc({ github: { apps: [{ ...APP, key: "app.pem" }] } }), "The field github.apps[0].key is not the absolute path of the key file."],
+    ["two Apps for one owner", doc({ github: { apps: [APP, { ...APP, owner: "octo", installation: 35 }] } }), "The field github.apps has two Apps for one owner."],
+    ["an App for an owner that is not served", doc({ github: { apps: [{ ...APP, owner: "hexa" }] } }), "The field github.apps has an App for hexa, but the program serves no repository of hexa."],
     ["a value that is not an object", [], "The document is not an object."],
     ["another format", doc({ format: "dispatcher-program/2" }), 'The field format is not "dispatcher-program/1".'],
     ["an unknown field", doc({ token: "x" }), 'The document has the unknown field "token".'],
@@ -261,6 +294,7 @@ const portsOf = (api: GitHubApi<AbortSignal>, transport: ProxmoxTransport<AbortS
     exists: () => Promise.resolve(stop),
     firstList: () => Promise.reject(new Error("The test reads no first list.")),
     slotGrant: () => Promise.reject(new Error("The test reads no grant.")),
+    ...NO_APPS,
     log: (line) => lines.push(line),
     signal: new AbortController().signal,
   };

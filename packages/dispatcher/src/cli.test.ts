@@ -1,14 +1,18 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { inspect } from "node:util";
 import type { GitHubApi } from "@mark1russell7/runner-dispatch/github";
 import { countingSuffix, FAKE_POOL_PRIVILEGES, fakeFolders, fakeGitHubApi, fakeProxmox, fakeWorld, type FakeFolders, type FakeWorld } from "@mark1russell7/runner-dispatch/testing";
+import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
 import { fakeClock, fakeProcess } from "@mark1russell7/service/testing";
 import type { RestExchange, RestReply } from "@procedures/gh";
 import { describe, expect, it } from "vitest";
-import { FILE_SUFFIX, fileExists, main, nodePorts, parseCommand, readFirstList, readSecretFiles, restGitHubApi, ROUND_UNSETTLED, USAGE, USER_AGENT, type CliIo } from "./cli.ts";
+import { appKeys, EPOCH, fakeAppServer, TOKEN_LIFE_MS, type FakeAppOptions } from "./app-fake.ts";
+import { appGitHubApi, FILE_SUFFIX, fileExists, main, nodePorts, parseCommand, readFirstList, readSecretFiles, restGitHubApi, ROUND_UNSETTLED, USAGE, USER_AGENT, type CliIo } from "./cli.ts";
 import { doc, GITHUB_TOKEN, groupApi, ORGANIZATION, PROXMOX_TOKEN, REPO, settle, wireOf } from "./fixtures.ts";
 import { ROUND_PASSES } from "./index.ts";
+import { KeyFileError } from "./key-file.ts";
 import { GITHUB_API_URL, SECRET_VARIABLES, type ProgramPorts } from "./program.ts";
 
 const ENV = { [SECRET_VARIABLES.github]: GITHUB_TOKEN, [SECRET_VARIABLES.proxmox]: PROXMOX_TOKEN };
@@ -172,6 +176,146 @@ describe("main", () => {
     const at = memoryIo({ [FILE]: JSON.stringify(doc(ORGANIZATION)) });
     expect(await main([FILE, "--check"], at.io, checkPorts(api))).toBe(1);
     expect(at.err).toEqual(["No answer for [secret], [secret] and [secret]."]);
+  });
+
+  describe("with a GitHub App", () => {
+    const KEYS = appKeys();
+    const APPS = { github: { apps: [{ owner: "octo", app: 12, installation: 34, key: "/keys/app.pem" }] } };
+    const PERMISSIONS = { administration: "write", actions: "read", metadata: "read" };
+    const NO_TOKEN_ENV = { [SECRET_VARIABLES.proxmox]: PROXMOX_TOKEN };
+    /** This function gives the ports of a program on a fake GitHub with one installation of the App. */
+    const appPorts = (over: Partial<FakeAppOptions> = {}, permissions: Readonly<Record<string, string>> = PERMISSIONS, clock = fakeClock(0)) => {
+      const wall = (): number => EPOCH + clock.now();
+      const server = fakeAppServer({ installations: [{ app: 12, installation: 34, owner: "octo", publicKey: KEYS.publicKey, permissions }], wall, answer: () => ({ status: 404, body: null }), ...over });
+      const ports: Partial<ProgramPorts> = {
+        github: () => {
+          throw new Error("The program made a client with the token of the environment.");
+        },
+        githubApp: (options) => appGitHubApi(options, { transport: server.transport, clock }),
+        appKey: () => Promise.resolve(KEYS.pem),
+        proxmox: () => pveWith(),
+        exists: () => Promise.resolve(false),
+        signal: new AbortController().signal,
+        wall,
+      };
+      return { server, ports, clock };
+    };
+    /** This function tells which secrets of the fake a text has. */
+    const leaks = (server: ReturnType<typeof fakeAppServer>, text: string): string[] => [...server.sent.map((each) => each.credential), ...KEYS.pem.split("\n").filter((line) => line.length > 20)].filter((secret) => text.includes(secret));
+
+    it("checks the App with --check: its id, its permissions and the missing ones, with no token of the environment and no secret", async () => {
+      const at = memoryIo({ [FILE]: JSON.stringify(doc(APPS)) }, NO_TOKEN_ENV);
+      const { server, ports } = appPorts();
+      expect([await main([FILE, "--check"], at.io, ports), at.err]).toEqual([0, []]);
+      const lines = at.out.map((line) => JSON.parse(line) as { event: string; check?: unknown });
+      expect(lines.map((line) => line.event)).toEqual(["github-app", "declaration", "privileges", "checked"]);
+      expect(lines[0]?.check).toMatchObject({ owner: "octo", app: 12, installation: 34, account: "octo", missing: [], pass: true });
+      expect(server.sent.map((each) => each.status)).toEqual([200, 201]);
+      expect(leaks(server, at.out.join("\n"))).toEqual([]);
+    });
+
+    it("tells each missing permission before the check of the runner group, with the exit code 1", async () => {
+      const github = { ...ORGANIZATION["github"] as object, ...APPS.github };
+      const at = memoryIo({ [FILE]: JSON.stringify(doc({ github })) }, NO_TOKEN_ENV);
+      const { ports } = appPorts({}, { metadata: "read", organization_self_hosted_runners: "read" });
+      expect(await main([FILE, "--check"], at.io, ports)).toBe(1);
+      expect(at.err).toEqual([
+        "The App 12 for octo: The installation does not have the permission organization_self_hosted_runners: write.",
+        "The App 12 for octo: The installation does not have the permission actions: read.",
+      ]);
+      expect(at.out.map((line) => (JSON.parse(line) as { event: string }).event)).toEqual(["github-app"]);
+    });
+
+    it("names the path of a key file that it cannot use, and no text of the file", async () => {
+      const run = async (appKey: () => Promise<string>) => {
+        const at = memoryIo({ [FILE]: JSON.stringify(doc(APPS)) }, NO_TOKEN_ENV);
+        expect(await main([FILE, "--check"], at.io, { ...appPorts().ports, appKey })).toBe(1);
+        expect(at.out).toEqual([]);
+        return at.err;
+      };
+      const what = "the key file of the App 12 at /keys/app.pem";
+      expect(await run(() => Promise.resolve("SECRET-KEY"))).toEqual([`The text of ${what} is not an RSA private key in PEM form with no passphrase.`]);
+      expect(await run(() => Promise.reject(Object.assign(new Error("ENOENT: SECRET-KEY"), { code: "ENOENT" })))).toEqual([`The command cannot use ${what} (ENOENT).`]);
+      expect(await run(() => Promise.reject(new KeyFileError("It is not a file.")))).toEqual([`The command cannot use ${what}. It is not a file.`]);
+    });
+
+    it("needs the token of the environment only for an owner with no App", async () => {
+      const rules = { ...(doc()["rules"] as object), repositories: [REPO, "hexa/tool"] };
+      const at = memoryIo({ [FILE]: JSON.stringify(doc({ ...APPS, rules })) }, NO_TOKEN_ENV);
+      expect(await main([FILE, "--check"], at.io, appPorts().ports)).toBe(1);
+      expect(at.err).toEqual([`The variable ${SECRET_VARIABLES.github} is not set.`]);
+      const opened: string[] = [];
+      const both = memoryIo({ [FILE]: JSON.stringify(doc({ ...APPS, rules })) });
+      const github: ProgramPorts["github"] = ({ token }) => (opened.push(token), groupApi().api);
+      expect([await main([FILE, "--check"], both.io, { ...appPorts().ports, github }), both.err]).toEqual([0, []]);
+      expect(opened).toEqual([GITHUB_TOKEN]);
+    });
+
+    it("runs a program for more than the life of a token: the machines continue, and no output, span, metric or log record has a secret", async () => {
+      const capture = captureTelemetry();
+      const unregister = capture.register();
+      try {
+        const clock = fakeClock(0);
+        const world = fakeWorld({ clock, times: { boot: 2000, connect: 1000, destroy: 500 } });
+        const pve = fakeProxmox({ pool: "runners", templates: [{ vmid: 9000, node: "pve1", agent: true }] });
+        const process = fakeProcess({ clock });
+        const github = fakeGitHubApi(world).api;
+        let echo = false;
+        const { server, ports } = appPorts(
+          {
+            answer: (request) => {
+              // The text of an error of a library can have the credential of its request.
+              if (echo) throw new Error(`No answer of the server api.github.com for the credential ${tokenNow()}.`);
+              return github.request(request, new AbortController().signal);
+            },
+          },
+          PERMISSIONS,
+          clock,
+        );
+        const tokenNow = (): string => server.sent.findLast((each) => each.credential.startsWith("ghs_"))?.credential ?? "";
+        const at = memoryIo({ [FILE]: JSON.stringify(doc(APPS)) }, NO_TOKEN_ENV);
+        let code: number | null = null;
+        const ended = main([FILE], at.io, { ...ports, proxmox: () => wireOf(pve.api), clock, process, random: () => 0, suffix: countingSuffix() }).then((exit) => {
+          code = exit;
+        });
+        const advance = async (ms: number, step: number): Promise<void> => {
+          for (let moved = 0; moved < ms && code === null; moved += step) {
+            await clock.advance(step);
+            pve.tick();
+            // The fake GitHub uses turns of the event loop. Each request of a pass must have its end before the clock moves.
+            for (let turn = 0; turn < 24; turn += 1) await settle();
+          }
+        };
+        await advance(1000, 100);
+        world.addRun({ repository: REPO, runId: 100, runAttempt: 1, event: "push", headRepository: REPO, actor: "octo", triggeringActor: "octo" }, [{ labels: ["run-100-1"], duration: 4000 }]);
+        await advance(4_000_000, 1000);
+        // The fake Proxmox VE has no runners, so each machine ends with no job, and the dispatcher makes the next one.
+        const made = at.out.map((line) => JSON.parse(line) as { event: string; report?: { at: number; made: unknown[] } }).filter(({ event, report }) => event === "pass" && (report?.made.length ?? 0) > 0);
+        expect(made.at(0)?.report?.at).toBeLessThan(TOKEN_LIFE_MS);
+        expect(made.at(-1)?.report?.at).toBeGreaterThan(TOKEN_LIFE_MS);
+        expect(server.state).toMatchObject({ grants: 2, mostOpen: 1 });
+        echo = true;
+        await advance(20_000, 1000);
+        process.signal("SIGTERM");
+        await advance(30_000, 100);
+        await ended;
+        expect(code).toBe(0);
+        const output = [...at.out, ...at.err].join("\n");
+        expect(output).toContain("No answer of the server api.github.com for the credential [secret].");
+        // The core cuts the text of an error. Thus the test also looks for the start of each credential.
+        expect(output).not.toMatch(/ghs_|eyJ/);
+        expect(leaks(server, output)).toEqual([]);
+        const spans = (await capture.spans()).map(({ name, attributes, events, status }) => ({ name, attributes, events, status }));
+        const records = (await capture.logRecords()).map(({ body, attributes }) => ({ body, attributes }));
+        const telemetry = inspect([spans, records, await capture.metricPoints()], { depth: 12, maxArrayLength: null, maxStringLength: null });
+        expect(telemetry).toContain("polite_crawler.token");
+        expect(telemetry).not.toMatch(/ghs_|eyJ/);
+        expect(leaks(server, telemetry)).toEqual([]);
+      } finally {
+        unregister();
+        await capture.shutdown();
+      }
+    });
   });
 
   it("runs a program on fakes: a job ends, the log lines have no token and no configuration, and a SIGTERM gives the exit code 0", async () => {

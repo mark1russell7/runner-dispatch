@@ -7,6 +7,7 @@
  * - The gauge `GITHUB_METRICS.remaining` has the calls that the token still has, as the last answer of GitHub tells it.
  * - The gauge `GITHUB_METRICS.wait` has the time until the client sends again.
  *
+ * Each metric names its credential: the token of the environment, an installation of a GitHub App or the App. Each has its own limit.
  * No metric has the name of a repository or the id of a run.
  */
 import { isRateRefusal, type RestExchange, type RestReply } from "@procedures/gh";
@@ -21,11 +22,21 @@ export const GITHUB_METRICS: Readonly<Record<"calls" | "remaining" | "wait", str
 });
 
 /** This constant has the names of the attributes of the metrics of the calls to GitHub. */
-export const GITHUB_ATTRIBUTES: Readonly<Record<"call" | "answer" | "resource", string>> = Object.freeze({
+export const GITHUB_ATTRIBUTES: Readonly<Record<"call" | "answer" | "resource" | "credential", string>> = Object.freeze({
   call: "runner_dispatch.github.call",
   answer: "runner_dispatch.github.answer",
   resource: "runner_dispatch.github.resource",
+  credential: "runner_dispatch.github.credential",
 });
+
+/** This constant is the name of the token of the environment, for the attribute of the credential. */
+export const TOKEN_CREDENTIAL = "token";
+
+/** This function names an installation of a GitHub App, for the attribute of the credential. */
+export const installationCredential = (installation: number): string => `installation:${String(installation)}`;
+
+/** This function names a GitHub App, for the attribute of the credential. An App signs in with its JWT, only to get the token of an installation. */
+export const appCredential = (app: number): string => `app:${String(app)}`;
 
 /**
  * This type names the answer to a call.
@@ -48,6 +59,8 @@ const CALLS: readonly (readonly [method: string, path: RegExp, name: string])[] 
   ["GET", /\/actions\/runner-groups\/\d+\/repositories$/, "runner-group-repositories"],
   ["POST", /\/actions\/runners\/generate-jitconfig$/, "register"],
   ["DELETE", /\/actions\/runners\/\d+$/, "remove"],
+  ["GET", /\/app\/installations\/\d+$/, "installation"],
+  ["POST", /\/app\/installations\/\d+\/access_tokens$/, "installation-token"],
 ];
 
 /**
@@ -106,7 +119,8 @@ const instruments = (): Instruments => {
 };
 
 /** This function counts one call with its answer. */
-const count = (call: string, answer: GitHubCallAnswer): void => instruments().calls.add(1, { [GITHUB_ATTRIBUTES.call]: call, [GITHUB_ATTRIBUTES.answer]: answer });
+const count = (call: string, answer: GitHubCallAnswer, credential: string): void =>
+  instruments().calls.add(1, { [GITHUB_ATTRIBUTES.call]: call, [GITHUB_ATTRIBUTES.answer]: answer, [GITHUB_ATTRIBUTES.credential]: credential });
 
 /** This function names the answer of a reply. */
 function answerOf(reply: RestReply): GitHubCallAnswer {
@@ -120,28 +134,29 @@ function answerOf(reply: RestReply): GitHubCallAnswer {
  *
  * @param exchange - The exchange
  * @param send - The function that sends the exchange
+ * @param credential - The name of the credential of the exchange
  * @returns The reply of `send`. An error of `send` goes on.
  */
-export async function countedExchange(exchange: RestExchange, send: () => Promise<RestReply>): Promise<RestReply> {
+export async function countedExchange(exchange: RestExchange, send: () => Promise<RestReply>, credential: string = TOKEN_CREDENTIAL): Promise<RestReply> {
   const url = new URL(exchange.url);
   const call = callName(exchange.method, url.pathname, url.searchParams.has("status"));
   let reply: RestReply;
   try {
     reply = await send();
   } catch (error) {
-    count(call, "error");
+    count(call, "error", credential);
     throw error;
   }
-  count(call, answerOf(reply));
+  count(call, answerOf(reply), credential);
   const remaining = headerOf(reply, "x-ratelimit-remaining");
   // GitHub counts some resources apart. The name of the resource tells which count the answer has.
   const resource = headerOf(reply, "x-ratelimit-resource") ?? "unknown";
-  if (remaining !== null && /^\d{1,15}$/.test(remaining)) instruments().remaining.record(Number(remaining), { [GITHUB_ATTRIBUTES.resource]: resource });
+  if (remaining !== null && /^\d{1,15}$/.test(remaining)) instruments().remaining.record(Number(remaining), { [GITHUB_ATTRIBUTES.resource]: resource, [GITHUB_ATTRIBUTES.credential]: credential });
   return reply;
 }
 
 /** This function counts a call that the client held back and did not send. */
-export const countHeld = (method: string, path: string, status: boolean): void => count(callName(method, path, status), "held");
+export const countHeld = (method: string, path: string, status: boolean, credential: string = TOKEN_CREDENTIAL): void => count(callName(method, path, status), "held", credential);
 
 /** This record is one wait for the rate of GitHub. The dispatcher sends no call to GitHub in this time. */
 export interface GitHubWait {
@@ -165,12 +180,13 @@ export const WAIT_CHANGE_MS = 5000;
  *
  * @param now - The function that gives the monotonic time, in milliseconds
  * @param onWait - The function that gets each wait
+ * @param credential - The name of the credential of the client
  * @returns The watch. Its argument is the wait at this time, with 0 for no wait.
  */
-export function watchWaits(now: () => number, onWait: (wait: GitHubWait) => void): (wait: GitHubWait) => void {
+export function watchWaits(now: () => number, onWait: (wait: GitHubWait) => void, credential: string = TOKEN_CREDENTIAL): (wait: GitHubWait) => void {
   let told = Number.NEGATIVE_INFINITY;
   return (wait) => {
-    instruments().wait.record(wait.waitMs / 1000);
+    instruments().wait.record(wait.waitMs / 1000, { [GITHUB_ATTRIBUTES.credential]: credential });
     if (wait.waitMs <= 0) return;
     const at = now();
     const end = at + wait.waitMs;

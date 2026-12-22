@@ -10,7 +10,8 @@ import type { PrivilegeCheck } from "@mark1russell7/runner-dispatch/proxmox-clie
 import type { Finding } from "@mark1russell7/service";
 import { redactSecrets } from "@mark1russell7/text/redact";
 import { logs, SeverityNumber, type Attributes } from "@opentelemetry/api";
-import type { GitHubWait } from "./github-calls.ts";
+import type { AppCheck } from "./app-credential.ts";
+import { GITHUB_ATTRIBUTES, type GitHubWait } from "./github-calls.ts";
 import type { RoundResult } from "./index.ts";
 import { METER_NAME, outcomeOf, reportAttributes } from "./telemetry.ts";
 
@@ -24,7 +25,8 @@ export type LogLine =
   | { readonly event: "privileges"; readonly check: PrivilegeCheck }
   | { readonly event: "pass-failed"; readonly failures: number; readonly text: string }
   | { readonly event: "problem"; readonly text: string }
-  | { readonly event: "github-wait"; readonly wait: GitHubWait }
+  | { readonly event: "github-app"; readonly check: AppCheck }
+  | { readonly event: "github-wait"; readonly wait: GitHubWait; readonly credential: string }
   | { readonly event: "partial-run-list"; readonly list: PartialRunList }
   | { readonly event: "partial-job-list"; readonly list: PartialJobList }
   | { readonly event: "runner-group"; readonly check: RunnerGroupCheck }
@@ -70,6 +72,7 @@ const repositoryAttributes = (repository: string): Attributes => {
 function contentOf(line: LogLine): Content | null {
   switch (line.event) {
     case "alarm":
+    case "github-app":
     case "privileges":
     case "runner-group":
     case "round":
@@ -138,6 +141,7 @@ function contentOf(line: LogLine): Content | null {
         severity: "WARN",
         body: `The limit of the rate of GitHub holds the calls for ${String(Math.ceil(waitMs / 1000))} seconds.`,
         attributes: {
+          [GITHUB_ATTRIBUTES.credential]: line.credential,
           "runner_dispatch.github.wait.seconds": waitMs / 1000,
           "runner_dispatch.github.refusals": refusals,
           ...(remaining === null ? {} : { "runner_dispatch.github.remaining": remaining }),

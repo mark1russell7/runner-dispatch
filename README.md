@@ -38,7 +38,8 @@ The dispatcher asks GitHub for the one-job configuration of each runner. The per
 | A repository | `Administration` write and `Actions` read on each served repository | Change each setting of the repository, and delete it. |
 | An organization | The organization permission "Self-hosted runners" write, and `Actions` read on the served repositories | Make and remove runners. It cannot change a repository. |
 
-- Thus an organization gives the smaller credential. There, the dispatcher can be a GitHub App with only these two permissions.
+- Thus an organization gives the smaller credential. There, the dispatcher can be a GitHub App with only these two permissions and the read of `Metadata` that GitHub adds.
+- A GitHub App also has a limit of calls of its own. [The dispatcher](packages/dispatcher/README.md#the-github-app) tells how to make, install and check it.
 - For a repository of a personal account, give the credential only the served repositories.
 - A machine of a job does not get the credential. It gets only the one-job configuration of its runner.
 - The source supports runners of a repository and runners of an organization.

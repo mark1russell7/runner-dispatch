@@ -7,7 +7,7 @@ import { fakeClock } from "@mark1russell7/service/testing";
 import type { Attributes, ObservableCallback, ObservableGauge } from "@opentelemetry/api";
 import { callerOf, metricsInterceptor, tracingInterceptor, type InvocationSpan } from "@procedures/client";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
-import { doc, REPO, SECRETS, wireOf } from "./fixtures.ts";
+import { doc, GITHUB_TOKEN, NO_APPS, REPO, SECRETS, wireOf } from "./fixtures.ts";
 import { ALARMS_PATH, dispatcherModule, type AlarmStatus } from "./procedures.ts";
 import { parseProgram, prepareProgram, readSecrets, SECRET_VARIABLES, telemetryEnvironment, type LogLine, type Secrets } from "./program.ts";
 import { PUSH_RETRY_MS } from "./push.ts";
@@ -66,6 +66,7 @@ const programWith = async (
     exists: () => Promise.resolve(false),
     firstList: () => Promise.resolve(null),
     slotGrant: () => Promise.reject(new Error("The test reads no grant.")),
+    ...NO_APPS,
     log: (line) => lines.push(line),
     ...(ownMeter ? { meter: memory.meter } : {}),
     clock,
@@ -403,13 +404,13 @@ describe("the push of a program", () => {
   });
 
   it("needs the topic as a secret, and no problem text has the topic", () => {
-    const env = { [SECRET_VARIABLES.github]: SECRETS.github };
+    const env = { [SECRET_VARIABLES.github]: GITHUB_TOKEN };
     expect(readSecrets(env, { proxmox: false, ntfy: true })).toEqual({ ok: false, problems: ["The variable RUNNER_DISPATCH_NTFY_TOPIC is not set."] });
     expect(readSecrets({ ...env, [SECRET_VARIABLES.ntfy]: "a topic/with a path" }, { proxmox: false, ntfy: true })).toEqual({
       ok: false,
       problems: ['The variable RUNNER_DISPATCH_NTFY_TOPIC is not a topic of ntfy: 1 to 64 letters, digits, "_" or "-".'],
     });
-    expect(readSecrets({ ...env, [SECRET_VARIABLES.ntfy]: TOPIC }, { proxmox: false, ntfy: true })).toEqual({ ok: true, value: { github: SECRETS.github, proxmox: null, ntfy: TOPIC } });
+    expect(readSecrets({ ...env, [SECRET_VARIABLES.ntfy]: TOPIC }, { proxmox: false, ntfy: true })).toEqual({ ok: true, value: { github: GITHUB_TOKEN, proxmox: null, ntfy: TOPIC } });
   });
 });
 

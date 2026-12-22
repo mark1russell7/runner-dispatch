@@ -12,7 +12,7 @@ import type { RestClientOptions, RestExchange, RestReply } from "@procedures/gh"
 import fc from "fast-check";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { restGitHubApi } from "./cli.ts";
-import { doc, GITHUB_TOKEN, REPO, SECRETS, wireOf } from "./fixtures.ts";
+import { doc, GITHUB_TOKEN, NO_APPS, REPO, SECRETS, wireOf } from "./fixtures.ts";
 import { callName, GITHUB_ATTRIBUTES, GITHUB_METRICS, WAIT_CHANGE_MS, watchWaits, type GitHubWait } from "./github-calls.ts";
 import { round } from "./index.ts";
 import { parseProgram, prepareProgram, type LogLine } from "./program.ts";
@@ -323,6 +323,7 @@ describe("the program", () => {
       exists: () => Promise.resolve(false),
       firstList: () => Promise.resolve(null),
       slotGrant: () => Promise.reject(new Error("The test reads no grant.")),
+      ...NO_APPS,
       log: (line) => lines.push(line),
       clock,
       suffix: countingSuffix(),
@@ -335,7 +336,7 @@ describe("the program", () => {
     await passes(4, 10);
     expect(at.sent).toHaveLength(1);
     expect(made()).toEqual([]);
-    expect(lines.filter((line) => line.event === "github-wait")).toEqual([{ event: "github-wait", wait: { waitMs: 101_000, remaining: 0, refusals: 1 } }]);
+    expect(lines.filter((line) => line.event === "github-wait")).toEqual([{ event: "github-wait", wait: { waitMs: 101_000, remaining: 0, refusals: 1 }, credential: "token" }]);
     const records = await capture.logRecords();
     expect(records.filter((record) => record.eventName === "runner_dispatch.github_wait")).toEqual([
       expect.objectContaining({
