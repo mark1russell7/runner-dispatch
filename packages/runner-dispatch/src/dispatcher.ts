@@ -15,6 +15,7 @@ import {
   type WantedRun,
 } from "./plan.ts";
 import { parseTrustRules, show, TRUST_RULES_FORMAT, type TrustRules } from "./policy.ts";
+import { inRequestSpan, noteAnswer, repositoryAttributes, REQUEST_ATTRIBUTES, runAttributes } from "./request-span.ts";
 import type { JobSource, JobStatus, MachineProvider, ProviderMachine, StopSignal, ViewAnswer, ViewRequest } from "./ports.ts";
 import { runLabel, sameName, sameRun, type MachineRecord, type RunKey, type RunRecord } from "./records.ts";
 import { machineName, parsePeerName, runnerLabels, settingsProblems, type DispatchSettings } from "./settings.ts";
@@ -192,6 +193,17 @@ const reasonOf = (error: unknown, secret?: string): string => {
 };
 
 /**
+ * This function gives an error with no one-job configuration in its text. An error without the configuration stays the same error.
+ * The span of a request records the message and the stack of its error, thus the text must have no secret before that.
+ */
+const withoutSecret = (error: unknown, secret: string): unknown => {
+  if (secret.length === 0) return error;
+  if (typeof error === "string") return error.split(secret).join(REDACTED);
+  if (!(error instanceof Error) || !`${error.name} ${error.message} ${error.stack ?? ""}`.includes(secret)) return error;
+  return new Error(error.message.split(secret).join(REDACTED));
+};
+
+/**
  * This function gives one answer for each request of a pass. It uses `views` of the source when the source has it.
  * Then a throw or a count of answers that is not the count of the requests is the failure of each view.
  * Without `views`, it asks `view` for each repository at the same time.
@@ -285,7 +297,11 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
 
     let machines: readonly ProviderMachine[] | null = null;
     try {
-      machines = await provider.machines(signal);
+      machines = await inRequestSpan("machines", {}, async () => {
+        const list = await provider.machines(signal);
+        noteAnswer({ [REQUEST_ATTRIBUTES.count]: list.length });
+        return list;
+      });
     } catch (error) {
       fail("machines", "", error);
     }
@@ -304,7 +320,12 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
       }
       return { repository, runs };
     });
-    const answers = await viewsOf(source, requests, signal);
+    const answers = await inRequestSpan("views", { [REQUEST_ATTRIBUTES.views]: requests.length }, async () => {
+      const list = await viewsOf(source, requests, signal);
+      const failed = list.filter((each) => !each.ok).length;
+      noteAnswer({ [REQUEST_ATTRIBUTES.failed]: failed }, failed);
+      return list;
+    });
     const views = requests.map(({ repository }, index): RepositoryObservation => {
       const answer = answers[index] as ViewAnswer;
       if (answer.ok) return { repository, view: answer.view };
@@ -349,7 +370,7 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
       if (!open()) return;
       destroys.push(name);
       try {
-        await provider.destroy(name, signal);
+        await inRequestSpan("destroy", { [REQUEST_ATTRIBUTES.machine]: name }, () => provider.destroy(name, signal));
       } catch (error) {
         fail("destroy", name, error);
       }
@@ -358,7 +379,8 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
       if (!open()) return;
       removals.push(removal);
       try {
-        await source.remove(removal.repository, removal.runnerId, signal);
+        const attributes = { [REQUEST_ATTRIBUTES.machine]: removal.name, [REQUEST_ATTRIBUTES.runner]: removal.runnerId, ...repositoryAttributes(removal.repository) };
+        await inRequestSpan("remove", attributes, () => source.remove(removal.repository, removal.runnerId, signal));
       } catch (error) {
         fail("remove", removal.name, error);
       }
@@ -377,9 +399,12 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
         return;
       }
       taken.add(name);
+      const attributes = { [REQUEST_ATTRIBUTES.machine]: name, [REQUEST_ATTRIBUTES.size]: size, ...runAttributes(run) };
       let configuration: string;
       try {
-        ({ configuration } = await source.register({ repository: run.repository, name, labels: runnerLabels(label, size) }, signal));
+        ({ configuration } = await inRequestSpan("register", attributes, () =>
+          source.register({ repository: run.repository, name, labels: runnerLabels(label, size) }, signal),
+        ));
       } catch (error) {
         fail("register", name, error);
         return;
@@ -392,7 +417,13 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
       made.push(machine);
       asked.push({ machine: name, at: life.at, ...(request.jobId === undefined ? {} : { jobId: request.jobId }) });
       try {
-        await provider.make({ machine, configuration, check: { rules, run } }, signal);
+        await inRequestSpan("make", attributes, async () => {
+          try {
+            await provider.make({ machine, configuration, check: { rules, run } }, signal);
+          } catch (error) {
+            throw withoutSecret(error, configuration);
+          }
+        });
       } catch (error) {
         fail("make", name, error, configuration);
         const now = options.now();

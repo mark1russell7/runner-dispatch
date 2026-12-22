@@ -557,6 +557,23 @@ The tests found these limits. They are properties of the run label, not defects 
 - A run from a fork can write the run label of a trusted run. Its job can take the runner of that run.
 - The check on the machine then refuses the job, and no step starts. The trusted job waits for the next machine.
 
+### The spans of a pass
+
+Each request of a pass has a span through `@opentelemetry/api`. Without an OpenTelemetry SDK, the spans do nothing.
+
+| Span | The request | Attributes |
+| --- | --- | --- |
+| `runner_dispatch.machines` | The list of the machines | The count of the machines |
+| `runner_dispatch.views` | The views of the repositories | The count of the views, and the count of the failed views |
+| `runner_dispatch.register` | The registration of a runner | The machine, its size and its run |
+| `runner_dispatch.make` | The start of a machine | The machine, its size and its run |
+| `runner_dispatch.destroy` | The end of a machine | The machine |
+| `runner_dispatch.remove` | The removal of a registration | The repository and the id of the runner |
+
+- Each span is a child of the active span. A host that starts a span for its pass has all the requests of the pass in one trace.
+- The names of the attributes are those of the semantic conventions, for example `cicd.worker.name` and `cicd.pipeline.run.id`.
+- A request that failed sets the status `ERROR` and the attribute `error.type`. No span has the one-job configuration.
+
 ### The status
 
 ```ts
