@@ -39,7 +39,7 @@ const pveWith = (permissions?: Readonly<Record<string, Readonly<Record<string, 0
 /** This function gives the ports of a check: a GitHub API, a fake Proxmox VE, and a signal that does not stop. */
 const checkPorts = (api: GitHubApi<AbortSignal>, opened: { url: string; token: string }[] = []): Partial<ProgramPorts> => ({
   github: (options) => {
-    opened.push(options);
+    opened.push({ url: options.url, token: options.token });
     return api;
   },
   proxmox: () => pveWith(),

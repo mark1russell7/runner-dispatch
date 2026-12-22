@@ -32,6 +32,7 @@ import { metrics } from "@opentelemetry/api";
 import type { ProcedureHost } from "@procedures/peer";
 import { declare, dispatcherFor, loopProblems, PROFILES, withDrain, type LoopTimes, type RoundParts } from "./index.ts";
 import { askArbiter, CLAIM_TIMEOUT_MS, type ClaimCall } from "./claims.ts";
+import type { GitHubWait } from "./github-calls.ts";
 import { emitLogLine, type LogLine } from "./log-line.ts";
 import { dispatcherModule } from "./procedures.ts";
 import { createAlarmPush, type AlarmPush } from "./push.ts";
@@ -520,8 +521,8 @@ export function readSecrets(env: Readonly<Record<string, string | undefined>>, n
 
 /** These are the ports of a program: the clients of the two APIs, the stop file, the log, and the parts of a test. */
 export interface ProgramPorts {
-  /** This function makes the client of the REST API of GitHub. */
-  readonly github: (options: { readonly url: string; readonly token: string }) => GitHubApi<AbortSignal>;
+  /** This function makes the client of the REST API of GitHub. The client gives each wait for the rate to `onWait`, one time. */
+  readonly github: (options: { readonly url: string; readonly token: string; readonly onWait: (wait: GitHubWait) => void }) => GitHubApi<AbortSignal>;
   /** This function makes the transport of the client of Proxmox VE, for its base URL. */
   readonly proxmox: (url: string) => ProxmoxTransport<AbortSignal>;
   /** This function makes the store of the folder provider, for its root folder. */
@@ -618,7 +619,7 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
     emitLogLine(line, program.settings.prefix, hidden);
   };
   const clock = ports.clock ?? realClock;
-  const api = ports.github({ url: program.github.url, token: secrets.github });
+  const api = ports.github({ url: program.github.url, token: secrets.github, onWait: (wait) => log({ event: "github-wait", wait }) });
   let group: RunnerGroupCheck | null = null;
   if (program.github.organization !== null && program.github.runnerGroup !== null) {
     const signal = ports.signal ?? AbortSignal.timeout(GROUP_CHECK_TIMEOUT_MS);

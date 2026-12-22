@@ -10,6 +10,7 @@ import type { PrivilegeCheck } from "@mark1russell7/runner-dispatch/proxmox-clie
 import type { Finding } from "@mark1russell7/service";
 import { redactSecrets } from "@mark1russell7/text/redact";
 import { logs, SeverityNumber, type Attributes } from "@opentelemetry/api";
+import type { GitHubWait } from "./github-calls.ts";
 import type { RoundResult } from "./index.ts";
 import { METER_NAME, outcomeOf, reportAttributes } from "./telemetry.ts";
 
@@ -23,6 +24,7 @@ export type LogLine =
   | { readonly event: "privileges"; readonly check: PrivilegeCheck }
   | { readonly event: "pass-failed"; readonly failures: number; readonly text: string }
   | { readonly event: "problem"; readonly text: string }
+  | { readonly event: "github-wait"; readonly wait: GitHubWait }
   | { readonly event: "partial-run-list"; readonly list: PartialRunList }
   | { readonly event: "partial-job-list"; readonly list: PartialJobList }
   | { readonly event: "runner-group"; readonly check: RunnerGroupCheck }
@@ -130,6 +132,18 @@ function contentOf(line: LogLine): Content | null {
       return { severity: "ERROR", body: line.text, attributes: { "runner_dispatch.pass.failed_in_row": line.failures } };
     case "problem":
       return { severity: "WARN", body: line.text, attributes: {} };
+    case "github-wait": {
+      const { waitMs, remaining, refusals } = line.wait;
+      return {
+        severity: "WARN",
+        body: `The limit of the rate of GitHub holds the calls for ${String(Math.ceil(waitMs / 1000))} seconds.`,
+        attributes: {
+          "runner_dispatch.github.wait.seconds": waitMs / 1000,
+          "runner_dispatch.github.refusals": refusals,
+          ...(remaining === null ? {} : { "runner_dispatch.github.remaining": remaining }),
+        },
+      };
+    }
     case "partial-run-list":
       return {
         severity: "WARN",
