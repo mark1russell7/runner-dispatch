@@ -1,5 +1,14 @@
 # Changes
 
+## 0.3.4
+
+### Patch Changes
+
+- f7cbc3c: The build of the template has the option `--caches`: the packages of the lockfiles, the browsers of Playwright and the Docker images. It also sets an npm registry and a mirror of Docker Hub. `compareRunners` compares the one-job machines with runners that stay. PATCH: a new feature before 1.0.0.
+- f7cbc3c: A dispatcher can hold a lease of its slots. The option `slots` gets the count of the machines, and the functions `openSlotLease`, `applyLeaseOrder`, `settleSlotLease`, `slotLeaseReport` and `slotLeaseGrant` are the rule of the messages with the host. PATCH: a new feature before 1.0.0.
+- f7cbc3c: The record `machine-measure/1` has the optional field `hostPeakMb`: the highest memory of the machine on its host. The summary `measure-summary/1` has the memory peaks of each job in each size. PATCH: a new feature before 1.0.0.
+- f7cbc3c: `checkPrivileges` passes a size with `secondTemplate` when the token can use one of the two templates. The new optional field `warnings` has the faults of the other one. Before, a service did not start during a refresh, or before the first one. PATCH: a repair, with a new optional field before 1.0.0.
+
 ## 0.3.3
 
 ### Patch Changes
