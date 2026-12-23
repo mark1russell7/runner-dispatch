@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
-import { createServer } from "node:net";
+import { tracingChannel } from "node:diagnostics_channel";
+import type { Server } from "node:net";
 import { createDispatcher, DISPATCH_STATUS_FORMAT, type DispatchStatus } from "@mark1russell7/runner-dispatch";
 import type { GitHubApi } from "@mark1russell7/runner-dispatch/github";
 import type { ProxmoxTransport } from "@mark1russell7/runner-dispatch/proxmox-client";
@@ -458,25 +459,31 @@ interface Run {
   advance(ms: number): Promise<void>;
 }
 
-/** This function gives a port that the system has free at this time. */
-const freePort = (): Promise<number> =>
-  new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      server.close(() => (typeof address === "object" && address !== null ? resolve(address.port) : reject(new Error("The server has no port."))));
-    });
-  });
+/** This function gives the result of `work` and the ports that the servers of this process get while it runs. Node.js tells each listen on a channel. */
+const portsOfListen = async <T>(work: () => Promise<T>): Promise<{ readonly value: T; readonly ports: readonly number[] }> => {
+  const ports: number[] = [];
+  const heard = (message: unknown): void => {
+    const address = (message as { readonly server: Server }).server.address();
+    if (typeof address === "object" && address !== null) ports.push(address.port);
+  };
+  const { asyncEnd } = tracingChannel("net.server.listen");
+  asyncEnd.subscribe(heard);
+  try {
+    return { value: await work(), ports };
+  } finally {
+    asyncEnd.unsubscribe(heard);
+  }
+};
 
-const runOn = async (over: Record<string, unknown> = {}): Promise<Run> => {
+/** This function runs a program. The fields of `fixed` replace the fields of the program after the parse of its document. */
+const runOn = async (over: Record<string, unknown> = {}, fixed: Partial<Program> = {}): Promise<Run> => {
   const clock = fakeClock(0);
   const world = fakeWorld({ clock, times: { boot: 2000, connect: 1000, destroy: 500 } });
   const pve = fakeProxmox({ pool: "runners", templates: [{ vmid: 9000, node: "pve1", agent: true }] });
   const at = portsOf(fakeGitHubApi(world).api as GitHubApi<AbortSignal>, wireOf(pve.api));
   const process = fakeProcess({ clock });
   const ports: ProgramPorts = { ...at.ports, clock, process, random: () => 0, suffix: countingSuffix() };
-  const prepared = await prepareProgram(programOf(over), SECRETS, ports);
+  const prepared = await prepareProgram({ ...programOf(over), ...fixed }, SECRETS, ports);
   if (!prepared.ok) throw new Error(prepared.problems.join(" "));
   let ended = false;
   const started = runProgram(prepared.value, ports).finally(() => {
@@ -696,9 +703,10 @@ describe("a program on fakes", () => {
   });
 
   it("answers the liveness probe on the port of its probe server, and closes the port at the shutdown", async () => {
-    const port = await freePort();
-    const url = livenessUrl({ host: "127.0.0.1", port });
-    const run = await runOn({ probes: { port } });
+    // A document takes no probe port 0, because the caller of a probe must know the port. Thus the test gives port 0 after the parse.
+    const { value: run, ports } = await portsOfListen(() => runOn({}, { probes: { host: "127.0.0.1", port: 0 } }));
+    expect(ports).toHaveLength(1);
+    const url = livenessUrl({ host: "127.0.0.1", port: ports[0] ?? 0 });
     expect(await probeOnce({ kind: "http", url }, 2000, nodeHostPorts())).toEqual({ ok: true });
     const exit = run.life.shutdown("The test ended.");
     for (let step = 0; step < 200 && run.life.state !== "exited"; step += 1) await run.advance(100);
