@@ -52,6 +52,8 @@ export interface FakeVm {
    * A value of `null` gives a file with no `MemAvailable`. The default is 512.
    */
   used: number | null;
+  /** This field is the memory of the VM on its host, in MiB. A value of `null` gives a list with no `memhost`, as before Proxmox VE 9. The default is `null`. */
+  host: number | null;
 }
 
 /** This type is the kind of a task of a fake Proxmox VE. */
@@ -186,6 +188,7 @@ export function fakeProxmox(options: FakeProxmoxOptions): FakeProxmox {
     scsi0: `${FAKE_STORAGE}:${template ? "base" : "vm"}-${vmid}-disk-0,size=8G`,
     files: new Map(),
     used: 512,
+    host: null,
   });
   for (const template of options.templates) {
     vms.set(template.vmid, vmOf(template.vmid, template.node, true, template.agent ?? true, template.tags ?? []));
@@ -241,6 +244,7 @@ export function fakeProxmox(options: FakeProxmoxOptions): FakeProxmox {
           // Proxmox VE counts from the start of the VM, and it gives 0 for a stopped VM.
           netin: vm.status === "running" ? vm.netin : 0,
           netout: vm.status === "running" ? vm.netout : 0,
+          ...(vm.host === null ? {} : { memhost: vm.status === "running" ? vm.host * 2 ** 20 : 0 }),
           template: vm.template ? 1 : 0,
           ...(vm.pool === null ? {} : { pool: vm.pool }),
           ...(vm.tags.length === 0 ? {} : { tags: vm.tags.join(";") }),

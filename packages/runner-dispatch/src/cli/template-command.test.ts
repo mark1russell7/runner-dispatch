@@ -1,10 +1,11 @@
 import { createPrinter } from "@mark1russell7/text/print";
 import { describe, expect, it } from "vitest";
 import type { Argv, CommandResult, TemplateHost } from "../template.ts";
+import { TEMPLATE_DOWNLOADS } from "../template.ts";
 import { TEMPLATE_HELP, templateCommand } from "./template-command.ts";
 
 /** This function starts the command with a printer to buffers and a node that answers each command with `answer`. */
-async function start(args: readonly string[], answer: (argv: Argv) => CommandResult = () => ({ code: 0, stdout: "", stderr: "" })) {
+async function start(args: readonly string[], answer: (argv: Argv) => CommandResult = () => ({ code: 0, stdout: "", stderr: "" }), files: Readonly<Record<string, string>> = {}) {
   const out: string[] = [];
   const err: string[] = [];
   const destinations: (string | undefined)[] = [];
@@ -13,7 +14,12 @@ async function start(args: readonly string[], answer: (argv: Argv) => CommandRes
     if (ssh?.startsWith("-") === true) throw new RangeError("not a node");
     return { run: async (argv) => answer(argv), now: () => 0, wait: async () => undefined, log: () => undefined };
   };
-  const code = await templateCommand(args, { printer: createPrinter({ out: { write: (text) => out.push(text) }, err: { write: (text) => err.push(text) } }), host });
+  const readText = async (file: string): Promise<string> => {
+    const text = files[file];
+    if (text === undefined) throw new Error(`no file ${file}`);
+    return text;
+  };
+  const code = await templateCommand(args, { printer: createPrinter({ out: { write: (text) => out.push(text) }, err: { write: (text) => err.push(text) } }), host, readText });
   return { code, out: out.join(""), err: err.join(""), destinations };
 }
 
@@ -56,6 +62,36 @@ describe("templateCommand", () => {
     await expect(start(["--refresh", "9000,9001", "--max-age", "1", "--json"], answer(2))).resolves.toMatchObject({ code: 1, out: `${JSON.stringify({ status: "busy", current: 9000, hours: 2 }, null, 2)}\n` });
     const text = await start(["--refresh", "9000,9001"], answer(2));
     expect(text.out + text.err).toContain("the result is fresh, and the current template is 9000");
+  });
+
+  it("reads the caches from a file, and gives the result of each cache with the code 0", async () => {
+    const caches = { format: "template-caches/1", images: ["postgres:18", "redis:8"] };
+    const answer = (argv: Argv): CommandResult => {
+      if (argv[0] === "qm" && argv[1] === "status") return { code: 2, stdout: "", stderr: "no VM" };
+      if (argv[0] === "pvesm" && argv[1] === "path") return { code: 0, stdout: "/snippets/x.yaml\n", stderr: "" };
+      if (argv[0] === "sha512sum") return { code: 0, stdout: `${TEMPLATE_DOWNLOADS.image.digest}  x\n`, stderr: "" };
+      if (argv[1] !== "guest" || argv[2] !== "exec") return { code: 0, stdout: "", stderr: "" };
+      const [command, first] = argv.slice(argv.indexOf("--") + 1);
+      const digest = command === "sha256sum" ? TEMPLATE_DOWNLOADS.runner.digest : TEMPLATE_DOWNLOADS.package.digest;
+      const code = argv.at(-1) === "redis:8" ? 1 : 0;
+      return { code: 0, stdout: JSON.stringify({ exited: 1, exitcode: code, "out-data": command === "runuser" ? TEMPLATE_DOWNLOADS.runner.version : first === undefined ? "" : `${digest}  x`, "err-data": code === 0 ? "" : "toomanyrequests" }), stderr: "" };
+    };
+    const json = await start(["--caches", "caches.json", "--json"], answer, { "caches.json": JSON.stringify(caches) });
+    expect(json.err).toBe("");
+    expect(json).toMatchObject({ code: 0 });
+    expect(JSON.parse(json.out)).toMatchObject({ status: "built", caches: [{ kind: "image", name: "postgres:18", filled: true }, { kind: "image", name: "redis:8", filled: false }] });
+    const text = await start(["--caches", "caches.json"], answer, { "caches.json": JSON.stringify(caches) });
+    expect(text.code).toBe(0);
+    expect(text.out).toMatch(/FAIL.*redis:8.*toomanyrequests/);
+  });
+
+  it("refuses a file of the caches that is not there or not valid, before a command on the node", async () => {
+    for (const files of [{}, { "caches.json": "{" }, { "caches.json": "{}" }, { "caches.json": JSON.stringify({ format: "template-caches/1", images: ["--privileged"] }) }]) {
+      const result = await start(["--caches", "caches.json"], undefined, files);
+      expect(result.code).toBe(2);
+      expect(result.err).not.toBe("");
+      expect(result.destinations).toEqual([]);
+    }
   });
 
   it("gives the code 1 and the reason when the build fails", async () => {

@@ -13,11 +13,11 @@ import type { RunKey } from "./records.ts";
 const TRACER_NAME = "@mark1russell7/runner-dispatch";
 
 /** This type names a request with a span. The name of its span is `runner_dispatch.` and this name. */
-export type SpanRequest = "machines" | "views" | "register" | "remove" | "make" | "destroy" | "claim" | "spares";
+export type SpanRequest = "machines" | "views" | "register" | "remove" | "make" | "destroy" | "claim" | "spares" | "cache";
 
 /** This constant has the names of the attributes of the spans, from the semantic conventions of OpenTelemetry where they have one. */
 export const REQUEST_ATTRIBUTES: Readonly<
-  Record<"machine" | "run" | "owner" | "repository" | "attempt" | "size" | "runner" | "views" | "failed" | "count" | "job" | "granted" | "ready" | "spares", string>
+  Record<"machine" | "run" | "owner" | "repository" | "attempt" | "size" | "runner" | "views" | "failed" | "count" | "job" | "granted" | "ready" | "spares" | "cacheKind" | "cacheName", string>
 > = Object.freeze({
   machine: "cicd.worker.name",
   run: "cicd.pipeline.run.id",
@@ -33,6 +33,8 @@ export const REQUEST_ATTRIBUTES: Readonly<
   granted: "runner_dispatch.claim.granted",
   ready: "runner_dispatch.spare.ready",
   spares: "runner_dispatch.spare.count",
+  cacheKind: "runner_dispatch.cache.kind",
+  cacheName: "runner_dispatch.cache.name",
 });
 
 /** This function gives the attributes of a repository from its name `owner/name`. */

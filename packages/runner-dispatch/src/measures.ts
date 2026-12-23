@@ -72,6 +72,11 @@ export interface MachineMeasure {
    */
   readonly guestPeakMb?: number;
   /**
+   * This optional field is the highest memory that the machine used on its host, in MiB, of each read of the machine.
+   * It includes the memory of the hypervisor process, thus it is the memory that a slot of the host needs. A record with no read does not have it.
+   */
+  readonly hostPeakMb?: number;
+  /**
    * This optional field is the network traffic of the machine from its start to the last read that showed it as operating.
    * The machine can have more traffic after that read, thus each count is a lower limit. It is absent when no read showed the traffic.
    */
@@ -304,11 +309,14 @@ export function noteReport(state: MeasureState, report: PassReport): MeasureNote
   }
 
   // Each read of the memory can raise the peak of the record. A failed read gives no read, thus the peak stays.
-  for (const each of report.memory ?? []) {
-    const record = machines.get(each.machine);
-    if (record === undefined || !isMegabytes(each.guestMb)) continue;
-    if (record.guestPeakMb === undefined || each.guestMb > record.guestPeakMb) machines.set(each.machine, { ...record, guestPeakMb: each.guestMb });
-  }
+  const raise = (name: string, field: "guestPeakMb" | "hostPeakMb", megabytes: number): void => {
+    const record = machines.get(name);
+    if (record === undefined || !isMegabytes(megabytes)) return;
+    const old = record[field];
+    if (old === undefined || megabytes > old) machines.set(name, { ...record, [field]: megabytes });
+  };
+  for (const each of report.memory ?? []) raise(each.machine, "guestPeakMb", each.guestMb);
+  for (const each of report.hostMemory ?? []) raise(each.machine, "hostPeakMb", each.hostMb);
   // The runner of a machine has the name of the machine. The first name of its job stays.
   for (const sight of report.jobs) {
     if (sight.runner === null || typeof sight.name !== "string") continue;
@@ -532,6 +540,7 @@ export function isMachineMeasure(value: unknown): value is MachineMeasure {
   if (record.spare !== undefined && record.spare !== true) return false;
   if (record.job !== undefined && typeof record.job !== "string") return false;
   if (record.guestPeakMb !== undefined && !isMegabytes(record.guestPeakMb)) return false;
+  if (record.hostPeakMb !== undefined && !isMegabytes(record.hostPeakMb)) return false;
   if (record.traffic !== undefined && !isTraffic(record.traffic)) return false;
   return [record.made, record.registered, record.started, record.ended, record.destroyed].every(isMomentOrNull);
 }

@@ -1,7 +1,7 @@
 import { parseArgs } from "node:util";
 import type { Printer } from "@mark1russell7/text/print";
-import { buildTemplate, REFRESH_HOURS, refreshTemplate, smokeTemplate, TEMPLATE_DEFAULTS, templateOptionProblems, userData } from "../template.ts";
-import type { SmokeReport, TemplateHost, TemplateOptions } from "../template.ts";
+import { buildTemplate, parseTemplateCaches, REFRESH_HOURS, refreshTemplate, smokeTemplate, TEMPLATE_DEFAULTS, templateOptionProblems, userData } from "../template.ts";
+import type { CacheResult, SmokeReport, TemplateCaches, TemplateHost, TemplateOptions } from "../template.ts";
 
 /** This constant is the help text of the command. */
 export const TEMPLATE_HELP = `runner-dispatch-build-template: build the template of the one-job machines on a node of Proxmox VE.
@@ -23,6 +23,7 @@ Options:
   --disk-gb <size>      the size of the disk in GB (default ${TEMPLATE_DEFAULTS.diskGb})
   --work <folder>       the folder of the downloads on the node (default ${TEMPLATE_DEFAULTS.work})
   --pool <name>         the pool of the template (default none), and not the pool of the machines
+  --caches <file>       the caches of the template, as JSON of the format template-caches/1 (default no cache)
   --max-age <hours>     with --refresh, a younger current template stays (default ${REFRESH_HOURS})
   --clone <id>          with --smoke or --refresh, the VMID of the clone (default the next free VMID)
   --json                write the result as JSON
@@ -36,12 +37,29 @@ export interface TemplateCommandIo {
   readonly printer: Printer;
   /** This field gives the node, from the ssh destination or none. */
   readonly host: (ssh: string | undefined) => TemplateHost;
+  /** This function gives the text of a file on this computer. */
+  readonly readText: (file: string) => Promise<string>;
 }
 
 /** This function reads an integer option. A text that is not an integer gives NaN, and the check of the options tells it. */
 function integer(text: string | undefined, fallback: number): number {
   if (text === undefined) return fallback;
   return /^\d+$/.test(text) ? Number(text) : Number.NaN;
+}
+
+/** This function writes the result of each cache. A cache that is not filled does not fail the build, thus this table tells it. */
+function printCaches(printer: Printer, caches: readonly CacheResult[]): void {
+  printer.table(
+    caches.map((cache) => [cache.filled ? "PASS" : "FAIL", cache.kind, cache.name, `${Math.round(cache.seconds)} s`, cache.problem ?? ""]),
+    { head: ["", "cache", "name", "time", "problem"] },
+  );
+}
+
+/** This function reads the file of the caches. It throws when the file is not JSON or not valid. */
+async function readCaches(io: TemplateCommandIo, file: string): Promise<TemplateCaches> {
+  const reading = parseTemplateCaches(JSON.parse(await io.readText(file)));
+  if (!reading.ok) throw new RangeError(`The file ${file} is not valid. ${reading.problems.join(" ")}`);
+  return reading.caches;
 }
 
 /** This function writes the result of each check of a clone, and the count of the passes. */
@@ -85,6 +103,7 @@ export async function templateCommand(args: readonly string[], io: TemplateComma
         pool: { type: "string" },
         refresh: { type: "string" },
         "max-age": { type: "string" },
+        caches: { type: "string" },
       },
     }));
   } catch (error) {
@@ -129,7 +148,9 @@ export async function templateCommand(args: readonly string[], io: TemplateComma
     return 2;
   }
   let host: TemplateHost;
+  let own: { readonly caches?: TemplateCaches } = {};
   try {
+    if (values.caches !== undefined) own = { caches: await readCaches(io, values.caches) };
     host = io.host(values.ssh);
   } catch (error) {
     printer.error(error, "wrong arguments");
@@ -137,24 +158,29 @@ export async function templateCommand(args: readonly string[], io: TemplateComma
   }
   try {
     if (first !== undefined && second !== undefined) {
-      const report = await refreshTemplate(host, { slots: [first, second], options, hours, ...(clone === undefined ? {} : { clone }) });
+      const report = await refreshTemplate(host, { slots: [first, second], options, hours, ...own, ...(clone === undefined ? {} : { clone }) });
       const good = report.status === "fresh" || report.status === "rebuilt";
       if (values.json === true) printer.json(report);
       else {
+        if (report.caches !== undefined) printCaches(printer, report.caches);
         if (report.checks !== undefined) printChecks(printer, report.checks);
         printer.status(good ? "ok" : "fail", `the result is ${report.status}, and the current template is ${report.current ?? "none"}`);
       }
       return good ? 0 : 1;
     }
     if (values.smoke === true) {
-      const report = await smokeTemplate(host, { options, ...(clone === undefined ? {} : { clone }) });
+      const report = await smokeTemplate(host, { options, ...own, ...(clone === undefined ? {} : { clone }) });
       if (values.json === true) printer.json(report);
       else printChecks(printer, report);
       return report.pass ? 0 : 1;
     }
-    const result = await buildTemplate(host, { options });
-    if (values.json === true) printer.json(result);
-    else printer.status("ok", result.status === "built" ? `the template ${result.vmid} is built (runner ${result.runnerVersion ?? "?"})` : `the template ${result.vmid} is there`);
+    const result = await buildTemplate(host, { options, ...own });
+    if (values.json === true) {
+      printer.json(result);
+      return 0;
+    }
+    if (result.caches !== undefined) printCaches(printer, result.caches);
+    printer.status("ok", result.status === "built" ? `the template ${result.vmid} is built (runner ${result.runnerVersion ?? "?"})` : `the template ${result.vmid} is there`);
     return 0;
   } catch (error) {
     printer.error(error, slots !== undefined ? "the refresh" : values.smoke === true ? "the check of a clone" : "the build");

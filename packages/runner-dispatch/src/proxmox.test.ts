@@ -754,6 +754,24 @@ describe("the memory of a machine", () => {
     expect(s.problems).toEqual([]);
   });
 
+  it("give the memory on the host from the list of the VMs, also with no read in the guest", async () => {
+    const fake = fakeProxmox({ pool: POOL, templates: [{ vmid: TEMPLATE, node: NODE }] });
+    const provider = createProxmoxProvider({ api: fake.api, pool: POOL, sizes: { small: { node: NODE, template: TEMPLATE } }, memory: false });
+    const s = { fake, provider, problems: [] };
+    await make(s, record(NAME));
+    const vm = vmNamed(fake, NAME)!;
+    vm.host = 100;
+    expect((await provider.machines(SIGNAL))[0]).not.toHaveProperty("hostMb");
+    await until(s, NAME, "operating");
+    const requests = fake.requests.length;
+    vm.host = 4300.5;
+    expect((await provider.machines(SIGNAL)).map((each) => each.hostMb)).toEqual([4301]);
+    // The value comes from the one request of the list.
+    expect(fake.requests.length - requests).toBe(1);
+    vm.host = null;
+    expect((await provider.machines(SIGNAL))[0]).not.toHaveProperty("hostMb");
+  });
+
   it("give no memory for a failed read, tell only the first failure of a sequence, and read again at the next list", async () => {
     const s = setup();
     await make(s, record(NAME));

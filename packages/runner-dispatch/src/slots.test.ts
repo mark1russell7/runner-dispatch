@@ -23,7 +23,7 @@ const stage = (first: SlotGrant | null, jobs = 8, duration = 20_000) => {
     Array.from({ length: jobs }, () => ({ labels: ["run-100-1"], duration })),
   );
   const suffix = countingSuffix();
-  const host = { grant: first, machines: true };
+  const host = { grant: first, machines: true, used: [] as (number | null)[] };
   const create = () =>
     createDispatcher<AbortSignal>({
       rules: RULES,
@@ -34,7 +34,8 @@ const stage = (first: SlotGrant | null, jobs = 8, duration = 20_000) => {
       now: () => clock.now(),
       suffix,
       stopped: () => false,
-      slots: () => {
+      slots: (_signal, used) => {
+        host.used.push(used);
         if (host.grant === null) throw new Error("The host is silent.");
         return host.grant;
       },
@@ -199,5 +200,18 @@ describe("a dispatcher with no grant function", () => {
     });
     expect(await dispatcher.pass(new AbortController().signal)).not.toHaveProperty("slots");
     expect(dispatcher.status()).not.toHaveProperty("slots");
+  });
+});
+
+describe("the count of the machines for the host", () => {
+  it("has the machines of the last life after a restart, and is null without a list", async () => {
+    const at = stage(grant(1, 3));
+    await at.turn();
+    await at.turn();
+    at.restart();
+    await at.turn();
+    at.host.machines = false;
+    await at.turn();
+    expect(at.host.used).toEqual([0, 3, 3, null]);
   });
 });

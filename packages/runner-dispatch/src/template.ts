@@ -1,5 +1,10 @@
 import { MACHINE_LAYOUT } from "./machine.ts";
 import { CURRENT_TEMPLATE_TAG, MACHINE_FILES } from "./proxmox.ts";
+import { cacheChecks, cacheEndSteps, cacheFiles, cacheProblems, cacheSetupSteps, filledCaches, fillCaches } from "./template-caches.ts";
+import type { CacheGuest, CacheResult, TemplateCaches } from "./template-caches.ts";
+
+export { BROWSER_CACHE, cacheProblems, DOCKER_PACKAGES, parseTemplateCaches, PNPM_DOWNLOAD, PNPM_STORE, TEMPLATE_CACHES_FORMAT } from "./template-caches.ts";
+export type { CacheBrowser, CacheResult, CachesReading, TemplateCaches } from "./template-caches.ts";
 
 /**
  * The template of the one-job machines on Proxmox VE. This module has the downloads, the files of the guest, the
@@ -424,6 +429,11 @@ function archiveSteps(what: string, download: Download, archive: string, folder:
  * @returns The steps
  */
 export function installSteps(downloads: TemplateDownloads = TEMPLATE_DOWNLOADS, files: readonly GuestFile[] = GUEST_FILES): GuestStep[] {
+  return [...programSteps(downloads), ...sealSteps(files)];
+}
+
+/** This function gives the first install steps: the packages of Debian, the user of the runner program, the runner program and this package. */
+function programSteps(downloads: TemplateDownloads): GuestStep[] {
   const user = MACHINE_LAYOUT.user;
   return [
     run("the end of cloud-init", ["cloud-init", "status", "--wait"], 1800, { codes: [0, 2] }),
@@ -444,6 +454,12 @@ export function installSteps(downloads: TemplateDownloads = TEMPLATE_DOWNLOADS, 
     },
     ...archiveSteps("the package", downloads.package, "/tmp/runner-dispatch.tgz", PACKAGE_FOLDER),
     ...MACHINE_PROGRAM_NAMES.map((program) => run(`the program ${program}.js`, ["test", "-f", `${MACHINE_PROGRAMS}/${program}.js`])),
+  ];
+}
+
+/** This function gives the last install steps. The first of them installs the DNS resolver, thus no later step uses the network. */
+function sealSteps(files: readonly GuestFile[]): GuestStep[] {
+  return [
     run("the DNS resolver", [...APT, "install", "-y", "-q", "--no-install-recommends", "systemd-resolved"], 900),
     ...files.map((file) => run(`the file ${file.target}`, ["install", "-D", "-m", file.mode, `${GUEST_STAGING}/${file.name}`, file.target])),
     run("the units of systemd", ["systemctl", "daemon-reload"]),
@@ -538,9 +554,9 @@ export function templateOptionProblems(options: TemplateOptions): string[] {
   return problems;
 }
 
-/** This function throws when the settings are not valid. */
-function checkOptions(options: TemplateOptions): void {
-  const problems = templateOptionProblems(options);
+/** This function throws when the settings or the caches are not valid. */
+function checkOptions(options: TemplateOptions, caches?: TemplateCaches): void {
+  const problems = [...templateOptionProblems(options), ...(caches === undefined ? [] : cacheProblems(caches))];
   if (problems.length > 0) throw new RangeError(`The settings of the build are not valid. ${problems.join(" ")}`);
 }
 
@@ -664,6 +680,8 @@ export interface BuildResult {
   readonly vmid: number;
   /** This field is the version of the runner program in a new template. */
   readonly runnerVersion?: string;
+  /** This optional field has the result of each cache of a new template. It is there only for a build with caches. */
+  readonly caches?: readonly CacheResult[];
 }
 
 /** This record has the inputs of a build. Each field has a default. */
@@ -674,6 +692,8 @@ export interface BuildInputs {
   readonly downloads?: TemplateDownloads;
   /** This field has the files of the guest. */
   readonly files?: readonly GuestFile[];
+  /** This field has the caches of the template. The default is no cache. */
+  readonly caches?: TemplateCaches;
   /** This field has the limits of time. */
   readonly limits?: TemplateLimits;
 }
@@ -708,6 +728,7 @@ async function downloadImage(host: TemplateHost, work: string, image: Download):
  * 2. It downloads the image to the folder `work` of the node, and compares its hash.
  * 3. It writes the cloud-init file, makes the VM with the guest agent, and starts it.
  * 4. It starts the install steps through the guest agent. At a failure, the VM stays for a read.
+ *    With `caches`, it fills them before the last steps. A cache that fails does not stop the build.
  * 5. It stops the VM, removes the cloud-init drive, and makes the template. A clone has no cloud-init drive.
  *
  * @param host - The node
@@ -720,7 +741,8 @@ export async function buildTemplate(host: TemplateHost, inputs: BuildInputs = {}
   const downloads = inputs.downloads ?? TEMPLATE_DOWNLOADS;
   const files = inputs.files ?? GUEST_FILES;
   const limits = inputs.limits ?? TEMPLATE_LIMITS;
-  checkOptions(options);
+  checkOptions(options, inputs.caches);
+  const ownFiles = inputs.caches === undefined ? [] : cacheFiles(inputs.caches, RUNNER_FOLDER);
   const id = String(options.vmid);
   if ((await host.run(["qm", "status", id])).code === 0) {
     if (TEMPLATE_LINE.test((await must(host, ["qm", "config", id])).stdout)) {
@@ -735,7 +757,7 @@ export async function buildTemplate(host: TemplateHost, inputs: BuildInputs = {}
   const snippet = (await must(host, ["pvesm", "path", volume])).stdout.trim();
   if (!snippet.startsWith("/")) throw new Error(`Proxmox VE gave no path for ${volume}: ${JSON.stringify(snippet)}`);
   await must(host, ["mkdir", "-p", folderOf(snippet)]);
-  await must(host, ["dd", `of=${snippet}`, "status=none"], userData(files));
+  await must(host, ["dd", `of=${snippet}`, "status=none"], userData([...files, ...ownFiles]));
   await must(host, [
     "qm",
     "create",
@@ -773,8 +795,15 @@ export async function buildTemplate(host: TemplateHost, inputs: BuildInputs = {}
     throw new Error(`The guest agent of the VM ${id} did not start in ${limits.agent} seconds. Read the console: qm terminal ${id}`);
   }
   let runnerVersion: string;
+  let caches: readonly CacheResult[] | undefined;
   try {
-    runnerVersion = await runGuestSteps(host, options.vmid, installSteps(downloads, files));
+    if (inputs.caches === undefined) runnerVersion = await runGuestSteps(host, options.vmid, installSteps(downloads, files));
+    else {
+      runnerVersion = await runGuestSteps(host, options.vmid, [...programSteps(downloads), ...cacheSetupSteps(inputs.caches, ownFiles, GUEST_STAGING)]);
+      const guest: CacheGuest = { run: (argv, limit) => guestCommand(host, options.vmid, argv, limit), now: () => host.now(), log: (line) => host.log(line) };
+      caches = await fillCaches(guest, inputs.caches, MACHINE_NODE);
+      await runGuestSteps(host, options.vmid, [...cacheEndSteps(inputs.caches), ...sealSteps(files)]);
+    }
   } catch (error) {
     throw new Error(`${error instanceof Error ? error.message : String(error)} The VM ${id} stays for a read.`);
   }
@@ -784,7 +813,7 @@ export async function buildTemplate(host: TemplateHost, inputs: BuildInputs = {}
   await must(host, ["qm", "template", id]);
   await must(host, ["rm", "-f", snippet]);
   host.log(`the template ${id} is ready. Start the check of a clone to examine it.`);
-  return { status: "built", vmid: options.vmid, runnerVersion };
+  return { status: "built", vmid: options.vmid, runnerVersion, ...(caches === undefined ? {} : { caches }) };
 }
 
 /** This record is the result of one check in a clone. */
@@ -818,6 +847,8 @@ export interface SmokeInputs {
   readonly clone?: number;
   /** This field has the checks. */
   readonly checks?: readonly SmokeCheck[];
+  /** This field has the caches that the template must have. Their checks come after the other checks. */
+  readonly caches?: TemplateCaches;
   /** This field has the limits of time. */
   readonly limits?: TemplateLimits;
 }
@@ -841,9 +872,9 @@ function judge(check: SmokeCheck, result: CommandResult): CheckResult {
  */
 export async function smokeTemplate(host: TemplateHost, inputs: SmokeInputs = {}): Promise<SmokeReport> {
   const options = inputs.options ?? TEMPLATE_DEFAULTS;
-  const checks = inputs.checks ?? SMOKE_CHECKS;
+  const checks = [...(inputs.checks ?? SMOKE_CHECKS), ...(inputs.caches === undefined ? [] : cacheChecks(inputs.caches))];
   const limits = inputs.limits ?? TEMPLATE_LIMITS;
-  checkOptions(options);
+  checkOptions(options, inputs.caches);
   const id = String(options.vmid);
   if (inputs.clone !== undefined && (!Number.isSafeInteger(inputs.clone) || inputs.clone < 100 || inputs.clone === options.vmid)) {
     throw new RangeError(`The VMID ${String(inputs.clone)} of the clone is not a VMID, or it is the VMID of the template.`);
@@ -893,6 +924,8 @@ export interface RefreshInputs {
   readonly clone?: number;
   /** This field has the downloads. */
   readonly downloads?: TemplateDownloads;
+  /** This field has the caches of the template. The default is no cache. */
+  readonly caches?: TemplateCaches;
   /** This field has the limits of time. */
   readonly limits?: TemplateLimits;
 }
@@ -919,6 +952,8 @@ export interface RefreshReport {
   readonly runnerVersion?: string;
   /** This field has the checks of a new template. */
   readonly checks?: SmokeReport;
+  /** This optional field has the result of each cache of a new template. It is there only for a refresh with caches. */
+  readonly caches?: readonly CacheResult[];
 }
 
 /** This constant is the tag of each VM that the build makes. */
@@ -975,7 +1010,7 @@ async function tagTemplate(host: TemplateHost, vmid: number, current: boolean): 
 export async function refreshTemplate(host: TemplateHost, inputs: RefreshInputs): Promise<RefreshReport> {
   const hours = inputs.hours ?? REFRESH_HOURS;
   const options = inputs.options ?? TEMPLATE_DEFAULTS;
-  for (const vmid of inputs.slots) checkOptions({ ...options, vmid });
+  for (const vmid of inputs.slots) checkOptions({ ...options, vmid }, inputs.caches);
   if (inputs.slots.length !== 2 || inputs.slots[0] === inputs.slots[1]) throw new RangeError("The two VMIDs of a refresh are not different.");
   if (!Number.isFinite(hours) || hours < 0) throw new RangeError(`The largest age ${String(hours)} is not a count of hours from 0.`);
   if (inputs.clone !== undefined && inputs.slots.includes(inputs.clone)) throw new RangeError(`The VMID ${inputs.clone} of the clone is a VMID of the templates.`);
@@ -1003,16 +1038,22 @@ export async function refreshTemplate(host: TemplateHost, inputs: RefreshInputs)
   }
   const own = { ...options, vmid };
   const limits = inputs.limits === undefined ? {} : { limits: inputs.limits };
-  const built = await buildTemplate(host, { options: own, ...limits, ...(inputs.downloads === undefined ? {} : { downloads: inputs.downloads }) });
-  const checks = await smokeTemplate(host, { options: own, ...limits, ...(inputs.clone === undefined ? {} : { clone: inputs.clone }) });
+  const built = await buildTemplate(host, { options: own, ...limits, ...(inputs.downloads === undefined ? {} : { downloads: inputs.downloads }), ...(inputs.caches === undefined ? {} : { caches: inputs.caches }) });
+  const caches = built.caches === undefined ? {} : { caches: built.caches };
+  const checks = await smokeTemplate(host, {
+    options: own,
+    ...limits,
+    ...(inputs.clone === undefined ? {} : { clone: inputs.clone }),
+    ...(inputs.caches === undefined || built.caches === undefined ? {} : { caches: filledCaches(inputs.caches, built.caches) }),
+  });
   if (!checks.pass) {
     host.log(`the new template ${id} did not pass its checks. It goes, and the current template stays.`);
     await host.run(["qm", "destroy", id, "--purge"]);
-    return { status: "refused", ...kept, checks };
+    return { status: "refused", ...kept, checks, ...caches };
   }
   // The new template gets the tag first. Thus a stop between the two commands leaves a current template, and the next refresh takes the newest one.
   await tagTemplate(host, vmid, true);
   if (current != null) await tagTemplate(host, current.vmid, false);
   host.log(`the template ${id} is the current one`);
-  return { status: "rebuilt", current: vmid, hours: age, ...(built.runnerVersion === undefined ? {} : { runnerVersion: built.runnerVersion }), checks };
+  return { status: "rebuilt", current: vmid, hours: age, ...(built.runnerVersion === undefined ? {} : { runnerVersion: built.runnerVersion }), checks, ...caches };
 }

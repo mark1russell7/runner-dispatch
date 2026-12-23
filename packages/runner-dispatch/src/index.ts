@@ -75,6 +75,7 @@ export {
 } from "./settings.ts";
 export { CLAIM_OUTCOMES, claimSeconds, readClaimAnswer, takeClaim, type Claim, type ClaimAnswer, type ClaimAsk, type ClaimOutcome, type ClaimRequest } from "./claims.ts";
 export { compareGrant, parseSlotGrant, SLOT_GRANT_FORMAT, SLOT_READS, type SlotGrant, type SlotGrantResult, type SlotRead, type SlotReport, type SlotStatus } from "./slots.ts";
+export { applyLeaseOrder, LEASE_PAST_STORES_MAX, openSlotLease, settleSlotLease, slotLeaseGrant, slotLeaseReport, type LeaseNumber, type LeaseOrder, type LeaseReport, type SlotLease } from "./slot-lease.ts";
 export type {
   JobSource,
   JobStatus,
@@ -123,6 +124,7 @@ export {
   type MachineAddress,
   type MachineTraffic,
   type MachineAsk,
+  type HostMemoryRead,
   type MemoryRead,
   type PassFailure,
   type PassReport,
@@ -183,6 +185,7 @@ export {
   type MachineEnd,
   type MachineFacts,
   type MachineFirstAddress,
+  type MachineHostPeak,
   type MachinePeak,
   type MachineStart,
   type MachineTotalTraffic,
@@ -202,8 +205,21 @@ export {
   type StartSummary,
   type ByteSummary,
   type TrafficSummary,
+  type PeakSummary,
+  type JobMemorySummary,
   type SummaryOptions,
 } from "./summary.ts";
+export {
+  compareRunners,
+  jobsOfPages,
+  RUNNER_COMPARISON_FORMAT,
+  type ComparedJob,
+  type DifferentResult,
+  type JobsReading,
+  type RunnerComparison,
+  type RunnerKinds,
+  type TimeComparison,
+} from "./compare.ts";
 export {
   countDoubleStarts,
   lifetimeOf,

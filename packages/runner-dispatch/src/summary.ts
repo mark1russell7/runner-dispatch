@@ -65,6 +65,28 @@ export interface TrafficSummary {
   readonly sent: ByteSummary;
 }
 
+/** This record is the summary of one memory peak over many machines, in MiB. */
+export interface PeakSummary {
+  /** This field is the count of the machines whose record has the peak. */
+  readonly count: number;
+  /** This field is the highest peak. A machine with less memory is too small for one of these jobs. */
+  readonly highestMb: number;
+  /** This field has the value of each quantile, in the order of the levels. The quantile is the nearest rank. */
+  readonly quantiles: readonly { readonly p: number; readonly mb: number }[];
+}
+
+/** This record is the memory that the machines of one job in one size used. The choice of the size of a machine and of a slot starts from it. */
+export interface JobMemorySummary {
+  /** This field is the size of the machines. It is `null` when the records do not know the size. */
+  readonly size: string | null;
+  /** This field is the name of the job in its workflow. It is `null` for the machines with no name of a job. */
+  readonly job: string | null;
+  /** This field is the peak in the guest. It is `null` when no record has it. The size of a machine must hold this peak. */
+  readonly guest: PeakSummary | null;
+  /** This field is the peak on the host. It is `null` when no record has it. A slot of the host must hold this peak. */
+  readonly host: PeakSummary | null;
+}
+
 /** This record is the time of the first event and of the last event of the records, in milliseconds. */
 export interface Period {
   readonly from: number;
@@ -87,6 +109,8 @@ export interface MeasureSummary {
   readonly starts?: StartSummary;
   /** This optional field is the summary of the network traffic of the machines. It is absent when no record has the traffic. */
   readonly traffic?: TrafficSummary;
+  /** This optional list has the memory of each job in each size, with the largest peak first. It is absent when no record has a peak. */
+  readonly memory?: readonly JobMemorySummary[];
 }
 
 /** This record has the time from the request to the connection of the runner, for the two kinds of a start. */
@@ -148,6 +172,34 @@ const summarizeTraffic = (records: readonly Traffic[], levels: readonly number[]
   sent: bytesOf(records.map((each) => each.sent), levels),
 });
 
+const peakOf = (peaks: readonly (number | undefined)[], levels: readonly number[]): PeakSummary | null => {
+  const known = sorted(peaks.filter((each) => each !== undefined));
+  const highestMb = known.at(-1);
+  if (highestMb === undefined) return null;
+  return { count: known.length, highestMb, quantiles: levels.map((p) => ({ p, mb: quantileSorted(known, p, "nearest-rank") })) };
+};
+
+/** This function groups the records with a memory peak by size and job, and gives the summary of each group. */
+const summarizeMemory = (records: readonly MachineMeasure[], levels: readonly number[]): readonly JobMemorySummary[] => {
+  const groups = new Map<string, MachineMeasure[]>();
+  for (const record of records) {
+    if (record.guestPeakMb === undefined && record.hostPeakMb === undefined) continue;
+    const key = JSON.stringify([record.size, record.job ?? null]);
+    const group = groups.get(key);
+    if (group === undefined) groups.set(key, [record]);
+    else group.push(record);
+  }
+  const highest = ({ guest, host }: JobMemorySummary): number => Math.max(guest?.highestMb ?? 0, host?.highestMb ?? 0);
+  return [...groups.values()]
+    .map((group): JobMemorySummary => ({
+      size: group[0]?.size ?? null,
+      job: group[0]?.job ?? null,
+      guest: peakOf(group.map((each) => each.guestPeakMb), levels),
+      host: peakOf(group.map((each) => each.hostPeakMb), levels),
+    }))
+    .sort((a, b) => highest(b) - highest(a));
+};
+
 const momentTimes = (moment: Moment | null): readonly number[] => (moment === null ? [] : moment.after === null ? [moment.at] : [moment.after, moment.at]);
 
 const timesOf = (records: MeasureRecords): readonly number[] => [
@@ -173,6 +225,7 @@ export function summarizeMeasures(records: MeasureRecords, options: SummaryOptio
   const startsOf = (spare: boolean): SpanSummary | null =>
     summarizeSpans(records.machines.filter((record) => (record.spare === true) === spare).map((record) => machineSpans(record).start), levels);
   const traffic = records.machines.flatMap((each) => (each.traffic === undefined ? [] : [each.traffic]));
+  const memory = summarizeMemory(records.machines, levels);
   return {
     format: MEASURE_SUMMARY_FORMAT,
     machines: records.machines.length,
@@ -193,5 +246,6 @@ export function summarizeMeasures(records: MeasureRecords, options: SummaryOptio
     },
     ...(records.machines.some((record) => record.spare === true) ? { starts: { spare: startsOf(true), fresh: startsOf(false) } } : {}),
     ...(traffic.length === 0 ? {} : { traffic: summarizeTraffic(traffic, levels) }),
+    ...(memory.length === 0 ? {} : { memory }),
   };
 }

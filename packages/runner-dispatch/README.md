@@ -532,7 +532,7 @@ The report of a pass has the list `wanted` of the plan. With the setting `firstF
 
 ### The slots of a host
 
-The setting `capacity` is a constant. With the function `slots(signal)` in the options, the host of the machines also gives a limit: the count of the slots in its grant. A slot is the place of one machine.
+The setting `capacity` is a constant. With the function `slots(signal, used)` in the options, the host of the machines also gives a limit: the count of the slots in its grant. A slot is the place of one machine.
 
 - A grant has an `epoch`, a sequence number `seq` and the count `slots`. The dispatcher follows the grant with the highest epoch, then the highest sequence number.
 - The dispatcher makes a machine only when it has fewer machines than slots. The capacity stays a limit too.
@@ -545,6 +545,23 @@ The field `slots` of the status is the answer of the dispatcher to its host. It 
 A host that lowers a grant waits for two facts in the status. The first is the number of the new grant. The second is a count `used` that fits it. Then no machine is in the slots that came back.
 
 `parseSlotGrant` reads the document `slot-grant/1`, and `compareGrant` compares two grants. They have no effect.
+
+#### The lease of the slots
+
+The argument `used` is the count of the machines and the spares at this time. It is `null` when the dispatcher does not know this count.
+With it, the function can report to the host and get the order of the host in the answer. The functions of a lease are the rule of these messages, and they have no effect:
+
+| Function | Result |
+| --- | --- |
+| `openSlotLease(box, attach, heldMb)` | A new life of the lease. Its limit is the memory that the machines have at this time. |
+| `applyLeaseOrder(lease, order, heldMb)` | The lease after an order. An old order, or an order for a different life, gives the same lease. |
+| `settleSlotLease(lease, heldMb)` | The lease after some machines ended. Its limit goes down to the target of the last order, but not below the memory of the machines. |
+| `slotLeaseReport(lease, heldMb)` | The report to the host, with the number of the last order. |
+| `slotLeaseGrant(lease, slotMb)` | The grant for the dispatcher: the count of the slots in the target. |
+
+- A smaller order stops new machines at once. The host gets the memory back only when the report has the number of this order and a smaller limit.
+- Save the lease before you send its report. A dispatcher that starts again in a silence then knows the order that it told the host.
+- When the state is lost, open a new life. The host then counts the full memory until the first report of this life.
 
 ### The spares
 
@@ -670,6 +687,8 @@ for (const record of note.jobs) log(record, jobSpans(record));
 - A record `peer-measure/1` has the counts of [the other dispatchers](#the-other-dispatchers). `noteReport` gives it in the field `peers` when a pass changed a count.
 - The optional field `guestPeakMb` of a machine record is the highest memory in use in the guest, in MiB. It comes from the field `memory` of the reports.
 - The provider reads the memory one time in each pass. Thus a short peak between two reads is not in `guestPeakMb`. A record with no read has no field.
+- The optional field `hostPeakMb` is the highest memory of the machine on its host, in MiB. It includes the memory of the hypervisor process. Thus a slot of a host must hold it.
+- Proxmox VE 9 gives this memory in the list of the VMs, in the field `memhost`. The provider sends no request for it, and an older version gives none.
 - The optional field `job` of a machine record is the name of the job of its runner in the workflow. The first view of the name gives it.
 
 A property test on the fake world holds the bounds. It has random times, slow reads, failed reads, partial lists of jobs and new starts of the dispatcher. Each true time is in its bounds.
@@ -741,6 +760,7 @@ summary.job.queue; // { count: 120, open: 3, quantiles: [{ p: 0.5, low: 41000, h
 - Each span holds its true time. Thus each pair of bounds holds the true quantile, because a sort keeps the order of each pair.
 - A span with no high bound counts in `open`. When such spans have the rank of a quantile, the quantile has no high bound.
 - The optional field `traffic` has the sum and the quantiles of the bytes that the machines got and sent. It is absent when no record has them.
+- The optional list `memory` has the peaks of each job in each size: in the guest and on the host. The largest peak comes first. Choose the size of a machine and of a slot from it.
 - `isMachineMeasure`, `isJobMeasure` and `isMoment` examine a record that comes from a log or from JSON.
 
 A property test holds the bounds: for random times and random spans that hold them, each pair of bounds holds the true quantile.
@@ -1069,6 +1089,42 @@ The programs of a machine import only modules of Node.js and of this package, be
 
 A new version: `TEMPLATE_DOWNLOADS` has the URL and the hash of each download. A new runner program must pass the probes of the check on the machine first (R2 in `docs/ROADMAP.md`). The tests in `src/template.test.ts` start the build and the check of a clone on a stand-in node.
 
+### The caches of the template
+
+A clone starts with an empty store of pnpm, thus each job downloads its packages again. With `--caches`, the template has the packages, the browsers and the Docker images of the usual jobs:
+
+```json
+{
+  "format": "template-caches/1",
+  "lockfiles": ["https://raw.githubusercontent.com/octo/app/main/pnpm-lock.yaml"],
+  "browsers": ["chromium"],
+  "images": ["postgres:18"],
+  "npmProxy": "http://192.0.2.10:4873",
+  "dockerMirror": "http://192.0.2.10:5000"
+}
+```
+
+```sh
+runner-dispatch-build-template --refresh 9000,9001 --caches caches.json
+```
+
+- `lockfiles`: `pnpm fetch` puts the packages of each lockfile into the store of the user `runner`. It compares each package with its hash in the lockfile, and it starts no script of a package. The runner program gives the jobs the path of the store as `pnpm_config_store_dir`, which pnpm 11 and later read.
+- `browsers`: the Playwright of each lockfile installs these browsers. Thus their versions are the versions of the jobs.
+- `images`: Docker of Debian, and a copy of each image.
+- `npmProxy`: an npm registry on the local network. The jobs read each package from it, thus each job needs it. The hashes of a lockfile also hold for its packages.
+- `dockerMirror`: a mirror of Docker Hub on the local network. Docker asks Docker Hub when the mirror does not answer.
+
+The rules of the caches:
+
+- A user with no rights gets the packages and the browsers. The build stops its processes and removes it. Then the user `runner` gets the files.
+- A cache that fails does not stop the build. The result and the output name it with its reason, and the job downloads its files as before.
+- The check of a clone examines each cache that the build filled, the npm registry and the mirror.
+- Each cache has one span `runner_dispatch.cache` with its kind and its name.
+- An URL has no name, no password and no query, because the log shows it. Thus a lockfile of a private repository does not operate here.
+- Docker starts at its first use, thus the boot of a clone does not wait for it.
+- The user `runner` is in the group `docker`, and that group has the rights of root on the machine. The machine does one job and then goes. Do not set `images` or `dockerMirror` when a job must not have these rights.
+- The caches need space. Give the template a larger disk with `--disk-gb`.
+
 ### The refresh of the template
 
 A template gets old: its packages have no new security updates. With `--refresh`, the program builds a second template next to the one in use. A timer of the node can start it each night.
@@ -1105,6 +1161,7 @@ Give these privileges to the token and to its user. A token with separate privil
 | `/sdn/zones/{zone}/{bridge}` | `SDN.Use` | The network bridge of the clones |
 
 - `checkPrivileges` of the entry `./proxmox-client` compares the token with each row. It sends only reads, and it gives one problem for each missing privilege.
+- A size with `secondTemplate` needs one of its two templates. A refresh deletes the older one and builds it again. Thus a service that starts at that time operates, and the check gives a warning for the template that is not there.
 - The options name no storage and no bridge. Thus `checkPrivileges` reads the configuration of each template, and `templateNeeds` gives its last two rows.
 - `templateNeeds` takes only the bridges `vmbr<number>`, in the zone `localnetwork`. For a bridge with another name, examine the last row by hand.
 - These privilege names are the names of Proxmox VE 9. Proxmox VE 8 has no `VM.GuestAgent.*` privileges. There, `VM.Monitor` replaces them, and it also permits each other command of the guest agent.

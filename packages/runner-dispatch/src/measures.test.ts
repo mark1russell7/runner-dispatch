@@ -5,7 +5,7 @@ import { createDispatcher, type Dispatcher, type PassReport } from "./dispatcher
 import type { MachineTimes } from "./lifecycle.ts";
 import {
   EMPTY_MEASURES,
-  jobSpans,
+  isMachineMeasure, jobSpans,
   machineSpans,
   noteReport,
   spanOf,
@@ -472,7 +472,8 @@ describe("noteReport: the memory peak and the job name of a machine", () => {
     listed: true,
     viewed: [REPO],
     jobs,
-    ...(guestMb === null ? {} : { memory: [{ machine: M0, guestMb }] }),
+    // The memory on the host is 300 MiB more than the memory in the guest in these tests.
+    ...(guestMb === null ? {} : { memory: [{ machine: M0, guestMb }], hostMemory: [{ machine: M0, hostMb: guestMb + 300 }] }),
     asked: [],
     stopped: false,
     steps: [],
@@ -506,8 +507,11 @@ describe("noteReport: the memory peak and the job name of a machine", () => {
     ["a record with no pass has no field", [], undefined],
   ])("%s", (_name, reads, peak) => {
     const record = after(reads);
-    if (peak === undefined) expect(Object.hasOwn(record, "guestPeakMb")).toBe(false);
-    else expect(record.guestPeakMb).toBe(peak);
+    // Each peak field is in the record only with a read. This table fails when one of the two fields leaves the record.
+    const { guestPeakMb, hostPeakMb } = record;
+    expect({ guestPeakMb, hostPeakMb }).toEqual(peak === undefined ? {} : { guestPeakMb: peak, hostPeakMb: peak + 300 });
+    expect([Object.hasOwn(record, "guestPeakMb"), Object.hasOwn(record, "hostPeakMb")]).toEqual([peak !== undefined, peak !== undefined]);
+    expect(isMachineMeasure(JSON.parse(JSON.stringify(record)))).toBe(true);
   });
 
   it("ignores a read of another machine and a read that is not an amount of memory", () => {
@@ -519,6 +523,11 @@ describe("noteReport: the memory peak and the job name of a machine", () => {
         { machine: "rd-other", guestMb: 5000 },
         { machine: M0, guestMb: Number.NaN },
         { machine: M0, guestMb: -1 },
+      ],
+      hostMemory: [
+        { machine: "rd-other", hostMb: 5000 },
+        { machine: M0, hostMb: Number.NaN },
+        { machine: M0, hostMb: -1 },
       ],
     };
     expect(noteReport(state, report).state.machines).toEqual([open]);

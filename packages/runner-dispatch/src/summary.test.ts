@@ -119,6 +119,21 @@ describe("summarizeMeasures", () => {
     expect(summarizeMeasures({ machines: [machine()], jobs: [] })).not.toHaveProperty("starts");
   });
 
+  it("gives the memory peaks of each job in each size, with the largest peak first", () => {
+    const machines = [
+      machine({ job: "lint", guestPeakMb: 900 }),
+      ...[2000, 3100, 2500].map((guestPeakMb) => machine({ job: "e2e", guestPeakMb, hostPeakMb: guestPeakMb + 400 })),
+      machine({ job: "e2e", size: "large", hostPeakMb: 1200 }),
+      machine({ job: "no-read" }),
+    ];
+    expect(summarizeMeasures({ machines, jobs: [] }, { levels: [0.5] }).memory).toEqual([
+      { size: "small", job: "e2e", guest: { count: 3, highestMb: 3100, quantiles: [{ p: 0.5, mb: 2500 }] }, host: { count: 3, highestMb: 3500, quantiles: [{ p: 0.5, mb: 2900 }] } },
+      { size: "large", job: "e2e", guest: null, host: { count: 1, highestMb: 1200, quantiles: [{ p: 0.5, mb: 1200 }] } },
+      { size: "small", job: "lint", guest: { count: 1, highestMb: 900, quantiles: [{ p: 0.5, mb: 900 }] }, host: null },
+    ]);
+    expect(summarizeMeasures({ machines: [machine()], jobs: [] })).not.toHaveProperty("memory");
+  });
+
   it("gives null spans and no period when there is no record", () => {
     const summary = summarizeMeasures({ machines: [], jobs: [] });
     expect(summary.period).toBeNull();
@@ -169,6 +184,8 @@ describe("the guards of the records", () => {
       { ...machine(), guestPeakMb: "3100" },
       { ...machine(), guestPeakMb: null },
       { ...machine(), guestPeakMb: Number.NaN },
+      { ...machine(), hostPeakMb: -1 },
+      { ...machine(), hostPeakMb: "3100" },
       { ...machine(), job: 7 },
       { ...machine(), job: null },
     ];

@@ -156,6 +156,11 @@ export interface ProviderMachine {
   readonly spare?: true;
   /** This optional field is the memory of the machine at this list. A provider that did not read the memory does not give it. */
   readonly memory?: MachineMemory;
+  /**
+   * This optional field is the memory that the machine uses on its host at this list, in MiB. It includes the memory of the hypervisor process,
+   * and the pages that the guest used one time and did not give back. It is absent when the host does not tell it.
+   */
+  readonly hostMb?: number;
   /** This optional field is the network traffic of the machine since its start. It is absent when the provider did not read it. */
   readonly traffic?: Traffic;
 }

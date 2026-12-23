@@ -28,11 +28,13 @@ type ClaimAnswer: build/index.d.ts#ClaimAnswer
 type ClaimAsk: build/index.d.ts#ClaimAsk
 type ClaimOutcome: build/index.d.ts#ClaimOutcome
 type ClaimRequest: build/index.d.ts#ClaimRequest
+type ComparedJob: build/index.d.ts#ComparedJob
 DISPATCH_CAPACITY_MAX: build/index.d.ts#DISPATCH_CAPACITY_MAX
 DISPATCH_SETTINGS_FORMAT: build/index.d.ts#DISPATCH_SETTINGS_FORMAT
 DISPATCH_STATUS_FORMAT: build/index.d.ts#DISPATCH_STATUS_FORMAT
 DOUBLE_STARTS_FORMAT: build/index.d.ts#DOUBLE_STARTS_FORMAT
 type Decision: build/ports.chunk.d.ts#Decision
+type DifferentResult: build/index.d.ts#DifferentResult
 type DispatchConfig: build/index.d.ts#DispatchConfig
 type DispatchLife: build/index.d.ts#DispatchLife
 type DispatchSettings: build/index.d.ts#DispatchSettings
@@ -51,10 +53,12 @@ type FirstEntry: build/index.d.ts#FirstEntry
 type FirstList: build/index.d.ts#FirstList
 type FirstReport: build/index.d.ts#FirstReport
 HELD_REASONS: build/index.d.ts#HELD_REASONS
+type HostMemoryRead: build/index.d.ts#HostMemoryRead
 JOB_MEASURE_FORMAT: build/index.d.ts#JOB_MEASURE_FORMAT
 type JobCheck: build/ports.chunk.d.ts#JobCheck
 type JobEnvironment: build/ports.chunk.d.ts#JobEnvironment
 type JobMeasure: build/index.d.ts#JobMeasure
+type JobMemorySummary: build/index.d.ts#JobMemorySummary
 type JobRecord: build/ports.chunk.d.ts#JobRecord
 type JobSight: build/index.d.ts#JobSight
 type JobSource: build/ports.chunk.d.ts#JobSource
@@ -63,7 +67,12 @@ type JobStart: build/index.d.ts#JobStart
 type JobStartedResult: build/index.d.ts#JobStartedResult
 type JobStatus: build/ports.chunk.d.ts#JobStatus
 type JobSummary: build/index.d.ts#JobSummary
+type JobsReading: build/index.d.ts#JobsReading
+LEASE_PAST_STORES_MAX: build/index.d.ts#LEASE_PAST_STORES_MAX
 type LastPass: build/index.d.ts#LastPass
+type LeaseNumber: build/index.d.ts#LeaseNumber
+type LeaseOrder: build/index.d.ts#LeaseOrder
+type LeaseReport: build/index.d.ts#LeaseReport
 type LifeStep: build/index.d.ts#LifeStep
 type LongestLife: build/index.d.ts#LongestLife
 MACHINE_ACTIONS: build/index.d.ts#MACHINE_ACTIONS
@@ -81,6 +90,7 @@ type MachineEnd: build/index.d.ts#MachineEnd
 type MachineEvent: build/index.d.ts#MachineEvent
 type MachineFacts: build/index.d.ts#MachineFacts
 type MachineFirstAddress: build/index.d.ts#MachineFirstAddress
+type MachineHostPeak: build/index.d.ts#MachineHostPeak
 type MachineLife: build/index.d.ts#MachineLife
 type MachineMeasure: build/index.d.ts#MachineMeasure
 type MachineMemory: build/ports.chunk.d.ts#MachineMemory
@@ -112,6 +122,7 @@ PEER_MEASURE_FORMAT: build/index.d.ts#PEER_MEASURE_FORMAT
 type PassFailure: build/index.d.ts#PassFailure
 type PassReport: build/index.d.ts#PassReport
 type PassRequest: build/index.d.ts#PassRequest
+type PeakSummary: build/index.d.ts#PeakSummary
 type PeerMeasure: build/index.d.ts#PeerMeasure
 type PeerReport: build/index.d.ts#PeerReport
 type PeerSight: build/index.d.ts#PeerSight
@@ -124,6 +135,7 @@ type ProviderMachine: build/ports.chunk.d.ts#ProviderMachine
 type QuantileBounds: build/index.d.ts#QuantileBounds
 type QueueStatus: build/index.d.ts#QueueStatus
 type QueuedJob: build/index.d.ts#QueuedJob
+RUNNER_COMPARISON_FORMAT: build/index.d.ts#RUNNER_COMPARISON_FORMAT
 type Refusal: build/ports.chunk.d.ts#Refusal
 type RefusalRule: build/ports.chunk.d.ts#RefusalRule
 type RepositoryObservation: build/index.d.ts#RepositoryObservation
@@ -132,7 +144,9 @@ type RunFailures: build/index.d.ts#RunFailures
 type RunKey: build/ports.chunk.d.ts#RunKey
 type RunLabelParts: build/ports.chunk.d.ts#RunLabelParts
 type RunRecord: build/ports.chunk.d.ts#RunRecord
+type RunnerComparison: build/index.d.ts#RunnerComparison
 type RunnerJob: build/index.d.ts#RunnerJob
+type RunnerKinds: build/index.d.ts#RunnerKinds
 type RunnerRegistration: build/ports.chunk.d.ts#RunnerRegistration
 type RunnerRequest: build/ports.chunk.d.ts#RunnerRequest
 type RunnerStatus: build/index.d.ts#RunnerStatus
@@ -141,6 +155,7 @@ SLOT_READS: build/index.d.ts#SLOT_READS
 SUMMARY_LEVELS: build/index.d.ts#SUMMARY_LEVELS
 type SlotGrant: build/index.d.ts#SlotGrant
 type SlotGrantResult: build/index.d.ts#SlotGrantResult
+type SlotLease: build/index.d.ts#SlotLease
 type SlotRead: build/index.d.ts#SlotRead
 type SlotReport: build/index.d.ts#SlotReport
 type SlotStatus: build/index.d.ts#SlotStatus
@@ -156,6 +171,7 @@ type StatusInput: build/index.d.ts#StatusInput
 type StopSignal: build/ports.chunk.d.ts#StopSignal
 type SummaryOptions: build/index.d.ts#SummaryOptions
 TRUST_RULES_FORMAT: build/ports.chunk.d.ts#TRUST_RULES_FORMAT
+type TimeComparison: build/index.d.ts#TimeComparison
 type Traffic: build/ports.chunk.d.ts#Traffic
 type TrafficSummary: build/index.d.ts#TrafficSummary
 type TrustRules: build/ports.chunk.d.ts#TrustRules
@@ -167,10 +183,12 @@ type WaitReason: build/index.d.ts#WaitReason
 type WantedRun: build/index.d.ts#WantedRun
 admissionOf: build/index.d.ts#admissionOf
 advance: build/index.d.ts#advance
+applyLeaseOrder: build/index.d.ts#applyLeaseOrder
 checkJob: build/ports.chunk.d.ts#checkJob
 checkSettingsDocument: build/ports.chunk.d.ts#checkSettingsDocument
 claimSeconds: build/index.d.ts#claimSeconds
 compareGrant: build/index.d.ts#compareGrant
+compareRunners: build/index.d.ts#compareRunners
 countDoubleStarts: build/index.d.ts#countDoubleStarts
 createDispatcher: build/index.d.ts#createDispatcher
 decide: build/ports.chunk.d.ts#decide
@@ -185,6 +203,7 @@ isMoment: build/index.d.ts#isMoment
 isRepositoryName: build/ports.chunk.d.ts#isRepositoryName
 jobSpans: build/index.d.ts#jobSpans
 jobStarted: build/index.d.ts#jobStarted
+jobsOfPages: build/index.d.ts#jobsOfPages
 lifetimeOf: build/index.d.ts#lifetimeOf
 longestLife: build/index.d.ts#longestLife
 machineFacts: build/index.d.ts#machineFacts
@@ -192,6 +211,7 @@ machineName: build/index.d.ts#machineName
 machineSpans: build/index.d.ts#machineSpans
 noteAlarms: build/index.d.ts#noteAlarms
 noteReport: build/index.d.ts#noteReport
+openSlotLease: build/index.d.ts#openSlotLease
 parseCheckSettings: build/ports.chunk.d.ts#parseCheckSettings
 parseDispatchSettings: build/index.d.ts#parseDispatchSettings
 parseFirstList: build/index.d.ts#parseFirstList
@@ -207,7 +227,10 @@ runLabel: build/ports.chunk.d.ts#runLabel
 runnerLabels: build/index.d.ts#runnerLabels
 sameName: build/ports.chunk.d.ts#sameName
 sameRun: build/ports.chunk.d.ts#sameRun
+settleSlotLease: build/index.d.ts#settleSlotLease
 sizeOfLabels: build/index.d.ts#sizeOfLabels
+slotLeaseGrant: build/index.d.ts#slotLeaseGrant
+slotLeaseReport: build/index.d.ts#slotLeaseReport
 spanOf: build/index.d.ts#spanOf
 startLife: build/index.d.ts#startLife
 statusOf: build/index.d.ts#statusOf
@@ -328,13 +351,18 @@ fakeWorld: build/testing.d.ts#fakeWorld
 ## ./template (build/template.d.ts): names
 
 Argv: build/template.d.ts#Argv
+BROWSER_CACHE: build/template.d.ts#BROWSER_CACHE
 BROWSER_TEST_PACKAGES: build/template.d.ts#BROWSER_TEST_PACKAGES
 BuildInputs: build/template.d.ts#BuildInputs
 BuildResult: build/template.d.ts#BuildResult
 CHROME_CHANNEL_PATH: build/template.d.ts#CHROME_CHANNEL_PATH
+type CacheBrowser: build/template.d.ts#CacheBrowser
+type CacheResult: build/template.d.ts#CacheResult
+type CachesReading: build/template.d.ts#CachesReading
 CheckExpect: build/template.d.ts#CheckExpect
 CheckResult: build/template.d.ts#CheckResult
 CommandResult: build/template.d.ts#CommandResult
+DOCKER_PACKAGES: build/template.d.ts#DOCKER_PACKAGES
 Download: build/template.d.ts#Download
 GUEST_BROWSER: build/template.d.ts#GUEST_BROWSER
 GUEST_FILES: build/template.d.ts#GUEST_FILES
@@ -349,6 +377,8 @@ MACHINE_PROGRAMS: build/template.d.ts#MACHINE_PROGRAMS
 MACHINE_PROGRAM_NAMES: build/template.d.ts#MACHINE_PROGRAM_NAMES
 PACKAGE_FOLDER: build/template.d.ts#PACKAGE_FOLDER
 PATH_UNIT: build/template.d.ts#PATH_UNIT
+PNPM_DOWNLOAD: build/template.d.ts#PNPM_DOWNLOAD
+PNPM_STORE: build/template.d.ts#PNPM_STORE
 REFRESH_HOURS: build/template.d.ts#REFRESH_HOURS
 RUNNER_FOLDER: build/template.d.ts#RUNNER_FOLDER
 RefreshInputs: build/template.d.ts#RefreshInputs
@@ -357,17 +387,21 @@ SMOKE_CHECKS: build/template.d.ts#SMOKE_CHECKS
 SmokeCheck: build/template.d.ts#SmokeCheck
 SmokeInputs: build/template.d.ts#SmokeInputs
 SmokeReport: build/template.d.ts#SmokeReport
+TEMPLATE_CACHES_FORMAT: build/template.d.ts#TEMPLATE_CACHES_FORMAT
 TEMPLATE_DEFAULTS: build/template.d.ts#TEMPLATE_DEFAULTS
 TEMPLATE_DOWNLOADS: build/template.d.ts#TEMPLATE_DOWNLOADS
 TEMPLATE_LIMITS: build/template.d.ts#TEMPLATE_LIMITS
+type TemplateCaches: build/template.d.ts#TemplateCaches
 TemplateDownloads: build/template.d.ts#TemplateDownloads
 TemplateHost: build/template.d.ts#TemplateHost
 TemplateLimits: build/template.d.ts#TemplateLimits
 TemplateOptions: build/template.d.ts#TemplateOptions
 VersionedDownload: build/template.d.ts#VersionedDownload
 buildTemplate: build/template.d.ts#buildTemplate
+cacheProblems: build/template.d.ts#cacheProblems
 guestCommand: build/template.d.ts#guestCommand
 installSteps: build/template.d.ts#installSteps
+parseTemplateCaches: build/template.d.ts#parseTemplateCaches
 refreshTemplate: build/template.d.ts#refreshTemplate
 runGuestSteps: build/template.d.ts#runGuestSteps
 smokeTemplate: build/template.d.ts#smokeTemplate
@@ -610,6 +644,20 @@ interface ClaimRequest {
   readonly seconds: number;
 }
 
+### build/index.d.ts#ComparedJob
+interface ComparedJob {
+  readonly id: number;
+  readonly repository: string;
+  readonly commit: string;
+  readonly workflow: string;
+  readonly name: string;
+  readonly labels: readonly string[];
+  readonly queued: number;
+  readonly started: number;
+  readonly completed: number;
+  readonly conclusion: string;
+}
+
 ### build/index.d.ts#DISPATCH_CAPACITY_MAX
 export declare const DISPATCH_CAPACITY_MAX = 1e3;
 
@@ -621,6 +669,16 @@ export declare const DISPATCH_STATUS_FORMAT = "dispatch-status/1";
 
 ### build/index.d.ts#DOUBLE_STARTS_FORMAT
 export declare const DOUBLE_STARTS_FORMAT = "double-starts/1";
+
+### build/index.d.ts#DifferentResult
+interface DifferentResult {
+  readonly repository: string;
+  readonly commit: string;
+  readonly workflow: string;
+  readonly name: string;
+  readonly oneJob: string;
+  readonly stays: string;
+}
 
 ### build/index.d.ts#DispatchConfig
 interface DispatchConfig {
@@ -694,7 +752,7 @@ interface DispatcherOptions<Signal extends StopSignal = StopSignal> {
   readonly suffix: () => string;
   readonly stopped: (signal: Signal) => boolean | Promise<boolean>;
   readonly firstList?: ((path: string, signal: Signal) => string | null | Promise<string | null>) | undefined;
-  readonly slots?: ((signal: Signal) => SlotGrant | Promise<SlotGrant>) | undefined;
+  readonly slots?: ((signal: Signal, used: number | null) => SlotGrant | Promise<SlotGrant>) | undefined;
   readonly claim?: ((request: ClaimRequest, signal: Signal) => ClaimAnswer | Promise<ClaimAnswer>) | undefined;
 }
 
@@ -756,6 +814,12 @@ interface FirstReport {
 ### build/index.d.ts#HELD_REASONS
 export declare const HELD_REASONS: readonly WaitReason[];
 
+### build/index.d.ts#HostMemoryRead
+interface HostMemoryRead {
+  readonly machine: string;
+  readonly hostMb: number;
+}
+
 ### build/index.d.ts#JOB_MEASURE_FORMAT
 export declare const JOB_MEASURE_FORMAT = "job-measure/1";
 
@@ -771,6 +835,14 @@ interface JobMeasure {
   readonly completed: Moment | null;
   readonly runner: string | null;
   readonly last: JobStatus;
+}
+
+### build/index.d.ts#JobMemorySummary
+interface JobMemorySummary {
+  readonly size: string | null;
+  readonly job: string | null;
+  readonly guest: PeakSummary | null;
+  readonly host: PeakSummary | null;
 }
 
 ### build/index.d.ts#JobSight
@@ -808,6 +880,15 @@ interface JobSummary {
   readonly run: SpanSummary | null;
 }
 
+### build/index.d.ts#JobsReading
+interface JobsReading {
+  readonly jobs: readonly ComparedJob[];
+  readonly bad: number;
+}
+
+### build/index.d.ts#LEASE_PAST_STORES_MAX
+export declare const LEASE_PAST_STORES_MAX = 32;
+
 ### build/index.d.ts#LastPass
 interface LastPass {
   readonly at: number;
@@ -816,6 +897,31 @@ interface LastPass {
   readonly waits: readonly PlannedWait[];
   readonly runs: readonly RunRecord[];
   readonly grant?: SlotGrant | null;
+}
+
+### build/index.d.ts#LeaseNumber
+interface LeaseNumber {
+  readonly epoch: number;
+  readonly seq: number;
+  readonly store?: string;
+}
+
+### build/index.d.ts#LeaseOrder
+interface LeaseOrder {
+  readonly box: string;
+  readonly attach: string;
+  readonly number: LeaseNumber;
+  readonly limitMb: number;
+}
+
+### build/index.d.ts#LeaseReport
+interface LeaseReport {
+  readonly box: string;
+  readonly attach: string;
+  readonly kind: "attach" | "shrinking" | "settled";
+  readonly number: LeaseNumber | null;
+  readonly limitMb: number;
+  readonly heldMb: number;
 }
 
 ### build/index.d.ts#LifeStep
@@ -892,6 +998,7 @@ interface MachineFacts {
   readonly addresses: readonly MachineFirstAddress[];
   readonly starts?: readonly MachineStart[];
   readonly peaks?: readonly MachinePeak[];
+  readonly hostPeaks?: readonly MachineHostPeak[];
   readonly traffic: readonly MachineTotalTraffic[];
 }
 
@@ -900,6 +1007,11 @@ interface MachineFirstAddress {
   readonly machine: string;
   readonly size: string | null;
   readonly seconds: number;
+}
+
+### build/index.d.ts#MachineHostPeak
+interface MachineHostPeak extends Omit<MachinePeak, "guestMb"> {
+  readonly hostMb: number;
 }
 
 ### build/index.d.ts#MachineLife
@@ -928,6 +1040,7 @@ interface MachineMeasure {
   readonly spare?: true;
   readonly job?: string;
   readonly guestPeakMb?: number;
+  readonly hostPeakMb?: number;
   readonly traffic?: Traffic;
 }
 
@@ -1051,6 +1164,7 @@ interface MeasureSummary {
   readonly job: JobSummary;
   readonly starts?: StartSummary;
   readonly traffic?: TrafficSummary;
+  readonly memory?: readonly JobMemorySummary[];
 }
 
 ### build/index.d.ts#MemoryRead
@@ -1102,6 +1216,7 @@ interface PassReport {
   readonly jobs: readonly JobSight[];
   readonly partial?: readonly RunKey[];
   readonly memory?: readonly MemoryRead[];
+  readonly hostMemory?: readonly HostMemoryRead[];
   readonly asked: readonly MachineAsk[];
   readonly addresses?: readonly MachineAddress[];
   readonly traffic?: readonly MachineTraffic[];
@@ -1125,6 +1240,16 @@ interface PassReport {
 
 ### build/index.d.ts#PassRequest
 type PassRequest = "stop-switch" | "machines" | "view" | "destroy" | "remove" | "claim" | "register" | "make" | "spares";
+
+### build/index.d.ts#PeakSummary
+interface PeakSummary {
+  readonly count: number;
+  readonly highestMb: number;
+  readonly quantiles: readonly {
+    readonly p: number;
+    readonly mb: number;
+  }[];
+}
 
 ### build/index.d.ts#PeerMeasure
 interface PeerMeasure extends PeerReport {
@@ -1211,6 +1336,9 @@ interface QueuedJob {
   readonly at: number;
 }
 
+### build/index.d.ts#RUNNER_COMPARISON_FORMAT
+export declare const RUNNER_COMPARISON_FORMAT = "runner-comparison/1";
+
 ### build/index.d.ts#RepositoryObservation
 interface RepositoryObservation {
   readonly repository: string;
@@ -1224,10 +1352,30 @@ interface RunFailures {
   readonly at: number;
 }
 
+### build/index.d.ts#RunnerComparison
+interface RunnerComparison {
+  readonly format: typeof RUNNER_COMPARISON_FORMAT;
+  readonly pairs: number;
+  readonly commits: number;
+  readonly alone: {
+    readonly oneJob: number;
+    readonly stays: number;
+  };
+  readonly wait: TimeComparison | null;
+  readonly run: TimeComparison | null;
+  readonly different: readonly DifferentResult[];
+}
+
 ### build/index.d.ts#RunnerJob
 interface RunnerJob {
   readonly jobId: number;
   readonly status: JobStatus;
+}
+
+### build/index.d.ts#RunnerKinds
+interface RunnerKinds {
+  readonly oneJob: string;
+  readonly stays: string;
 }
 
 ### build/index.d.ts#RunnerStatus
@@ -1265,6 +1413,17 @@ type SlotGrantResult = {
   readonly ok: false;
   readonly problems: readonly string[];
 };
+
+### build/index.d.ts#SlotLease
+interface SlotLease {
+  readonly box: string;
+  readonly attach: string;
+  readonly number: LeaseNumber | null;
+  readonly pastStores: readonly string[];
+  readonly targetMb: number;
+  readonly limitMb: number;
+  readonly orders: number;
+}
 
 ### build/index.d.ts#SlotRead
 type SlotRead = "new" | "same" | "old" | "silent";
@@ -1320,6 +1479,15 @@ interface SummaryOptions {
   readonly levels?: readonly number[];
 }
 
+### build/index.d.ts#TimeComparison
+interface TimeComparison {
+  readonly oneJob: number;
+  readonly stays: number;
+  readonly difference: number;
+  readonly low: number;
+  readonly high: number;
+}
+
 ### build/index.d.ts#TrafficSummary
 interface TrafficSummary {
   readonly count: number;
@@ -1350,11 +1518,17 @@ export declare function admissionOf(rules: TrustRules, run: RunRecord): Admissio
 ### build/index.d.ts#advance
 export declare function advance(life: MachineLife, event: MachineEvent, at: number): MachineStep | null;
 
+### build/index.d.ts#applyLeaseOrder
+export declare function applyLeaseOrder(lease: SlotLease, order: LeaseOrder, heldMb: number): SlotLease;
+
 ### build/index.d.ts#claimSeconds
 export declare function claimSeconds(times: MachineTimes): number;
 
 ### build/index.d.ts#compareGrant
 export declare function compareGrant(held: SlotGrant | null, next: SlotGrant): Exclude<SlotRead, "silent">;
+
+### build/index.d.ts#compareRunners
+export declare function compareRunners(jobs: readonly ComparedJob[], kinds: RunnerKinds): RunnerComparison;
 
 ### build/index.d.ts#countDoubleStarts
 export declare function countDoubleStarts(records: readonly MachineMeasure[]): DoubleStarts;
@@ -1388,6 +1562,9 @@ export declare function jobSpans(record: JobMeasure): JobSpans;
 ### build/index.d.ts#jobStarted
 export declare function jobStarted(args: readonly string[], environment: JobEnvironment, read: (path: string) => string): JobStartedResult;
 
+### build/index.d.ts#jobsOfPages
+export declare function jobsOfPages(pages: readonly unknown[]): JobsReading;
+
 ### build/index.d.ts#lifetimeOf
 export declare function lifetimeOf(record: MachineMeasure): {
   readonly from: number;
@@ -1411,6 +1588,9 @@ export declare function noteAlarms(state: AlarmState, report: PassReport, rules?
 
 ### build/index.d.ts#noteReport
 export declare function noteReport(state: MeasureState, report: PassReport): MeasureNote;
+
+### build/index.d.ts#openSlotLease
+export declare function openSlotLease(box: string, attach: string, heldMb: number): SlotLease;
 
 ### build/index.d.ts#parseDispatchSettings
 export declare function parseDispatchSettings(value: unknown): DispatchSettingsResult;
@@ -1436,8 +1616,17 @@ export declare function readClaimAnswer(value: unknown, request: ClaimRequest): 
 ### build/index.d.ts#runnerLabels
 export declare function runnerLabels(label: string, size: string): readonly string[];
 
+### build/index.d.ts#settleSlotLease
+export declare function settleSlotLease(lease: SlotLease, heldMb: number): SlotLease;
+
 ### build/index.d.ts#sizeOfLabels
 export declare function sizeOfLabels(settings: DispatchSettings, label: string, labels: readonly string[]): string | null;
+
+### build/index.d.ts#slotLeaseGrant
+export declare function slotLeaseGrant(lease: SlotLease, slotMb: number): SlotGrant;
+
+### build/index.d.ts#slotLeaseReport
+export declare function slotLeaseReport(lease: SlotLease, heldMb: number): LeaseReport;
 
 ### build/index.d.ts#spanOf
 export declare function spanOf(from: Moment | number | null, to: Moment | null): Span | null;
@@ -1577,6 +1766,7 @@ export interface ProviderMachine {
   readonly address?: number | null;
   readonly spare?: true;
   readonly memory?: MachineMemory;
+  readonly hostMb?: number;
   readonly traffic?: Traffic;
 }
 
@@ -1757,6 +1947,7 @@ export declare const PROXMOX_MESSAGE_LIMIT = 500;
 interface PrivilegeCheck {
   readonly pass: boolean;
   readonly problems: readonly string[];
+  readonly warnings?: readonly string[];
 }
 
 ### build/proxmox-client.d.ts#PrivilegeNeed
@@ -1926,6 +2117,9 @@ export declare function withMac(device: string, mac: string): string | null;
 ### build/template.d.ts#Argv
 export type Argv = readonly [string, ...string[]];
 
+### build/template.d.ts#BROWSER_CACHE
+export declare const BROWSER_CACHE: string;
+
 ### build/template.d.ts#BROWSER_TEST_PACKAGES
 export declare const BROWSER_TEST_PACKAGES: readonly string[];
 
@@ -1934,6 +2128,7 @@ export interface BuildInputs {
   readonly options?: TemplateOptions;
   readonly downloads?: TemplateDownloads;
   readonly files?: readonly GuestFile[];
+  readonly caches?: TemplateCaches;
   readonly limits?: TemplateLimits;
 }
 
@@ -1942,10 +2137,32 @@ export interface BuildResult {
   readonly status: "built" | "exists";
   readonly vmid: number;
   readonly runnerVersion?: string;
+  readonly caches?: readonly CacheResult[];
 }
 
 ### build/template.d.ts#CHROME_CHANNEL_PATH
 export declare const CHROME_CHANNEL_PATH = "/opt/google/chrome/chrome";
+
+### build/template.d.ts#CacheBrowser
+type CacheBrowser = "chromium" | "firefox" | "webkit";
+
+### build/template.d.ts#CacheResult
+interface CacheResult {
+  readonly kind: "packages" | "browsers" | "image";
+  readonly name: string;
+  readonly filled: boolean;
+  readonly seconds: number;
+  readonly problem?: string;
+}
+
+### build/template.d.ts#CachesReading
+type CachesReading = {
+  readonly ok: true;
+  readonly caches: TemplateCaches;
+} | {
+  readonly ok: false;
+  readonly problems: readonly string[];
+};
 
 ### build/template.d.ts#CheckExpect
 export type CheckExpect = "zero" | "non-zero" | {
@@ -1965,6 +2182,9 @@ export interface CommandResult {
   readonly stdout: string;
   readonly stderr: string;
 }
+
+### build/template.d.ts#DOCKER_PACKAGES
+export declare const DOCKER_PACKAGES: readonly string[];
 
 ### build/template.d.ts#Download
 export interface Download {
@@ -2035,6 +2255,12 @@ export declare const PACKAGE_FOLDER: string;
 ### build/template.d.ts#PATH_UNIT
 export declare const PATH_UNIT = "runner-dispatch.path";
 
+### build/template.d.ts#PNPM_DOWNLOAD
+export declare const PNPM_DOWNLOAD: VersionedDownload;
+
+### build/template.d.ts#PNPM_STORE
+export declare const PNPM_STORE: string;
+
 ### build/template.d.ts#REFRESH_HOURS
 export declare const REFRESH_HOURS = 20;
 
@@ -2048,6 +2274,7 @@ export interface RefreshInputs {
   readonly hours?: number;
   readonly clone?: number;
   readonly downloads?: TemplateDownloads;
+  readonly caches?: TemplateCaches;
   readonly limits?: TemplateLimits;
 }
 
@@ -2058,6 +2285,7 @@ export interface RefreshReport {
   readonly hours: number | null;
   readonly runnerVersion?: string;
   readonly checks?: SmokeReport;
+  readonly caches?: readonly CacheResult[];
 }
 
 ### build/template.d.ts#SMOKE_CHECKS
@@ -2075,6 +2303,7 @@ export interface SmokeInputs {
   readonly options?: TemplateOptions;
   readonly clone?: number;
   readonly checks?: readonly SmokeCheck[];
+  readonly caches?: TemplateCaches;
   readonly limits?: TemplateLimits;
 }
 
@@ -2085,6 +2314,9 @@ export interface SmokeReport {
   readonly pass: boolean;
 }
 
+### build/template.d.ts#TEMPLATE_CACHES_FORMAT
+export declare const TEMPLATE_CACHES_FORMAT = "template-caches/1";
+
 ### build/template.d.ts#TEMPLATE_DEFAULTS
 export declare const TEMPLATE_DEFAULTS: TemplateOptions;
 
@@ -2093,6 +2325,15 @@ export declare const TEMPLATE_DOWNLOADS: TemplateDownloads;
 
 ### build/template.d.ts#TEMPLATE_LIMITS
 export declare const TEMPLATE_LIMITS: TemplateLimits;
+
+### build/template.d.ts#TemplateCaches
+interface TemplateCaches {
+  readonly lockfiles: readonly string[];
+  readonly browsers: readonly CacheBrowser[];
+  readonly images: readonly string[];
+  readonly npmProxy?: string;
+  readonly dockerMirror?: string;
+}
 
 ### build/template.d.ts#TemplateDownloads
 export interface TemplateDownloads {
@@ -2138,11 +2379,17 @@ export interface VersionedDownload extends Download {
 ### build/template.d.ts#buildTemplate
 export declare function buildTemplate(host: TemplateHost, inputs?: BuildInputs): Promise<BuildResult>;
 
+### build/template.d.ts#cacheProblems
+export declare function cacheProblems(caches: TemplateCaches): string[];
+
 ### build/template.d.ts#guestCommand
 export declare function guestCommand(host: TemplateHost, vmid: number, argv: Argv, limit: number): Promise<CommandResult>;
 
 ### build/template.d.ts#installSteps
 export declare function installSteps(downloads?: TemplateDownloads, files?: readonly GuestFile[]): GuestStep[];
+
+### build/template.d.ts#parseTemplateCaches
+export declare function parseTemplateCaches(value: unknown): CachesReading;
 
 ### build/template.d.ts#refreshTemplate
 export declare function refreshTemplate(host: TemplateHost, inputs: RefreshInputs): Promise<RefreshReport>;
@@ -2243,6 +2490,7 @@ interface FakeVm {
   readonly scsi0: string;
   readonly files: Map<string, string>;
   used: number | null;
+  host: number | null;
 }
 
 ### build/testing.d.ts#FakeWorld

@@ -138,6 +138,7 @@ The program also records these metrics through `@opentelemetry/api`:
 | `runner_dispatch.machine.start.duration` | histogram, in seconds | The size, and `runner_dispatch.machine.spare`: `true` for a machine from a spare |
 | `runner_dispatch.spare.wanted`, `.ready` and `.total` | gauges, only with `settings.spares` | None |
 | `runner_dispatch.machine.memory.peak` | histogram, in bytes | The size, and `cicd.pipeline.task.name`: the name of the job |
+| `runner_dispatch.machine.host.memory.peak` | histogram, in bytes | The same attributes. The value is the memory of the machine on its host |
 | `runner_dispatch.machine.received` | histogram, in bytes | The size |
 | `runner_dispatch.machine.sent` | histogram, in bytes | The size |
 | `runner_dispatch.machine.unregistered` | gauge | None |
@@ -313,6 +314,32 @@ The file has the document `slot-grant/1`, for example `{ "format": "slot-grant/1
 - The gauges `runner_dispatch.slot.granted` and `runner_dispatch.slot.used` have the same two counts. The counter `runner_dispatch.slot.reads` has the reads by kind.
 - The event `runner_dispatch.slot` tells a new grant, a refused grant and the start of a silence.
 
+A daemon of the host can also give a lease of the slots. Then there is no file, and the host knows when a slot is free again:
+
+```json
+"slots": { "lease": { "url": "http://10.0.0.4:4731/api", "box": "runner-dispatch", "slotMb": 8192, "state": "/var/lib/runner-dispatch/lease.json" } }
+```
+
+- At each pass, the program calls the procedure `resources.boxReport` of the host with the memory of its machines. The answer has the last order of the host.
+- The field `box` is the name of the dispatcher at the host. Two dispatchers cannot have the same name.
+- The field `slotMb` is the memory of one slot. It is not less than the memory of the largest size.
+- The file `state` has the last order. The program writes it before it reports the order. Keep it in the folder of `StateDirectory=`.
+- The token of the box is the secret `RUNNER_DISPATCH_SLOTS_TOKEN`. It goes only to an `https` URL, or to an `http` URL with a private address.
+- While the host is silent, the program keeps its slots and takes no more. It also does this when the host refuses the report.
+- The first pass after a start has no report, because the program does not know its spares yet.
+- When a job takes the last slot, a spare of a different size can stay for some seconds. The report counts it.
+
+The lease has these signals:
+
+| Signal | Value |
+| --- | --- |
+| Counter `runner_dispatch.slot.lease.reports` | The reports by verdict of the host. A report with no answer has the verdict `silent`. |
+| Histogram `runner_dispatch.slot.lease.duration` | The time of each report, in seconds. |
+| Gauge `runner_dispatch.slot.lease.memory` | The `target` of the last order, the `limit` at this time and the memory `held` by the machines, in bytes. |
+| Event `runner_dispatch.slot.lease` | A new life of the lease, an order of the host, and the first of equal refusals. |
+
+Each report has a span in the trace of its pass.
+
 #### The spares
 
 With the field `settings.spares`, the dispatcher keeps started machines for the next jobs:
@@ -348,6 +375,7 @@ The arbiter is a procedures host with the procedure `claims.take`. `claimsModule
 The secrets come from the environment: `RUNNER_DISPATCH_GITHUB_TOKEN` and `RUNNER_DISPATCH_PROXMOX_TOKEN`. `readSecrets` names a variable in a problem, but not its value.
 A program whose owners each have [a GitHub App](#the-github-app) needs no `RUNNER_DISPATCH_GITHUB_TOKEN`.
 A program with the folder provider needs no token of Proxmox VE. A program with the field `push` also needs `RUNNER_DISPATCH_NTFY_TOPIC`.
+A program with the field `slots.lease` also needs `RUNNER_DISPATCH_SLOTS_TOKEN`.
 
 The command can also read each token from a file. The variable with the suffix `_FILE` gives the path of the file, for example `RUNNER_DISPATCH_GITHUB_TOKEN_FILE`:
 
@@ -679,6 +707,24 @@ The output of the procedure has the field `joined`. Its value is `false` for a c
 
 - The gauge `runner_dispatch.double_starts` gives the count. It gives no value for a count with no join.
 - The gauge `runner_dispatch.double_starts.dispatchers` gives the count of the dispatchers with a start. An alert on a value under 2 finds a count with no data.
+
+### The comparison with runners that stay
+
+A one-job machine is new for each job, and a runner that stays keeps its files. To compare the two, start the same workflow on the two kinds of runners for some days. Give each kind a label of its own. Then give the pages of the jobs to the command:
+
+```sh
+gh api "repos/octo/app/actions/runs/100/jobs?per_page=100" > 100.json
+node src/measures-bin.ts --compare one-job,stays 100.json 101.json > comparison.json
+```
+
+- A pair is the first job of each kind with the same repository, commit, workflow and name.
+- `wait` compares the time in the queue, and `run` compares the time on the runner. Each has the median of the difference in the pairs, with its 95% interval.
+- The interval comes from draws of whole commits (`bootstrapClusters`), because the jobs of one commit are not independent. A difference under 0 tells that the one-job machines are faster.
+- `run` uses only the pairs with two jobs that passed.
+- `different` lists each pair with two different results. The good count is 0.
+- The exit code 4 tells that there is no pair.
+
+The procedure `measures.compareRunners` gives the same comparison in one typed call. Its input is the pages and the two labels.
 
 ### The live count of the double starts
 

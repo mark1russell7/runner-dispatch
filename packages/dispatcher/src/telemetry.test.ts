@@ -11,7 +11,7 @@ import { doc, GITHUB_TOKEN, NO_APPS, REPO, SECRETS, wireOf } from "./fixtures.ts
 import { ALARMS_PATH, dispatcherModule, type AlarmStatus } from "./procedures.ts";
 import { parseProgram, prepareProgram, readSecrets, SECRET_VARIABLES, telemetryEnvironment, type LogLine, type Secrets } from "./program.ts";
 import { PUSH_RETRY_MS } from "./push.ts";
-import { ALARM_EVENT_NAME, ALARM_METRICS, ALARM_QUERIES, ATTRIBUTES, dispatchMetrics, JOB_NAME_ATTRIBUTE, MACHINE_ADDRESS_METRIC, MACHINE_ENDS_METRIC, MACHINE_MEMORY_METRIC, MACHINE_RECEIVED_METRIC, MACHINE_SENT_METRIC, MACHINE_SPARE_ATTRIBUTE, MACHINE_START_METRIC, PASS_METRICS, SPARE_METRICS, type DispatchMeter } from "./telemetry.ts";
+import { ALARM_EVENT_NAME, ALARM_METRICS, ALARM_QUERIES, ATTRIBUTES, dispatchMetrics, JOB_NAME_ATTRIBUTE, MACHINE_ADDRESS_METRIC, MACHINE_ENDS_METRIC, MACHINE_HOST_MEMORY_METRIC, MACHINE_MEMORY_METRIC, MACHINE_RECEIVED_METRIC, MACHINE_SENT_METRIC, MACHINE_SPARE_ATTRIBUTE, MACHINE_START_METRIC, PASS_METRICS, SPARE_METRICS, type DispatchMeter } from "./telemetry.ts";
 
 /** This record is one value of a counter or of a histogram. */
 interface Point {
@@ -167,6 +167,7 @@ describe("dispatchMetrics", () => {
       [MACHINE_ADDRESS_METRIC]: "s",
       [MACHINE_START_METRIC]: "s",
       [MACHINE_MEMORY_METRIC]: "By",
+      [MACHINE_HOST_MEMORY_METRIC]: "By",
       [MACHINE_RECEIVED_METRIC]: "By",
       [MACHINE_SENT_METRIC]: "By",
       [ALARM_METRICS["machines.unregistered"]]: "{machine}",
@@ -245,10 +246,12 @@ describe("dispatchMetrics", () => {
       { machine: "rd-1", size: "small", job: "e2e", guestMb: 1_024 },
       { machine: "rd-2", size: null, job: null, guestMb: 3 },
     ];
-    dispatchMetrics(memory.meter).record({ ends: [], addresses: [], traffic: [], peaks }, note(0, 0));
+    const hostPeaks = [{ machine: "rd-1", size: "small", job: "e2e", hostMb: 2_048 }];
+    dispatchMetrics(memory.meter).record({ ends: [], addresses: [], traffic: [], peaks, hostPeaks }, note(0, 0));
     expect(memory.points).toEqual([
       { name: MACHINE_MEMORY_METRIC, value: 1_073_741_824, attributes: { [ATTRIBUTES.size]: "small", [JOB_NAME_ATTRIBUTE]: "e2e" } },
       { name: MACHINE_MEMORY_METRIC, value: 3_145_728, attributes: {} },
+      { name: MACHINE_HOST_MEMORY_METRIC, value: 2_147_483_648, attributes: { [ATTRIBUTES.size]: "small", [JOB_NAME_ATTRIBUTE]: "e2e" } },
     ]);
   });
 
