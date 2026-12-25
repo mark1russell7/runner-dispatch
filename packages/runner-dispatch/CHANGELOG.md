@@ -1,5 +1,28 @@
 # Changes
 
+## 0.4.0
+
+### Minor Changes
+
+- 311948d: A queued run whose pull request is merged or closed gets no machine while other work waits. GitHub keeps such runs in the queue, and the oldest run got the first machine. These runs are now the last in the order. The dispatcher cancels no run and ends no machine because of this rule. A line of the first list lifts the rule.
+  
+  - The GitHub source gives the new optional field `request` of a `SourceRun`, with the value `open` or `closed`. It reads the field from the answers that it has, thus it sends no other request.
+  - The plan has the new reason `leftover`. The queue of the status and the procedure `dispatcher.status` name each such run with this reason.
+  - The gauge `runner_dispatch.job.waiting` has the reason `leftover`. The span and the log record of a pass have the count `runner_dispatch.pass.leftover`, and the record has the ids of the runs.
+  - The fake world has the method `closeRequest`.
+  
+  MINOR: the exported union `WaitReason` gets the member `leftover`. This breaks a consumer that switches over each member of the union, and before 1.0.0 a breaking change raises MINOR.
+
+### Patch Changes
+
+- 311948d: The library tells which machines went away while they did a job, and why. GitHub ends such a job with no failed step and no log.
+  
+  - `machineJobsOfPages` reads the jobs of a run from the pages of the API of GitHub, and `isLostJob` finds a job whose machine went away.
+  - `lostMachines` gives the probable cause of each loss: the memory, the power, the network or not known. `lostMachineText` gives the text for a report.
+  - The procedure `measures.lostMachines` gives the same answer in one typed call.
+  
+  PATCH: before 1.0.0, a new feature that breaks nothing raises PATCH.
+
 ## 0.3.4
 
 ### Patch Changes
