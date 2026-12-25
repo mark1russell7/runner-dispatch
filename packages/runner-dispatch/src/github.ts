@@ -246,7 +246,12 @@ type RunnersRead = { readonly ok: true; readonly runners: readonly SourceRunner[
 interface ListedRun {
   readonly record: RunRecord;
   readonly status: string;
+  /** This field is the count of the open pull requests of the branch of the run. It is `null` when the answer does not give the list. */
+  readonly requests: number | null;
 }
+
+/** This list has each event of a pull request that starts a run on the branch of the request. */
+const REQUEST_EVENTS: readonly string[] = ["pull_request", "pull_request_target"];
 
 /**
  * This function reads one run of an answer of GitHub.
@@ -270,6 +275,7 @@ function readRun(value: unknown, repository: string): ListedRun {
   }
   const head = field(field(value, "head_repository"), "full_name");
   const branch = field(value, "head_branch");
+  const requests = field(value, "pull_requests");
   return {
     record: {
       repository: name,
@@ -282,6 +288,7 @@ function readRun(value: unknown, repository: string): ListedRun {
       triggeringActor: text(field(field(value, "triggering_actor"), "login")),
     },
     status: text(field(value, "status")),
+    requests: Array.isArray(requests) ? requests.length : null,
   };
 }
 
@@ -386,6 +393,20 @@ export function createGitHubSource<Signal extends StopSignal = StopSignal>(optio
   const list = (path: string, key: string, signal: Signal): Promise<readonly unknown[]> => listAll(api, path, key, signal);
   let partialReads = 0;
   let partialJobReads = 0;
+  /** This set has each repository where the source saw an open pull request of a run. */
+  const requestsSeen = new Set<string>();
+
+  /**
+   * This function gives the state of the pull request of a run, or no state.
+   * GitHub gives a run the list of the open requests of its branch. The list is empty after a merge or a close.
+   * The list is also empty for a run from a fork, and for a credential that cannot see a request.
+   * Thus an empty list tells nothing until the source saw one open request in the repository.
+   */
+  const requestOf = ({ record, requests }: ListedRun): Pick<SourceRun, "request"> => {
+    if (requests === null || !REQUEST_EVENTS.includes(record.event) || !sameName(record.headRepository, record.repository)) return {};
+    if (requests > 0) return { request: "open" };
+    return requestsSeen.has(foldName(record.repository)) ? { request: "closed" } : {};
+  };
 
   /**
    * This function reads the jobs of one run, each job one time. A job on two pages has the status of its last page.
@@ -410,11 +431,13 @@ export function createGitHubSource<Signal extends StopSignal = StopSignal>(optio
   /** This function reads the runs of a repository that are not completed, and the jobs of each run. */
   const readRuns = async (repository: string, runs: readonly RunKey[], signal: Signal): Promise<SourceRun[]> => {
     const base = repositoryPath(repository);
-    const open = new Map<number, RunRecord>();
+    const open = new Map<number, ListedRun>();
     const keep = (listed: ListedRun): void => {
+      // A completed run also shows that the credential sees the requests of the repository.
+      if (listed.requests !== null && listed.requests > 0) requestsSeen.add(foldName(repository));
       if (listed.status === "completed") return;
       const known = open.get(listed.record.runId);
-      if (known === undefined || known.runAttempt < listed.record.runAttempt) open.set(listed.record.runId, listed.record);
+      if (known === undefined || known.record.runAttempt < listed.record.runAttempt) open.set(listed.record.runId, listed);
     };
     for (const status of OPEN_RUN_STATUSES) {
       // The count of a list with a status is not exact on GitHub, so a partial read is not a failure.
@@ -447,7 +470,7 @@ export function createGitHubSource<Signal extends StopSignal = StopSignal>(optio
       keep(found);
     }
     const sourceRuns: SourceRun[] = [];
-    for (const run of open.values()) sourceRuns.push(await readJobs(base, run, signal));
+    for (const run of open.values()) sourceRuns.push({ ...(await readJobs(base, run.record, signal)), ...requestOf(run) });
     return sourceRuns;
   };
 

@@ -53,8 +53,8 @@ const countOf = (points: readonly MetricPoint[] | undefined, key?: string, value
 
 const FIRST = { settings: { format: "dispatch-settings/1", prefix: "rd", capacity: 1, sizes: ["small"], standard: "small", firstFile: "/etc/runner-dispatch/first" } };
 
-/** This function prepares a program with two queued runs, 100 and 101. */
-const stage = async (over: Record<string, unknown> = {}, first: () => Promise<string | null> = () => Promise.resolve(null), broken = false) => {
+/** This function prepares a program with two queued runs, 100 and 101. With `leftover`, run 99 has a merged request and run 102 has an open one. */
+const stage = async (over: Record<string, unknown> = {}, first: () => Promise<string | null> = () => Promise.resolve(null), broken = false, leftover = false) => {
   const clock = fakeClock(0);
   const world = fakeWorld({ clock, times: { boot: 2000, connect: 1000, destroy: 500 } });
   const pve = fakeProxmox({ pool: "runners", templates: [{ vmid: 9000, node: "pve1" }], address: () => null });
@@ -63,6 +63,12 @@ const stage = async (over: Record<string, unknown> = {}, first: () => Promise<st
       { labels: [`run-${String(runId)}-1`], duration: 4000 },
     ]);
   }
+  for (const runId of leftover ? [99, 102] : []) {
+    world.addRun({ repository: REPO, runId, runAttempt: 1, event: "pull_request", headRepository: REPO, headBranch: `b${String(runId)}`, actor: "octo", triggeringActor: "octo" }, [
+      { labels: [`run-${String(runId)}-1`], duration: 4000 },
+    ]);
+  }
+  if (leftover) world.closeRequest(REPO, "b99");
   const read = parseProgram(doc(over));
   if (!read.ok) throw new Error(read.problems.join(" "));
   const lines: LogLine[] = [];
@@ -223,6 +229,26 @@ describe("the metrics of the passes", () => {
     expect(ended.length).toBeGreaterThan(0);
     expect(phases.length).toBeGreaterThan(0);
     for (const point of phases) expect(Object.keys(point.attributes).toSorted()).toEqual([ATTRIBUTES.size, ATTRIBUTES.phase].toSorted());
+  });
+});
+
+describe("the runs of a closed pull request", () => {
+  it("are in the gauge by reason, in the span and in the log record of the pass, with the id of each run", async () => {
+    const at = await stage({ rules: { format: "trust-rules/1", repositories: [REPO], events: ["push", "pull_request"], actors: ["octo"] }, settings: { ...FIRST.settings, firstFile: undefined } }, undefined, false, true);
+    await at.passes(1);
+    const waiting = (await metricValues()).get(PASS_METRICS.waiting);
+    expect(countOf(waiting, ATTRIBUTES.reason, "leftover")).toBe(1);
+    expect(countOf(waiting, ATTRIBUTES.reason, "capacity")).toBe(2);
+    const [pass] = await spansOf(PASS_SPAN);
+    expect(pass?.attributes).toMatchObject({ "runner_dispatch.pass.waiting": 3, "runner_dispatch.pass.leftover": 1 });
+    const record = (await capture.logRecords()).find((each) => each.eventName === "runner_dispatch.pass");
+    expect(record?.attributes).toMatchObject({ "runner_dispatch.pass.leftover": 1, "runner_dispatch.pass.leftover.runs": ["99"] });
+  });
+
+  it("have the value 0 in the gauge when no run is held back", async () => {
+    const at = await stage();
+    await at.passes(1);
+    expect(countOf((await metricValues()).get(PASS_METRICS.waiting), ATTRIBUTES.reason, "leftover")).toBe(0);
   });
 });
 

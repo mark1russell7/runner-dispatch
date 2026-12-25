@@ -9,6 +9,7 @@ import type {
   MachineStatus,
   ProviderMachine,
   RepositoryView,
+  RequestState,
   RunnerRegistration,
   RunnerRequest,
   SourceJob,
@@ -91,6 +92,8 @@ export interface WorldJob extends SourceJob {
 export interface WorldRun {
   /** This field is the record of the run. */
   readonly run: RunRecord;
+  /** This optional field is the state of the pull request of the run. Only a run of a request with a branch of its repository has it. */
+  readonly request?: RequestState;
   /** This list has each job of the run. */
   readonly jobs: readonly WorldJob[];
 }
@@ -154,6 +157,8 @@ export interface FakeWorld {
   readonly provider: MachineProvider;
   /** This method adds a run with its jobs. It gives the id of each job. */
   addRun(run: RunRecord, jobs: readonly WorldJobInput[]): readonly number[];
+  /** This method merges or closes the pull request of a branch. The runs of the request stay in the queue, as on GitHub. */
+  closeRequest(repository: string, branch: string): void;
   /** This method cancels a run: each job that is not completed ends with no more steps. */
   cancelRun(run: RunKey): void;
   /** This method removes a machine at once, as a hypervisor that loses it. */
@@ -286,6 +291,13 @@ export function fakeWorld(options: FakeWorldOptions): FakeWorld {
     const index = runners.indexOf(runner);
     if (index >= 0) runners.splice(index, 1);
   };
+  const closed: { readonly repository: string; readonly branch: string }[] = [];
+  /** This function gives the state of the pull request of a run. Only a run of a request with a branch of its repository has one. */
+  const requestOf = (run: RunRecord): { readonly request?: RequestState } => {
+    const { event, headBranch, headRepository, repository } = run;
+    if (!event.startsWith("pull_request") || headBranch === undefined || !sameName(headRepository, repository)) return {};
+    return { request: closed.some((each) => each.branch === headBranch && sameName(each.repository, repository)) ? "closed" : "open" };
+  };
   const organizations = [...(options.organizations ?? [])];
   /** This function gives the organization of a repository, or `null` when its owner is not an organization of the world. */
   const organizationOf = (repository: string): string | null => {
@@ -398,6 +410,7 @@ export function fakeWorld(options: FakeWorldOptions): FakeWorld {
           .filter((run) => sameName(run.run.repository, repository) && run.jobs.some((job) => job.status !== "completed"))
           .map((run) => ({
             run: { ...run.run },
+            ...requestOf(run.run),
             jobs: run.jobs.map(
               (job): SourceJob => ({
                 repository: job.repository,
@@ -511,6 +524,9 @@ export function fakeWorld(options: FakeWorldOptions): FakeWorld {
       settle();
       return made.map((job) => job.jobId);
     },
+    closeRequest(repository: string, branch: string): void {
+      closed.push({ repository, branch });
+    },
     cancelRun(run: RunKey): void {
       for (const job of runs.find((each) => sameRun(each.run, run))?.jobs ?? []) {
         if (job.status === "completed") continue;
@@ -546,7 +562,7 @@ export function fakeWorld(options: FakeWorldOptions): FakeWorld {
     scopeOf,
     organizations: (): readonly string[] => [...organizations],
     registry,
-    runs: (): readonly WorldRun[] => runs.map((run) => ({ run: { ...run.run }, jobs: run.jobs.map(jobOf) })),
+    runs: (): readonly WorldRun[] => runs.map((run) => ({ run: { ...run.run }, ...requestOf(run.run), jobs: run.jobs.map(jobOf) })),
     jobs: (): readonly WorldJob[] => runs.flatMap((run) => run.jobs.map(jobOf)),
     peak: (): number => peak,
     secrets: (): readonly string[] => [...secrets],
@@ -601,6 +617,7 @@ const runJson = (run: WorldRun): Record<string, unknown> => ({
   repository: { full_name: run.run.repository },
   head_repository: run.run.headRepository === null ? null : { full_name: run.run.headRepository },
   head_branch: run.run.headBranch ?? null,
+  pull_requests: run.request === "open" ? [{ number: 1, head: { ref: run.run.headBranch } }] : [],
   actor: { login: run.run.actor },
   triggering_actor: { login: run.run.triggeringActor },
 });

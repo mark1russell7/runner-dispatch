@@ -140,6 +140,7 @@ type Refusal: build/ports.chunk.d.ts#Refusal
 type RefusalRule: build/ports.chunk.d.ts#RefusalRule
 type RepositoryObservation: build/index.d.ts#RepositoryObservation
 type RepositoryView: build/ports.chunk.d.ts#RepositoryView
+type RequestState: build/ports.chunk.d.ts#RequestState
 type RunFailures: build/index.d.ts#RunFailures
 type RunKey: build/ports.chunk.d.ts#RunKey
 type RunLabelParts: build/ports.chunk.d.ts#RunLabelParts
@@ -1502,7 +1503,7 @@ interface ViewRead {
 }
 
 ### build/index.d.ts#WaitReason
-type WaitReason = "trust" | "label" | "stop" | "provider" | "backoff" | "capacity" | "slots" | "after" | "claim" | "arbiter";
+type WaitReason = "trust" | "label" | "stop" | "provider" | "backoff" | "capacity" | "slots" | "after" | "claim" | "arbiter" | "leftover";
 
 ### build/index.d.ts#WantedRun
 interface WantedRun {
@@ -1786,6 +1787,9 @@ export interface RepositoryView {
   readonly scope?: string;
 }
 
+### build/ports.chunk.d.ts#RequestState
+export type RequestState = "open" | "closed";
+
 ### build/ports.chunk.d.ts#RunKey
 export interface RunKey {
   readonly repository: string;
@@ -1836,6 +1840,7 @@ export interface SourceRun {
   readonly run: RunRecord;
   readonly jobs: readonly SourceJob[];
   readonly partial?: boolean;
+  readonly request?: RequestState;
 }
 
 ### build/ports.chunk.d.ts#SourceRunner
@@ -2498,6 +2503,7 @@ export interface FakeWorld {
   readonly source: JobSource;
   readonly provider: MachineProvider;
   addRun(run: RunRecord, jobs: readonly WorldJobInput[]): readonly number[];
+  closeRequest(repository: string, branch: string): void;
   cancelRun(run: RunKey): void;
   lose(name: string): void;
   halt(name: string): void;
@@ -2576,6 +2582,7 @@ export type WorldRequest = "view" | "register" | "remove" | "machines" | "make" 
 ### build/testing.d.ts#WorldRun
 export interface WorldRun {
   readonly run: RunRecord;
+  readonly request?: RequestState;
   readonly jobs: readonly WorldJob[];
 }
 

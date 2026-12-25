@@ -86,6 +86,7 @@ export type {
   ProviderMachine,
   Traffic,
   RepositoryView,
+  RequestState,
   RunnerRegistration,
   RunnerRequest,
   SourceJob,

@@ -202,7 +202,9 @@ After a refusal, or when no call is left, the client sends nothing until the tim
 ### The spans and the log records
 
 - Each pass has the span `runner_dispatch.pass`. It is the root of a trace, and it has the counts of the report.
-- Under it, each request of the pass has a span, for example `runner_dispatch.make`. The [README of the library](../runner-dispatch/README.md#the-spans-of-a-pass) lists them.
+- The attribute `runner_dispatch.pass.leftover` is the count of the jobs that wait because their pull request is merged or closed.
+- The log record of the pass has the ids of these runs in `runner_dispatch.pass.leftover.runs`. A change of these runs gives a line `pass`.
+- Under the span of the pass, each request has a span, for example `runner_dispatch.make`. The [README of the library](../runner-dispatch/README.md#the-spans-of-a-pass) lists them.
 - Under a request, each HTTP exchange with GitHub or Proxmox VE has a CLIENT span. No header and no body goes into a span.
 - The program sends no trace header to GitHub or Proxmox VE.
 - A pass that is cut or has a failed request sets the status of its span to `ERROR`.
