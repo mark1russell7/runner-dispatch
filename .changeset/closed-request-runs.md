@@ -1,6 +1,5 @@
 ---
 "@mark1russell7/runner-dispatch": minor
-"@runner-dispatch/dispatcher": minor
 ---
 
 A queued run whose pull request is merged or closed gets no machine while other work waits. GitHub keeps such runs in the queue, and the oldest run got the first machine. These runs are now the last in the order. The dispatcher cancels no run and ends no machine because of this rule. A line of the first list lifts the rule.

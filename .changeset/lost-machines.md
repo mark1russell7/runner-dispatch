@@ -1,6 +1,5 @@
 ---
 "@mark1russell7/runner-dispatch": patch
-"@runner-dispatch/dispatcher": patch
 ---
 
 The library tells which machines went away while they did a job, and why. GitHub ends such a job with no failed step and no log.
