@@ -728,6 +728,22 @@ node src/measures-bin.ts --compare one-job,stays 100.json 101.json > comparison.
 
 The procedure `measures.compareRunners` gives the same comparison in one typed call. Its input is the pages and the two labels.
 
+### The machines that went away
+
+The procedure `measures.lostMachines` gives each machine that went away in a run, with its probable cause and a text for a report. [The README of the library](../runner-dispatch/README.md#the-lost-machines) has the rules of the cause.
+
+```ts
+import { callerOf } from "@procedures/client";
+import { measuresModule } from "./src/double-starts.ts";
+import { LOST_MACHINES_PATH } from "./src/lost-machines.ts";
+
+const { lost } = await callerOf(measuresModule())([...LOST_MACHINES_PATH], { pages: [page], memory: [{ job: "test", peakMb: 7374, limitMb: 6144 }] });
+```
+
+- The input `pages` has the pages of the jobs of one run.
+- The input `memory` has the memory of the jobs from an earlier run. It is optional.
+- The field `jobs` of the output is the count of the jobs that the procedure used. A value of 0 tells that the pages show nothing.
+
 ### The live count of the double starts
 
 A program with the field `doubleStarts` counts the double starts while it operates. The field names the status host of each other dispatcher:

@@ -817,6 +817,34 @@ starts.doubles; // [{ run, jobId: 7, starts: [{ dispatcher: "rda", machine: "rda
 - A record with no `jobId`, an adopted machine and a request that the provider did not make are not starts.
 - A record of a machine that two logs have counts one time.
 
+### The lost machines
+
+A machine can go away while it does a job. GitHub ends such a job some minutes later with the result `failure`. No step has a failure, and the job has no log. `lostMachines` finds these jobs in the jobs of a run and gives the probable cause of each. It is a function with no effect.
+
+```ts
+import { lostMachines, lostMachineText, machineJobsOfPages } from "@mark1russell7/runner-dispatch";
+
+const { jobs } = machineJobsOfPages([page]); // the answer of GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs
+const lost = lostMachines(jobs, { memoryOf: (job) => (job.name === "test" ? { peakMb: 7374, limitMb: 6144 } : undefined) });
+lost.map((each) => each.cause); // ["memory"]
+lost.map(lostMachineText);
+```
+
+The function uses the first rule that is true:
+
+| Cause | Rule |
+| --- | --- |
+| `network` | Machines of two hosts or more went away together: the network, or the power of the place. |
+| `power` | Two machines or more of one host went away together, and no other job of the host went on. |
+| `memory` | The job used more memory than its limit in an earlier run. |
+| `unknown` | No rule is true. The text gives the facts that are there. |
+
+- The cause is the most probable one, not a proof. Only the host has the log of its machine.
+- The time of a loss is `LOST_WAIT_MS` before the end of the job. Two machines went away together when their times are less than `SAME_LOSS_MS` apart.
+- The jobs do not have the memory. The caller gives it with `memoryOf`, for example from the records `machine-measure/1`.
+- The host of a runner is the prefix of its name. Give `hostOf` when one host has two dispatchers, or when one dispatcher has two hosts.
+- Give the pages of one run. A job that did not end is not in the list.
+
 ### The fake world
 
 The entry `@mark1russell7/runner-dispatch/testing` has a source and a provider for tests, on one clock.

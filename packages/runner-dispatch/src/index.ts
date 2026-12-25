@@ -222,6 +222,20 @@ export {
   type TimeComparison,
 } from "./compare.ts";
 export {
+  isLostJob,
+  LOST_WAIT_MS,
+  lostMachines,
+  lostMachineText,
+  machineJobsOfPages,
+  SAME_LOSS_MS,
+  type JobMemory,
+  type LostCause,
+  type LostMachine,
+  type LostMachineFacts,
+  type MachineJob,
+  type MachineJobsReading,
+} from "./lost-machines.ts";
+export {
   countDoubleStarts,
   lifetimeOf,
   dispatcherOf,
