@@ -158,8 +158,9 @@ export interface PlannedRemoval {
  * - `after`: the job did not wait for the time `after` of the settings.
  * - `claim`: a different dispatcher has the claim of the job.
  * - `arbiter`: the arbiter of the claims gave no answer.
+ * - `leftover`: the pull request of the run is merged or closed, and other work waits.
  */
-export type WaitReason = "trust" | "label" | "stop" | "provider" | "backoff" | "capacity" | "slots" | "after" | "claim" | "arbiter";
+export type WaitReason = "trust" | "label" | "stop" | "provider" | "backoff" | "capacity" | "slots" | "after" | "claim" | "arbiter" | "leftover";
 
 /** This record tells that queued jobs of a run get no machine in a pass. */
 export interface PlannedWait {
@@ -221,6 +222,7 @@ export const WAIT_TEXT: Readonly<Record<Exclude<WaitReason, "trust">, string>> =
   after: "The job did not wait for the time after of the settings yet.",
   claim: "A different dispatcher has the claim of the job.",
   arbiter: "The arbiter of the claims gave no answer. The dispatcher makes no machine without a claim.",
+  leftover: "The pull request of the run is merged or closed. The run gets a machine when no other work waits.",
 });
 
 const WAITING: readonly MachineState[] = Object.freeze(["asked", "made", "registered"]);
@@ -262,6 +264,8 @@ interface Wanted {
   readonly size: string;
   /** This field is the number of the line of the first list that names the run, or `null`. */
   readonly line: number | null;
+  /** This field is `true` for a run whose pull request is merged or closed, and that no line names. */
+  readonly leftover: boolean;
   /** This field is the count of the machines that the jobs of the size want. */
   need: number;
   /** This field is the part of `need` for the jobs that did not wait for the time `after`. */
@@ -320,6 +324,8 @@ function scopeKey(observation: RepositoryObservation): string | null {
  * - A machine that waits for a job goes to `done` when its run ended, or its runner has no registration.
  * - A run with a partial list of jobs ends no machine: the list can leave out a job that a runner does. Its machines get no `job.completed` and no `job.none`.
  * - It serves the runs that the first list names before the other runs, in the order of the lines. A later line waits until the runs of the line before it have their machines.
+ * - A run whose pull request is merged or closed is the last in the order. It gets no machine while a job of a different run waits.
+ *   A line of the first list lifts this rule. The rule ends no machine and cancels no run.
  * - It asks for one machine for each queued job of a trusted run that names the run label. The machines of the run that wait for a job decrease the count.
  * - A free registration of a peer also decreases the count. It ends no machine of this dispatcher: the peer can do the same, and the job then has no machine.
  * - A registration of a peer with no connection decreases the count only for the times `make` plus `register` after its first sight.
@@ -482,6 +488,7 @@ export function plan(state: DispatchState, seen: Observation, config: DispatchCo
         continue;
       }
       const line = firstLineOf(seen.first ?? [], record);
+      const leftover = run.request === "closed" && line === null;
       const queued = new Map<string, QueuedJob[]>();
       let refused = 0;
       for (const job of jobs) {
@@ -516,7 +523,7 @@ export function plan(state: DispatchState, seen: Observation, config: DispatchCo
           const early = free.filter(young).length;
           const rest = free.slice(free.length - need);
           const ids = [...rest.filter((job) => !young(job)), ...rest.filter(young)].map((job) => job.jobId);
-          if (need > 0) wanted.push({ run: key, size, line, need, early: Math.min(need, early), ids });
+          if (need > 0) wanted.push({ run: key, size, line, leftover, need, early: Math.min(need, early), ids });
         }
         // A partial list can leave out a queued job, so its run has no machine too many.
         if (short >= 0 || run.partial === true) continue;
@@ -535,7 +542,8 @@ export function plan(state: DispatchState, seen: Observation, config: DispatchCo
     }
   }
 
-  // The requests for machines, to the capacity. Each line of the first list is one group, and the other runs are the last group.
+  // The requests for machines, to the capacity. Each line of the first list is one group, and the other runs are the next group.
+  // The runs whose pull request is merged or closed are the last group.
   // A group gets its machines before the next group. The runs of one group get one machine each in turn.
   const block = (run: RunKey): "stop" | "provider" | "backoff" | null => {
     if (seen.stopped !== false) return "stop";
@@ -545,7 +553,7 @@ export function plan(state: DispatchState, seen: Observation, config: DispatchCo
     return failed !== undefined && wait !== null && now - failed.at < wait.low ? "backoff" : null;
   };
   const order = (size: string): number => settings.sizes.indexOf(size);
-  const groupOf = (each: Wanted): number => each.line ?? Number.MAX_SAFE_INTEGER;
+  const groupOf = (each: Wanted): number => each.line ?? (each.leftover ? Number.MAX_SAFE_INTEGER : Number.MAX_SAFE_INTEGER - 1);
   wanted.sort(
     (a, b) =>
       groupOf(a) - groupOf(b) ||
@@ -562,8 +570,11 @@ export function plan(state: DispatchState, seen: Observation, config: DispatchCo
     else ranks[at] = { ...known, jobs: known.jobs + need };
   }
   const open: Wanted[] = [];
+  /** This value is `true` when a job of a run that is not a leftover gets no machine in this pass. */
+  let otherWork = false;
   for (const each of wanted) {
     const reason = block(each.run);
+    if (!each.leftover && (reason !== null || each.early > 0)) otherWork = true;
     if (reason !== null) {
       waits.push({ run: each.run, jobs: each.need, reason, text: WAIT_TEXT[reason] });
       continue;
@@ -576,6 +587,8 @@ export function plan(state: DispatchState, seen: Observation, config: DispatchCo
   let room = most - [...entries.values()].filter((entry) => entry.life.state !== "destroyed").length;
   for (const group of new Set(open.map(groupOf))) {
     const members = open.filter((each) => groupOf(each) === group);
+    // The leftovers are the last group. Thus each group before them has its machines, or its jobs wait for room.
+    if (members[0]?.leftover === true && otherWork) break;
     for (let turn = true; turn && room > 0; ) {
       turn = false;
       for (const each of members) {
@@ -587,9 +600,10 @@ export function plan(state: DispatchState, seen: Observation, config: DispatchCo
         turn = true;
       }
     }
+    if (members.some((each) => !each.leftover && each.need > 0)) otherWork = true;
   }
   for (const each of open) {
-    const reason = most < settings.capacity ? "slots" : "capacity";
+    const reason = each.leftover && otherWork ? "leftover" : most < settings.capacity ? "slots" : "capacity";
     if (each.need > 0) waits.push({ run: each.run, jobs: each.need, reason, text: WAIT_TEXT[reason] });
   }
 

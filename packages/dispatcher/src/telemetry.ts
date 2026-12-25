@@ -126,6 +126,12 @@ export const outcomeOf = (report: Pick<PassReport, "cut" | "failures">): PassOut
 /** This function gives the count of the queued jobs that got no machine in a pass. */
 const waitingJobs = (waits: readonly PlannedWait[]): number => waits.reduce((sum, wait) => sum + wait.jobs, 0);
 
+/** This function gives the waits of the runs that a pass holds back: their pull request is merged or closed, and other work waits. */
+const leftoversOf = (waits: readonly PlannedWait[]): readonly PlannedWait[] => waits.filter((wait) => wait.reason === "leftover");
+
+/** This function gives the id of each run that a pass holds back, for the log record of the pass. A run has its id one time. */
+export const leftoverRuns = (waits: readonly PlannedWait[]): string[] => [...new Set(leftoversOf(waits).map((wait) => String(wait.run.runId)))];
+
 /** This function gives the attributes of a report, for the span and for the log record of its pass. */
 export const reportAttributes = (report: Omit<PassReport, "lives" | "jobs">, machines: number, jobs: number): Attributes => ({
   [ATTRIBUTES.outcome]: outcomeOf(report),
@@ -137,6 +143,7 @@ export const reportAttributes = (report: Omit<PassReport, "lives" | "jobs">, mac
   "runner_dispatch.pass.removals": report.removals.length,
   "runner_dispatch.pass.adopted": report.adopted.length,
   "runner_dispatch.pass.waiting": waitingJobs(report.waits),
+  "runner_dispatch.pass.leftover": waitingJobs(leftoversOf(report.waits)),
   "runner_dispatch.pass.failures": report.failures.length,
   ...(report.first === undefined
     ? {}
@@ -247,7 +254,7 @@ export interface DispatchMetrics {
 }
 
 /** This table has each reason that queued jobs wait for. The gauge has a value for each one, thus a reason with no job goes back to 0. */
-const NO_WAITS: Readonly<Record<PlannedWait["reason"], number>> = Object.freeze({ trust: 0, label: 0, stop: 0, provider: 0, backoff: 0, capacity: 0, slots: 0, after: 0, claim: 0, arbiter: 0 });
+const NO_WAITS: Readonly<Record<PlannedWait["reason"], number>> = Object.freeze({ trust: 0, label: 0, stop: 0, provider: 0, backoff: 0, capacity: 0, slots: 0, after: 0, claim: 0, arbiter: 0, leftover: 0 });
 
 /** This list has the bounds of the time of a phase of a machine or of a job, in seconds. */
 const PHASE_BOUNDARIES = [5, 10, 20, 30, 60, 120, 300, 600, 1200, 1800, 3600, 7200];

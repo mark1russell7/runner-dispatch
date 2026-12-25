@@ -436,6 +436,7 @@ A host gives the dispatcher two ports. `JobSource` is the source of the jobs, fo
 - The plan removes a registration of a scope one time, also when each view of the scope shows it.
 - In a named scope, the plan keeps the registration of a machine whose repository has no view in the pass. The life of the machine decides at a later pass.
 - The runs get machines in turn, the oldest run first, to the capacity. The runs of [the first list](#the-first-list) go before them.
+- The runs of [a closed pull request](#the-runs-of-a-closed-pull-request) go after them.
 - The list `wanted` has each trusted run that wants a machine, in the order of the plan. It gives the rank, the count of machines and the line of the first list.
 
 A queued job that gets no machine in a pass is in the list `waits`, with one of these reasons:
@@ -448,7 +449,11 @@ A queued job that gets no machine in a pass is in the list `waits`, with one of 
 | `provider` | The provider gave no list of its machines. |
 | `backoff` | A machine of the run failed before a job, and the wait before the next request did not end. |
 | `capacity` | The dispatcher has its largest count of machines. |
+| `slots` | The dispatcher has a machine in each slot that the host grants, or it has no grant. |
 | `after` | The job did not wait for the time `after` of the settings. |
+| `claim` | A different dispatcher has the claim of the job. |
+| `arbiter` | The arbiter of the claims gave no answer. |
+| `leftover` | The pull request of the run is merged or closed, and other work waits. |
 
 ### The other dispatchers
 
@@ -529,6 +534,29 @@ The report of a pass has the list `wanted` of the plan. With the setting `firstF
 | `total` | The count of these machines from the start of the dispatcher. |
 | `bad` | The count of the bad lines of the file. |
 | `error` | The text of the error of the read, or `null`. |
+
+### The runs of a closed pull request
+
+GitHub does not cancel the queued runs of a pull request after its merge. These runs are old, thus they were the first in the order. New work then waited for results that no person reads.
+
+- A run whose pull request is merged or closed is the last in the order, after the runs that no line names.
+- Such a run gets no machine while a different run has a job that waits.
+- The job waits for the capacity, for a slot, for the time `after` or for a new try.
+- Its jobs are then in the list `waits` with the reason `leftover`. The queue of [the status](#the-status) names each such run with the text of the reason.
+- A job that the trust rules or the labels refuse does not hold such a run back. A job that a different dispatcher serves does not hold it back.
+- When no other work waits, the run gets its machines. The dispatcher cancels no run, and it ends no machine because of this rule.
+- A line of [the first list](#the-first-list) that names the run lifts the rule.
+- A workflow that starts when a pull request closes has the same state. Give it a line, or let it start from a push.
+
+The GitHub source gives the state in the field `request` of a run, with no other request and no other permission:
+
+| Value | Meaning |
+| --- | --- |
+| `open` | The answer for the run names an open pull request of its branch. |
+| `closed` | The answer names no open pull request. The request is merged or closed. |
+| No field | The run is from a different event or from a fork, or the source does not know the state. |
+
+A credential that cannot see the pull requests gets an empty list for each run. Thus the source uses the value `closed` only after it saw one open request in the repository. This memory is only in the process.
 
 ### The slots of a host
 
@@ -655,7 +683,7 @@ The method `status()` gives the record `dispatch-status/1`. It reads the memory 
 - The field `trust` of a runner tells why the policy trusts its run. It gives the entries of the trust rules that admit the repository, the event and the two actors.
 - The list `queue` has the queued jobs of the last pass that got no machine, by run, with the reason.
 - A run is held when its reason is in `HELD_REASONS`: `trust`, `label` or `stop`. A person must change a rule, a label or the switch.
-- A run with another reason waits. A later pass can give it a machine with no change.
+- A run with another reason waits. A later pass can give it a machine with no change. The run of a merged pull request has the reason `leftover`.
 - A held run of the reason `trust` has the rules that refuse it in its field `trust`.
 - The field `trust` is `null` when the last pass did not see the record of the run.
 - `statusOf` makes the same record from the trust rules, a memory and a last pass. `admissionOf` gives the answer for one run.
@@ -738,7 +766,7 @@ for (const change of note.changes) log(change.text);
 - `changes` has one record when an alarm starts and one when it stops. Thus an alarm of many hours gives one record, not one for each pass.
 - A runner that connects sets the count of `machines.unregistered` to 0. A machine that ends for another reason does not change the count.
 - The time of `jobs.starved` does not run while a machine does a job. Thus a job of two hours gives no alarm.
-- A job that waits because of the trust rules, its labels, the stop switch or `settings.after` does not count.
+- A job that waits because of the trust rules, its labels, the stop switch, `settings.after` or a closed pull request does not count.
 - The state is only in the process. After a new start, each alarm starts at 0.
 - `machineFacts` gives the ended machines, the first addresses and the traffic of one pass, for the metrics of a program.
 
@@ -788,6 +816,34 @@ starts.doubles; // [{ run, jobId: 7, starts: [{ dispatcher: "rda", machine: "rda
 - A record with no `epoch` cannot show that its life does not overlap. The count keeps its job, and the field `unproven` counts such jobs.
 - A record with no `jobId`, an adopted machine and a request that the provider did not make are not starts.
 - A record of a machine that two logs have counts one time.
+
+### The lost machines
+
+A machine can go away while it does a job. GitHub ends such a job some minutes later with the result `failure`. No step has a failure, and the job has no log. `lostMachines` finds these jobs in the jobs of a run and gives the probable cause of each. It is a function with no effect.
+
+```ts
+import { lostMachines, lostMachineText, machineJobsOfPages } from "@mark1russell7/runner-dispatch";
+
+const { jobs } = machineJobsOfPages([page]); // the answer of GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs
+const lost = lostMachines(jobs, { memoryOf: (job) => (job.name === "test" ? { peakMb: 7374, limitMb: 6144 } : undefined) });
+lost.map((each) => each.cause); // ["memory"]
+lost.map(lostMachineText);
+```
+
+The function uses the first rule that is true:
+
+| Cause | Rule |
+| --- | --- |
+| `network` | Machines of two hosts or more went away together: the network, or the power of the place. |
+| `power` | Two machines or more of one host went away together, and no other job of the host went on. |
+| `memory` | The job used more memory than its limit in an earlier run. |
+| `unknown` | No rule is true. The text gives the facts that are there. |
+
+- The cause is the most probable one, not a proof. Only the host has the log of its machine.
+- The time of a loss is `LOST_WAIT_MS` before the end of the job. Two machines went away together when their times are less than `SAME_LOSS_MS` apart.
+- The jobs do not have the memory. The caller gives it with `memoryOf`, for example from the records `machine-measure/1`.
+- The host of a runner is the prefix of its name. Give `hostOf` when one host has two dispatchers, or when one dispatcher has two hosts.
+- Give the pages of one run. A job that did not end is not in the list.
 
 ### The fake world
 

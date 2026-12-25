@@ -212,6 +212,45 @@ describe("createGitHubSource: the view", () => {
     ]);
   });
 
+  describe("the state of the pull request of a run", () => {
+    const pull = (runId: number, over: Record<string, unknown> = {}): Record<string, unknown> => runJson(runId, { event: "pull_request", head_branch: `b${runId}`, pull_requests: [], ...over });
+    const request = [{ number: 7 }];
+    const statesOf = async (source: JobSource): Promise<unknown> => (await source.view(REPO, [], signal)).runs.map((each) => [each.run.runId, each.request ?? "no state"]);
+
+    it("is open for a run with a request in its list, and closed for a run with an empty list", async () => {
+      const at = repository([pull(100), pull(101, { pull_requests: request }), pull(102, { event: "pull_request_target" })]);
+      expect(await statesOf(createGitHubSource({ api: at.api }))).toEqual([[100, "closed"], [101, "open"], [102, "closed"]]);
+    });
+
+    it("is not there for a run of a different event, for a fork and for an answer with no list", async () => {
+      const at = repository([
+        pull(100, { event: "push" }),
+        pull(101, { head_repository: { full_name: "evil/app" } }),
+        pull(102, { pull_requests: undefined }),
+        pull(103, { pull_requests: request }),
+        pull(104, { event: "workflow_dispatch", pull_requests: request }),
+      ]);
+      expect(await statesOf(createGitHubSource({ api: at.api }))).toEqual([[100, "no state"], [101, "no state"], [102, "no state"], [103, "open"], [104, "no state"]]);
+    });
+
+    it("is not there while the source saw no open request of the repository, thus a credential that sees no request holds no run back", async () => {
+      const runs = [pull(100), pull(101)];
+      const source = createGitHubSource({ api: repository(runs).api });
+      expect(await statesOf(source)).toEqual([[100, "no state"], [101, "no state"]]);
+      // A completed run with an open request also shows that the credential sees the requests. The source keeps this fact.
+      runs.push(pull(99, { status: "completed", pull_requests: request }));
+      expect(await statesOf(source)).toEqual([[100, "closed"], [101, "closed"]]);
+      runs.pop();
+      expect(await statesOf(source)).toEqual([[100, "closed"], [101, "closed"]]);
+    });
+
+    it("comes from the answers of the view, with no other request", async () => {
+      const at = repository([pull(100), pull(101, { pull_requests: request })]);
+      await createGitHubSource({ api: at.api }).view(REPO, [], signal);
+      expect(at.requests.length).toBe(OPEN_RUN_STATUSES.length + 1 + 2 + 1);
+    });
+  });
+
   it("keeps a run of two lists one time, with its newest try", async () => {
     const at = repository([runJson(100), runJson(100, { status: "in_progress", run_attempt: 2 }), runJson(100, { status: "waiting" })]);
     const view = await createGitHubSource({ api: at.api }).view(REPO, [], signal);
@@ -988,6 +1027,39 @@ describe("the GitHub source on a fake world: a partial list of jobs", () => {
       ["destroy-asked", name],
     ]);
     expect(world.machines()).toEqual([]);
+  });
+});
+
+describe("the GitHub source on a fake world: the run of a merged request", () => {
+  it("waits behind newer work, keeps its place in the queue view with its reason, and ends after the other work", async () => {
+    const clock = fakeClock(0);
+    const world = fakeWorld({ clock, times: WORLD });
+    const dispatcher = createDispatcher({
+      rules: RULES,
+      times: TIMES,
+      settings: { ...SETTINGS, capacity: 1 },
+      source: createGitHubSource({ api: fakeGitHubApi(world).api }),
+      provider: world.provider,
+      now: () => clock.now(),
+      suffix: countingSuffix(),
+      stopped: () => false,
+    });
+    const add = (runId: number, headBranch: string): readonly number[] => world.addRun(runRecord(runId, { event: "pull_request", headBranch }), [{ labels: [`run-${runId}-1`], duration: 1000 }]);
+    const [old] = add(100, "merged");
+    add(101, "one");
+    add(102, "two");
+    world.closeRequest(REPO, "merged");
+    await dispatcher.pass(signal);
+    expect(dispatcher.status().runners.map((each) => each.run.runId)).toEqual([101]);
+    expect(dispatcher.status().queue.map((each) => [each.run.runId, each.reason, each.held, each.queued])).toContainEqual([100, "leftover", false, [old]]);
+    expect(dispatcher.status().queue.find((each) => each.run.runId === 100)?.text).toBe("The pull request of the run is merged or closed. The run gets a machine when no other work waits.");
+    while (clock.now() < 120_000) {
+      await clock.advance(5000);
+      await dispatcher.pass(signal);
+    }
+    const starts = world.events().filter((event) => event.kind === "job-started").map((event) => event.name.split("-")[1]);
+    expect(starts).toEqual(["101", "102", "100"]);
+    expect(world.jobs().map((job) => job.result)).toEqual(["success", "success", "success"]);
   });
 });
 

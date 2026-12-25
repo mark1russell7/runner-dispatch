@@ -26,6 +26,12 @@ export interface SourceJob extends JobRecord {
   readonly name?: string;
 }
 
+/**
+ * This type is the state of the pull request of a run, as the source shows it.
+ * `closed` tells that no open request has the branch of the run: the request is merged or closed.
+ */
+export type RequestState = "open" | "closed";
+
 /** This record is one run that is not completed, with its jobs. */
 export interface SourceRun {
   /** This field is the record that the source keeps of the run. */
@@ -37,6 +43,11 @@ export interface SourceRun {
    * The dispatcher ends no machine from such a list, and the measures end no record of a job from it.
    */
   readonly partial?: boolean;
+  /**
+   * This optional field is the state of the pull request of the run. It is absent for a run of a different event, and when the source does not know the state.
+   * The dispatcher gives a run with the state `closed` no machine while other work waits. It does not cancel the run.
+   */
+  readonly request?: RequestState;
 }
 
 /** This record is one runner registration of a repository or of an organization. */
