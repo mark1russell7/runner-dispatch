@@ -41,7 +41,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@mark1russell7/cue": "^6.0.0",
+    "@mark1russell7/cue": "^7.0.0",
     "@mark1russell7/rigor-chaos": "^0.5.0",
     "@mark1russell7/rigor-generators": "^0.2.10",
     "@mark1russell7/rigor-proxy": "^0.5.3",
