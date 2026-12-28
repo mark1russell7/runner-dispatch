@@ -1,4 +1,4 @@
-import { DISPATCH_STATUS_FORMAT, type DispatchSettings, type DispatchStatus, type MachineTimes, type RunRecord, type TrustRules } from "@mark1russell7/runner-dispatch";
+import { DISPATCH_STATUS_FORMAT, type DispatchSettings, type DispatchStatus, type MachineTimes, type RunRecord, type TrustRules, type WaitReason } from "@mark1russell7/runner-dispatch";
 import { countingSuffix, fakeWorld } from "@mark1russell7/runner-dispatch/testing";
 import { callerOf, metricsInterceptor, tracingInterceptor, type InvocationSpan } from "@procedures/client";
 import { fakeClock } from "@mark1russell7/service/testing";
@@ -77,6 +77,13 @@ describe("the procedure dispatcher.status", () => {
   it("refuses an input with a field", async () => {
     const { dispatcher } = await twoPasses();
     await expect(callerOf(dispatcherModule(dispatcher))([...STATUS_PATH], { machine: "rd-1" })).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+  });
+
+  it("gives a queue with each reason of a wait", async () => {
+    const reasons: Readonly<Record<WaitReason, true>> = { trust: true, label: true, stop: true, provider: true, backoff: true, capacity: true, slots: true, after: true, claim: true, arbiter: true, leftover: true };
+    const queue = (Object.keys(reasons) as WaitReason[]).map((reason) => ({ run: { repository: REPO, runId: 100, runAttempt: 1 }, jobs: 1, queued: [1], reason, held: false, text: "", trust: null }));
+    const call = callerOf(dispatcherModule({ status: () => ({ format: DISPATCH_STATUS_FORMAT, at: 0, stopped: false, runners: [], queue }) }));
+    expect((await call<DispatchStatus>([...STATUS_PATH], {})).queue).toEqual(queue);
   });
 
   it("refuses a status that is not a record dispatch-status/1", async () => {

@@ -86,6 +86,7 @@ export type {
   ProviderMachine,
   Traffic,
   RepositoryView,
+  RequestState,
   RunnerRegistration,
   RunnerRequest,
   SourceJob,
@@ -220,6 +221,20 @@ export {
   type RunnerKinds,
   type TimeComparison,
 } from "./compare.ts";
+export {
+  isLostJob,
+  LOST_WAIT_MS,
+  lostMachines,
+  lostMachineText,
+  machineJobsOfPages,
+  SAME_LOSS_MS,
+  type JobMemory,
+  type LostCause,
+  type LostMachine,
+  type LostMachineFacts,
+  type MachineJob,
+  type MachineJobsReading,
+} from "./lost-machines.ts";
 export {
   countDoubleStarts,
   lifetimeOf,

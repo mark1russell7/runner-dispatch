@@ -61,7 +61,10 @@ export interface AlarmNote {
   readonly changes: readonly AlarmChange[];
 }
 
-/** This list has the reasons of the waits that a working dispatcher ends. The other reasons are a decision: the trust rules, the labels, the stop switch or a peer. */
+/**
+ * This list has the reasons of the waits that a working dispatcher ends.
+ * The other reasons are a decision: the trust rules, the labels, the stop switch, a peer or a closed pull request.
+ */
 const DEMAND: readonly WaitReason[] = ["provider", "backoff", "capacity", "slots", "arbiter"];
 
 const TEXT: Readonly<Record<AlarmKind, (value: number, threshold: number) => string>> = {

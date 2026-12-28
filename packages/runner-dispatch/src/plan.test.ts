@@ -235,6 +235,106 @@ describe("plan: the requests for machines", () => {
   });
 });
 
+describe("plan: the runs of a closed pull request", () => {
+  /** This function gives a run with a count of queued jobs and the state of its pull request. */
+  const queue = (runId: number, request?: "open" | "closed", jobs = 1): SourceRun => ({
+    ...run(Array.from({ length: jobs }, (_, index) => job("queued", { jobId: runId * 10 + index, runId })), runId),
+    ...(request === undefined ? {} : { request }),
+  });
+  const planOf = (runs: readonly SourceRun[], capacity: number, settings: Partial<DispatchSettings> = {}, facts: Facts = {}, state: DispatchState = EMPTY_STATE, text = ""): Plan =>
+    plan(state, { ...seen({ runs, ...facts }), first: parseFirstList(text).entries }, { ...CONFIG, settings: { ...SETTINGS, capacity, ...settings } });
+  const made = (result: Plan): readonly number[] => result.makes.map((each) => each.run.runId);
+  const waits = (result: Plan): readonly (readonly [number, number, string])[] => result.waits.map((each) => [each.run.runId, each.jobs, each.reason]);
+
+  it("gives the machine to newer work first, and names the old run that it holds back, with the reason", () => {
+    const result = planOf([queue(100, "closed"), queue(101, "open"), queue(102)], 1);
+    expect(made(result)).toEqual([101]);
+    expect(result.waits).toEqual([
+      { run: { ...KEY, runId: 102 }, jobs: 1, reason: "capacity", text: "The dispatcher has its largest count of machines." },
+      { run: KEY, jobs: 1, reason: "leftover", text: "The pull request of the run is merged or closed. The run gets a machine when no other work waits." },
+    ]);
+    expect(result.wanted.map((each) => [each.run.runId, each.rank])).toEqual([[101, 1], [102, 2], [100, 3]]);
+  });
+
+  it("gives a machine to such a run when each other job has its machine, and never cancels it", () => {
+    const result = planOf([queue(100, "closed", 2), queue(101, "open", 2)], 3);
+    expect(made(result)).toEqual([101, 101, 100]);
+    // No other work waits, thus the last job waits only for room.
+    expect(waits(result)).toEqual([[100, 1, "capacity"]]);
+    expect(made(planOf([queue(100, "closed")], 1))).toEqual([100]);
+  });
+
+  it("keeps the order of the run id for a run with an open request and for a run with no known state", () => {
+    expect(made(planOf([queue(102), queue(101, "open"), queue(100)], 2))).toEqual([100, 101]);
+  });
+
+  it("holds such a run back while other work waits for its time, and leaves the machine free", () => {
+    const first = planOf([queue(101, "open")], 2, { after: 30 });
+    const result = planOf([queue(100, "closed"), queue(101, "open")], 2, { after: 30 }, { now: 1000 }, { ...first.state, queued: [...(first.state.queued ?? []), { run: KEY, jobId: 1000, at: -60_000 }] });
+    expect(made(result)).toEqual([]);
+    expect(waits(result)).toEqual([[101, 1, "after"], [100, 1, "leftover"]]);
+  });
+
+  it("holds such a run back while other work waits after a failure", () => {
+    const failures: RunFailures[] = [{ run: { ...KEY, runId: 101 }, count: 1, at: 0 }];
+    expect(waits(planOf([queue(100, "closed"), queue(101)], 2, {}, { now: 1000 }, { lives: [], failures }))).toEqual([[101, 1, "backoff"], [100, 1, "leftover"]]);
+  });
+
+  it("does not hold such a run back for a run that the policy or the labels refuse", () => {
+    const fork: SourceRun = { ...queue(101), run: runRecord(101, { headRepository: "evil/app" }) };
+    const gpu = run([job("queued", { jobId: 9, runId: 102, labels: ["run-102-1", "gpu"] })], 102);
+    const result = planOf([queue(100, "closed"), fork, gpu], 1);
+    expect(made(result)).toEqual([100]);
+    expect(waits(result)).toEqual([[101, 1, "trust"], [102, 1, "label"]]);
+  });
+
+  it("gives such a run its place in the first list when a line names it", () => {
+    const result = planOf([queue(100, "closed"), queue(101)], 1, {}, {}, EMPTY_STATE, `${REPO} run:100`);
+    expect(made(result)).toEqual([100]);
+    expect(waits(result)).toEqual([[101, 1, "capacity"]]);
+    // The line also lifts the hold while other work waits after a failure.
+    const failures: RunFailures[] = [{ run: { ...KEY, runId: 101 }, count: 1, at: 0 }];
+    expect(made(planOf([queue(100, "closed"), queue(101)], 2, {}, { now: 1000 }, { lives: [], failures }, `${REPO} run:100`))).toEqual([100]);
+  });
+
+  it("ends no machine of such a run, when the machine waits for its job and when it does a job", () => {
+    const lives = [life(A, "made"), life(B, "busy")];
+    const own: SourceRun = { ...run([job("queued"), job("in_progress", { jobId: 2, runner: B })]), request: "closed" };
+    const result = planOf([own, queue(102)], 2, {}, { machines: [listed(A), listed(B)], runners: [runner(A), runner(B, { online: true, busy: true })] }, memory(...lives));
+    expect(result.destroys).toEqual([]);
+    expect(states(result)).toEqual({ [A]: "made", [B]: "busy" });
+  });
+
+  it("gives no machine to such a run while other work waits, and changes nothing for the other work, for each queue", () => {
+    const specs = fc.uniqueArray(
+      fc.record({ runId: fc.integer({ min: 100, max: 112 }), request: fc.constantFrom("open", "closed", undefined), jobs: fc.integer({ min: 1, max: 3 }), failed: fc.boolean() }),
+      { maxLength: 7, selector: (each) => each.runId },
+    );
+    let held = 0;
+    let served = 0;
+    fc.assert(
+      fc.property(specs, fc.integer({ min: 1, max: 9 }), (each, capacity) => {
+        const failures: RunFailures[] = each.filter((spec) => spec.failed).map((spec) => ({ run: { ...KEY, runId: spec.runId }, count: 1, at: 0 }));
+        const at = (list: typeof each): Plan => planOf(list.map((spec) => queue(spec.runId, spec.request, spec.jobs)), capacity, {}, { now: 1000 }, { lives: [], failures });
+        const closed = new Set(each.filter((spec) => spec.request === "closed").map((spec) => spec.runId));
+        const result = at(each);
+        const other = at(each.filter((spec) => spec.request !== "closed"));
+        expect(made(result).filter((runId) => !closed.has(runId))).toEqual(made(other));
+        const old = made(result).filter((runId) => closed.has(runId)).length;
+        if (other.waits.length > 0) expect(old).toBe(0);
+        for (const wait of result.waits) if (wait.reason === "leftover") expect([closed.has(wait.run.runId), other.waits.length > 0]).toEqual([true, true]);
+        // Each job has a machine or a reason to wait.
+        const jobs = each.reduce((sum, spec) => sum + spec.jobs, 0);
+        expect(result.makes.length + result.waits.reduce((sum, wait) => sum + wait.jobs, 0)).toBe(jobs);
+        if (old > 0) served += 1;
+        if (result.waits.some((wait) => wait.reason === "leftover")) held += 1;
+      }),
+      { seed: 1225, numRuns: 500 },
+    );
+    expect([held > 20, served > 20]).toEqual([true, true]);
+  });
+});
+
 describe("plan: the first list", () => {
   /** This function gives a run with a count of queued jobs, on the branch `b<id>` or on the branch of the test. */
   const queue = (runId: number, jobs = 1, over: Partial<RunRecord> = {}): SourceRun =>

@@ -13,7 +13,7 @@ import { logs, SeverityNumber, type Attributes } from "@opentelemetry/api";
 import type { AppCheck } from "./app-credential.ts";
 import { GITHUB_ATTRIBUTES, type GitHubWait } from "./github-calls.ts";
 import type { RoundResult } from "./index.ts";
-import { METER_NAME, outcomeOf, reportAttributes } from "./telemetry.ts";
+import { leftoverRuns, METER_NAME, outcomeOf, reportAttributes } from "./telemetry.ts";
 
 /** This record is one line of the log of a program. No line has a secret or a one-job configuration. */
 export type LogLine =
@@ -90,6 +90,7 @@ function contentOf(line: LogLine): Content | null {
           "runner_dispatch.pass.made.names": report.made.map((each) => each.name),
           "runner_dispatch.pass.destroys.names": [...report.destroys],
           "runner_dispatch.pass.failures.texts": failed,
+          "runner_dispatch.pass.leftover.runs": leftoverRuns(report.waits),
           ...(report.first === undefined || report.first.error === null ? {} : { "runner_dispatch.pass.first.error": report.first.error }),
         },
       };
