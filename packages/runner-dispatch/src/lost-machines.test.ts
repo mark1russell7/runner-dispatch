@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { isLostJob, LOST_WAIT_MS, lostMachines, lostMachineText, machineJobsOfPages, SAME_LOSS_MS, type JobMemory, type MachineJob } from "./lost-machines.ts";
 
@@ -98,7 +98,7 @@ describe("lostMachines", () => {
     expect(one).toMatchObject([{ cause: "power", why: "2 machines of the host node-1 went away at the same time, and no job of the host went on" }, { cause: "power" }]);
   });
 
-  it("gives one record for each lost job in its order, and a time in the job, for each run", () => {
+  it("gives one record for each lost job in its order, and a time in the job, for each run", async () => {
     const row = fc.record({
       name: fc.constantFrom("a", "b", "c", "d"),
       runner: fc.constantFrom("rda-1-1-00000001", "rda-1-1-00000002", "rdb-1-1-00000003", "other"),
@@ -108,7 +108,7 @@ describe("lostMachines", () => {
       steps: fc.array(fc.constantFrom("success", "failure", null), { maxLength: 3 }),
     });
     const causes = new Set<string>();
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(row, { maxLength: 6 }), fc.option(fc.integer({ min: 1, max: 9 }), { nil: undefined }), (rows, peakMb) => {
         const jobs: readonly MachineJob[] = rows.map(({ time, ...rest }) => ({ ...rest, completed: rest.started + time }));
         const found = lostMachines(jobs, { memoryOf: () => (peakMb === undefined ? undefined : { peakMb, limitMb: 5 }) });

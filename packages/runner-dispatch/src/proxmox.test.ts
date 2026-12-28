@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { checkSettingsDocument, parseCheckSettings, type CheckSettings } from "./check.ts";
 import type { TrustRules } from "./policy.ts";
@@ -113,10 +113,10 @@ describe("machineDescription and parseMachineDescription", () => {
     expect(parseMachineDescription(`${text}\n`)).toEqual(machine);
   });
 
-  it("read back each valid record", () => {
+  it("read back each valid record", async () => {
     const name = fc.stringMatching(/^[a-z][a-z0-9-]{0,40}[a-z0-9]$/);
     const id = fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER });
-    fc.assert(
+    await fc.assert(
       fc.property(name, id, id, (each, runId, runAttempt) => {
         const value: MachineRecord = { name: each, size: "small", repository: "octo/app", runId, runAttempt };
         expect(parseMachineDescription(machineDescription(value))).toEqual(value);
@@ -150,11 +150,11 @@ describe("machineDescription and parseMachineDescription", () => {
 });
 
 describe("checkSettingsDocument", () => {
-  it("gives a document that parseCheckSettings reads back to the same settings", () => {
+  it("gives a document that parseCheckSettings reads back to the same settings", async () => {
     const text = fc.stringMatching(/^[a-z][a-z0-9]{0,8}$/);
     const repository = fc.tuple(text, text).map(([owner, name]) => `${owner}/${name}`);
     const id = fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER });
-    fc.assert(
+    await fc.assert(
       fc.property(fc.uniqueArray(repository, { minLength: 1, maxLength: 4 }), id, id, (repositories, runId, runAttempt) => {
         const settings: CheckSettings = {
           rules: { repositories, events: ["push"], actors: ["octo"] },
@@ -216,9 +216,9 @@ describe("machineMac, macPrefixProblem and withMac", () => {
     expect(() => machineMac(PREFIX, 9001.5)).toThrow(RangeError);
   });
 
-  it("give two VMIDs that differ by less than 2^24 two different unicast addresses of the prefix", () => {
+  it("give two VMIDs that differ by less than 2^24 two different unicast addresses of the prefix", async () => {
     const span = 0x1000000;
-    fc.assert(
+    await fc.assert(
       fc.property(fc.integer({ min: 100, max: 999_999_999 - span }), fc.integer({ min: 1, max: span - 1 }), (vmid, step) => {
         const one = machineMac(PREFIX, vmid);
         const two = machineMac(PREFIX, vmid + step);
@@ -582,7 +582,7 @@ describe("the property of the provider", () => {
 
   it("keeps each configuration in its own machine, touches only its own VMs, and ends with an empty pool", async () => {
     await fc.assert(
-      fc.asyncProperty(fc.array(action, { maxLength: 40 }), fc.integer({ min: 1, max: 3 }), async (actions, boot) => {
+      fc.property(fc.array(action, { maxLength: 40 }), fc.integer({ min: 1, max: 3 }), async (actions, boot) => {
         const s = setup({ ticks: { clone: 2, start: 1, stop: 1, delete: 1, boot } });
         s.fake.occupy(FOREIGN, NODE, true);
         s.fake.occupy(OUTSIDE, NODE, false);

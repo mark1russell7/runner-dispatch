@@ -1,6 +1,6 @@
 import { fakeClock, type FakeClock } from "@mark1russell7/algebra/clock";
 import { replay, type Transition } from "@mark1russell7/algebra/replay";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { createDispatcher, type Dispatcher, type DispatcherOptions, type PassReport } from "./dispatcher.ts";
 import { countDoubleStarts } from "./double-starts.ts";
@@ -1175,7 +1175,7 @@ describe("a dispatcher on a fake world: each scenario", () => {
 
   it("does each served job of a trusted run one time when no request fails, also after a new start", async () => {
     await fc.assert(
-      fc.asyncProperty(scenario, async (given) => {
+      fc.property(scenario, async (given) => {
         const { at, calm } = await play({ ...given, faults: [] }, null);
         expect(calm).toBe(true);
         expectSafe(given, at);
@@ -1197,7 +1197,7 @@ describe("a dispatcher on a fake world: each scenario", () => {
 
   it("ends each served job and keeps no machine and no registration after the requests stop to fail", async () => {
     await fc.assert(
-      fc.asyncProperty(scenario, async (given) => {
+      fc.property(scenario, async (given) => {
         const { at, calm } = await play(given, null);
         expect(calm).toBe(true);
         expectSafe(given, at);
@@ -1221,7 +1221,7 @@ describe("a dispatcher on a fake world: each scenario", () => {
 
   it("makes no machine after the pass that reads the stop switch on, and keeps no machine", async () => {
     await fc.assert(
-      fc.asyncProperty(scenario, fc.integer({ min: 0, max: 80 }), async (given, seconds) => {
+      fc.property(scenario, fc.integer({ min: 0, max: 80 }), async (given, seconds) => {
         const { at, calm, stopPass } = await play(given, seconds * 1000);
         expect(calm).toBe(true);
         expectSafe(given, at);
@@ -1240,7 +1240,7 @@ describe("a dispatcher on a fake world: each scenario", () => {
 
   it("asks the provider in the stop pass to destroy each machine, when no request fails", async () => {
     await fc.assert(
-      fc.asyncProperty(scenario, fc.integer({ min: 0, max: 80 }), async (given, seconds) => {
+      fc.property(scenario, fc.integer({ min: 0, max: 80 }), async (given, seconds) => {
         const { at, stopPass } = await play({ ...given, faults: [], restarts: [] }, seconds * 1000);
         const stop = at.reports.find(({ report }) => report.at === stopPass)?.report;
         const asked = new Set(at.world.events().filter((event) => event.kind === "destroy-asked" && event.at <= (stopPass ?? 0)).map((event) => event.name));

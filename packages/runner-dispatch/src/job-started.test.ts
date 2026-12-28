@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { CHECK_SETTINGS_FORMAT, checkJob, parseCheckSettings } from "./check.ts";
 import { jobStarted } from "./job-started.ts";
@@ -172,7 +172,7 @@ describe("jobStarted", () => {
     }
   });
 
-  it("gives the answer of the check, one line for each reason", () => {
+  it("gives the answer of the check, one line for each reason", async () => {
     const job = fc.record({
       GITHUB_REPOSITORY: fc.constantFrom(...REPOSITORIES),
       GITHUB_RUN_ID: fc.constantFrom("77", "78", "0", "x"),
@@ -203,7 +203,7 @@ describe("jobStarted", () => {
       }),
     });
     let passes = 0;
-    fc.assert(
+    await fc.assert(
       fc.property(job, document, given, (variables, eventDocument, settingsDocument) => {
         const parsed = parseCheckSettings(settingsDocument);
         if (!parsed.ok) throw new Error("The generated settings are not valid.");
@@ -230,7 +230,7 @@ describe("jobStarted", () => {
     expect(passes).toBeGreaterThan(0);
   });
 
-  it("shows only which rules refused a job, and no entry of the trust rules", () => {
+  it("shows only which rules refused a job, and no entry of the trust rules", async () => {
     const rules = fc.record({
       format: fc.constant(TRUST_RULES_FORMAT),
       repositories: fc.subarray([...REPOSITORIES]),
@@ -245,7 +245,7 @@ describe("jobStarted", () => {
     });
     const refused = (lines: readonly string[]): string[] => lines.slice(1).map((line) => line.slice(0, line.indexOf(":")));
     let compared = 0;
-    fc.assert(
+    await fc.assert(
       fc.property(job, rules, rules, (variables, first, second) => {
         const answer = (listed: unknown): { code: number; lines: readonly string[] } =>
           jobStarted(
@@ -271,12 +271,12 @@ describe("jobStarted", () => {
     expect(result.lines.join("\n")).not.toMatch(/hidden/);
   });
 
-  it("writes each value from outside in one line of printable characters", () => {
+  it("writes each value from outside in one line of printable characters", async () => {
     const value = fc.oneof(
       fc.string({ unit: "binary", maxLength: 300 }),
       fc.constantFrom("octo/app\n::error::text", "\r\n##[error]text", "::add-mask::mark", "mark\u001b[2K", "octo/app "),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(value, value, value, value, (a, b, c, d) => {
         const variables = {
           ...environment,
@@ -293,13 +293,13 @@ describe("jobStarted", () => {
     );
   });
 
-  it("does not throw, and does not let a job start, for a value of each type", () => {
+  it("does not throw, and does not let a job start, for a value of each type", async () => {
     const read = fc.oneof(
       fc.constant(noRead),
       fc.anything().map((value) => () => value as string),
       fc.json().map((text) => () => text),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(fc.anything(), fc.anything(), read, (args, variables, given) => {
         for (const result of [
           jobStarted(args as string[], variables as typeof environment, given),

@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { StopSignal } from "./ports.ts";
 import { createProxmoxProvider, DELIVERED_TAG, type ProxmoxApi, type ProxmoxMethod, type ProxmoxRequest } from "./proxmox.ts";
@@ -269,7 +269,7 @@ describe("createProxmoxClient", () => {
     const part = fc.string({ minLength: 1, maxLength: 12, unit: "grapheme" }).filter((text) => /^[^\s/?#]+$/.test(text) && text !== "." && text !== "..");
     const value = fc.oneof(fc.string({ maxLength: 40, unit: "grapheme" }), fc.integer(), fc.double({ noNaN: true, noDefaultInfinity: true }));
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom<ProxmoxMethod>("GET", "POST", "PUT", "DELETE"),
         fc.array(part, { minLength: 1, maxLength: 5 }),
         fc.dictionary(fc.string({ minLength: 1, maxLength: 10, unit: "grapheme" }), value, { maxKeys: 5 }),
@@ -296,7 +296,7 @@ describe("createProxmoxClient", () => {
     const unit = fc.integer({ min: 0, max: 0xffff }).map((code) => String.fromCharCode(code));
     const text = fc.string({ maxLength: 24, unit });
     await fc.assert(
-      fc.asyncProperty(fc.dictionary(fc.string({ minLength: 1, maxLength: 8, unit }), text, { maxKeys: 4 }), async (parameters) => {
+      fc.property(fc.dictionary(fc.string({ minLength: 1, maxLength: 8, unit }), text, { maxKeys: 4 }), async (parameters) => {
         const wire = recorder(okReply(null));
         await clientOn(wire.transport).request(request("POST", "/nodes/pve1/qemu", parameters), SIGNAL);
         const sorted = Object.keys(parameters)

@@ -4,7 +4,7 @@
  */
 import { seedOf } from "@mark1russell7/rigor-generators";
 import type { AlarmNote } from "@mark1russell7/runner-dispatch";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAlarmPush, PUSH_RETRY_MS } from "./push.ts";
 
@@ -22,7 +22,7 @@ const pass = fc.record({
 describe("createAlarmPush", () => {
   it("sends the text of each start until a server takes it, at most one time in each wait, and nothing after that", async () => {
     await fc.assert(
-      fc.asyncProperty(fc.array(pass, { maxLength: 30 }), async (passes) => {
+      fc.property(fc.array(pass, { maxLength: 30 }), async (passes) => {
         let takes = true;
         const sent: string[] = [];
         vi.stubGlobal("fetch", (_url: string, init: { body: string }) => {
