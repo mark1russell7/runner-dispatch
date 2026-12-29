@@ -1,5 +1,5 @@
 import { dirname } from "node:path";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { CONFIGURATION_READS, idleStop, MACHINE_LAYOUT, type MachinePorts, startRunner } from "./machine.ts";
 import { MACHINE_FILES } from "./proxmox.ts";
@@ -126,7 +126,7 @@ describe("startRunner", () => {
       fc.string({ minLength: 1, maxLength: 200, unit: "binary" }).filter((text) => !text.endsWith("\n")),
     );
     await fc.assert(
-      fc.asyncProperty(configuration, async (text) => {
+      fc.property(configuration, async (text) => {
         const m = machine({ ...ready, [MACHINE_LAYOUT.configuration]: text });
         expect(await startRunner(MACHINE_LAYOUT, m.ports)).toBe(0);
         expect(m.started).toEqual([runnerArgv(text)]);

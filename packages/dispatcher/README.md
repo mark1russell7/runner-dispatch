@@ -202,7 +202,9 @@ After a refusal, or when no call is left, the client sends nothing until the tim
 ### The spans and the log records
 
 - Each pass has the span `runner_dispatch.pass`. It is the root of a trace, and it has the counts of the report.
-- Under it, each request of the pass has a span, for example `runner_dispatch.make`. The [README of the library](../runner-dispatch/README.md#the-spans-of-a-pass) lists them.
+- The attribute `runner_dispatch.pass.leftover` is the count of the jobs that wait because their pull request is merged or closed.
+- The log record of the pass has the ids of these runs in `runner_dispatch.pass.leftover.runs`. A change of these runs gives a line `pass`.
+- Under the span of the pass, each request has a span, for example `runner_dispatch.make`. The [README of the library](../runner-dispatch/README.md#the-spans-of-a-pass) lists them.
 - Under a request, each HTTP exchange with GitHub or Proxmox VE has a CLIENT span. No header and no body goes into a span.
 - The program sends no trace header to GitHub or Proxmox VE.
 - A pass that is cut or has a failed request sets the status of its span to `ERROR`.
@@ -725,6 +727,22 @@ node src/measures-bin.ts --compare one-job,stays 100.json 101.json > comparison.
 - The exit code 4 tells that there is no pair.
 
 The procedure `measures.compareRunners` gives the same comparison in one typed call. Its input is the pages and the two labels.
+
+### The machines that went away
+
+The procedure `measures.lostMachines` gives each machine that went away in a run, with its probable cause and a text for a report. [The README of the library](../runner-dispatch/README.md#the-lost-machines) has the rules of the cause.
+
+```ts
+import { callerOf } from "@procedures/client";
+import { measuresModule } from "./src/double-starts.ts";
+import { LOST_MACHINES_PATH } from "./src/lost-machines.ts";
+
+const { lost } = await callerOf(measuresModule())([...LOST_MACHINES_PATH], { pages: [page], memory: [{ job: "test", peakMb: 7374, limitMb: 6144 }] });
+```
+
+- The input `pages` has the pages of the jobs of one run.
+- The input `memory` has the memory of the jobs from an earlier run. It is optional.
+- The field `jobs` of the output is the count of the jobs that the procedure used. A value of 0 tells that the pages show nothing.
 
 ### The live count of the double starts
 

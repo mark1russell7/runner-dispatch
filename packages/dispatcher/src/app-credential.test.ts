@@ -8,7 +8,7 @@ import { fakeClock } from "@mark1russell7/service/testing";
 import { context } from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import type { RestReply } from "@procedures/gh";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { appJwt, isAppKey, KEY_BITS_MIN, neededPermissions, readAppKey, routedGitHubApi, type GitHubApp } from "./app-credential.ts";
 import { appKeys, EPOCH, fakeAppServer, TOKEN_LIFE_MS, type FakeAppOptions, type FakeInstallation } from "./app-fake.ts";
@@ -168,7 +168,7 @@ describe("the token of an installation", () => {
       fc.record({ kind: fc.constant("revoke" as const) }),
     );
     await fc.assert(
-      fc.asyncProperty(fc.array(step, { maxLength: 8 }), async (steps) => {
+      fc.property(fc.array(step, { maxLength: 8 }), async (steps) => {
         const at = world();
         let reasons = 1;
         let refused = 0;

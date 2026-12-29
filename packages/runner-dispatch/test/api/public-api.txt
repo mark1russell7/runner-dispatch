@@ -58,6 +58,7 @@ JOB_MEASURE_FORMAT: build/index.d.ts#JOB_MEASURE_FORMAT
 type JobCheck: build/ports.chunk.d.ts#JobCheck
 type JobEnvironment: build/ports.chunk.d.ts#JobEnvironment
 type JobMeasure: build/index.d.ts#JobMeasure
+type JobMemory: build/index.d.ts#JobMemory
 type JobMemorySummary: build/index.d.ts#JobMemorySummary
 type JobRecord: build/ports.chunk.d.ts#JobRecord
 type JobSight: build/index.d.ts#JobSight
@@ -69,12 +70,16 @@ type JobStatus: build/ports.chunk.d.ts#JobStatus
 type JobSummary: build/index.d.ts#JobSummary
 type JobsReading: build/index.d.ts#JobsReading
 LEASE_PAST_STORES_MAX: build/index.d.ts#LEASE_PAST_STORES_MAX
+LOST_WAIT_MS: build/index.d.ts#LOST_WAIT_MS
 type LastPass: build/index.d.ts#LastPass
 type LeaseNumber: build/index.d.ts#LeaseNumber
 type LeaseOrder: build/index.d.ts#LeaseOrder
 type LeaseReport: build/index.d.ts#LeaseReport
 type LifeStep: build/index.d.ts#LifeStep
 type LongestLife: build/index.d.ts#LongestLife
+type LostCause: build/index.d.ts#LostCause
+type LostMachine: build/index.d.ts#LostMachine
+type LostMachineFacts: build/index.d.ts#LostMachineFacts
 MACHINE_ACTIONS: build/index.d.ts#MACHINE_ACTIONS
 MACHINE_EVENTS: build/index.d.ts#MACHINE_EVENTS
 MACHINE_LIFECYCLE: build/index.d.ts#MACHINE_LIFECYCLE
@@ -91,6 +96,8 @@ type MachineEvent: build/index.d.ts#MachineEvent
 type MachineFacts: build/index.d.ts#MachineFacts
 type MachineFirstAddress: build/index.d.ts#MachineFirstAddress
 type MachineHostPeak: build/index.d.ts#MachineHostPeak
+type MachineJob: build/index.d.ts#MachineJob
+type MachineJobsReading: build/index.d.ts#MachineJobsReading
 type MachineLife: build/index.d.ts#MachineLife
 type MachineMeasure: build/index.d.ts#MachineMeasure
 type MachineMemory: build/ports.chunk.d.ts#MachineMemory
@@ -140,6 +147,7 @@ type Refusal: build/ports.chunk.d.ts#Refusal
 type RefusalRule: build/ports.chunk.d.ts#RefusalRule
 type RepositoryObservation: build/index.d.ts#RepositoryObservation
 type RepositoryView: build/ports.chunk.d.ts#RepositoryView
+type RequestState: build/ports.chunk.d.ts#RequestState
 type RunFailures: build/index.d.ts#RunFailures
 type RunKey: build/ports.chunk.d.ts#RunKey
 type RunLabelParts: build/ports.chunk.d.ts#RunLabelParts
@@ -150,6 +158,7 @@ type RunnerKinds: build/index.d.ts#RunnerKinds
 type RunnerRegistration: build/ports.chunk.d.ts#RunnerRegistration
 type RunnerRequest: build/ports.chunk.d.ts#RunnerRequest
 type RunnerStatus: build/index.d.ts#RunnerStatus
+SAME_LOSS_MS: build/index.d.ts#SAME_LOSS_MS
 SLOT_GRANT_FORMAT: build/index.d.ts#SLOT_GRANT_FORMAT
 SLOT_READS: build/index.d.ts#SLOT_READS
 SUMMARY_LEVELS: build/index.d.ts#SUMMARY_LEVELS
@@ -198,6 +207,7 @@ foldName: build/ports.chunk.d.ts#foldName
 isId: build/ports.chunk.d.ts#isId
 isJobMeasure: build/index.d.ts#isJobMeasure
 isJobStart: build/index.d.ts#isJobStart
+isLostJob: build/index.d.ts#isLostJob
 isMachineMeasure: build/index.d.ts#isMachineMeasure
 isMoment: build/index.d.ts#isMoment
 isRepositoryName: build/ports.chunk.d.ts#isRepositoryName
@@ -206,7 +216,10 @@ jobStarted: build/index.d.ts#jobStarted
 jobsOfPages: build/index.d.ts#jobsOfPages
 lifetimeOf: build/index.d.ts#lifetimeOf
 longestLife: build/index.d.ts#longestLife
+lostMachineText: build/index.d.ts#lostMachineText
+lostMachines: build/index.d.ts#lostMachines
 machineFacts: build/index.d.ts#machineFacts
+machineJobsOfPages: build/index.d.ts#machineJobsOfPages
 machineName: build/index.d.ts#machineName
 machineSpans: build/index.d.ts#machineSpans
 noteAlarms: build/index.d.ts#noteAlarms
@@ -837,6 +850,12 @@ interface JobMeasure {
   readonly last: JobStatus;
 }
 
+### build/index.d.ts#JobMemory
+interface JobMemory {
+  readonly peakMb: number;
+  readonly limitMb: number;
+}
+
 ### build/index.d.ts#JobMemorySummary
 interface JobMemorySummary {
   readonly size: string | null;
@@ -889,6 +908,9 @@ interface JobsReading {
 ### build/index.d.ts#LEASE_PAST_STORES_MAX
 export declare const LEASE_PAST_STORES_MAX = 32;
 
+### build/index.d.ts#LOST_WAIT_MS
+export declare const LOST_WAIT_MS: number;
+
 ### build/index.d.ts#LastPass
 interface LastPass {
   readonly at: number;
@@ -939,6 +961,24 @@ interface LifeStep {
 interface LongestLife {
   readonly withJob: number;
   readonly withoutJob: number;
+}
+
+### build/index.d.ts#LostCause
+type LostCause = "memory" | "power" | "network" | "unknown";
+
+### build/index.d.ts#LostMachine
+interface LostMachine {
+  readonly job: string;
+  readonly runner: string;
+  readonly at: number;
+  readonly cause: LostCause;
+  readonly why: string;
+}
+
+### build/index.d.ts#LostMachineFacts
+interface LostMachineFacts {
+  readonly memoryOf?: (job: MachineJob) => JobMemory | undefined;
+  readonly hostOf?: (runner: string) => string;
 }
 
 ### build/index.d.ts#MACHINE_ACTIONS
@@ -1012,6 +1052,22 @@ interface MachineFirstAddress {
 ### build/index.d.ts#MachineHostPeak
 interface MachineHostPeak extends Omit<MachinePeak, "guestMb"> {
   readonly hostMb: number;
+}
+
+### build/index.d.ts#MachineJob
+interface MachineJob {
+  readonly name: string;
+  readonly runner: string;
+  readonly conclusion: string;
+  readonly started: number;
+  readonly completed: number;
+  readonly steps: readonly (string | null)[];
+}
+
+### build/index.d.ts#MachineJobsReading
+interface MachineJobsReading {
+  readonly jobs: readonly MachineJob[];
+  readonly bad: number;
 }
 
 ### build/index.d.ts#MachineLife
@@ -1389,6 +1445,9 @@ interface RunnerStatus {
   readonly trust: Admission | null;
 }
 
+### build/index.d.ts#SAME_LOSS_MS
+export declare const SAME_LOSS_MS: number;
+
 ### build/index.d.ts#SLOT_GRANT_FORMAT
 export declare const SLOT_GRANT_FORMAT = "slot-grant/1";
 
@@ -1502,7 +1561,7 @@ interface ViewRead {
 }
 
 ### build/index.d.ts#WaitReason
-type WaitReason = "trust" | "label" | "stop" | "provider" | "backoff" | "capacity" | "slots" | "after" | "claim" | "arbiter";
+type WaitReason = "trust" | "label" | "stop" | "provider" | "backoff" | "capacity" | "slots" | "after" | "claim" | "arbiter" | "leftover";
 
 ### build/index.d.ts#WantedRun
 interface WantedRun {
@@ -1550,6 +1609,9 @@ export declare function isJobStart(record: MachineMeasure): record is MachineMea
   readonly jobId: number;
 };
 
+### build/index.d.ts#isLostJob
+export declare function isLostJob(job: MachineJob): boolean;
+
 ### build/index.d.ts#isMachineMeasure
 export declare function isMachineMeasure(value: unknown): value is MachineMeasure;
 
@@ -1574,8 +1636,17 @@ export declare function lifetimeOf(record: MachineMeasure): {
 ### build/index.d.ts#longestLife
 export declare function longestLife(times: MachineTimes): LongestLife;
 
+### build/index.d.ts#lostMachineText
+export declare function lostMachineText({ job, runner, at, cause, why }: LostMachine): string;
+
+### build/index.d.ts#lostMachines
+export declare function lostMachines(jobs: readonly MachineJob[], facts?: LostMachineFacts): LostMachine[];
+
 ### build/index.d.ts#machineFacts
 export declare function machineFacts(before: MeasureState, note: MeasureNote): MachineFacts;
+
+### build/index.d.ts#machineJobsOfPages
+export declare function machineJobsOfPages(pages: readonly unknown[]): MachineJobsReading;
 
 ### build/index.d.ts#machineName
 export declare function machineName(prefix: string, run: RunLabelParts, suffix: string): string;
@@ -1786,6 +1857,9 @@ export interface RepositoryView {
   readonly scope?: string;
 }
 
+### build/ports.chunk.d.ts#RequestState
+export type RequestState = "open" | "closed";
+
 ### build/ports.chunk.d.ts#RunKey
 export interface RunKey {
   readonly repository: string;
@@ -1836,6 +1910,7 @@ export interface SourceRun {
   readonly run: RunRecord;
   readonly jobs: readonly SourceJob[];
   readonly partial?: boolean;
+  readonly request?: RequestState;
 }
 
 ### build/ports.chunk.d.ts#SourceRunner
@@ -2498,6 +2573,7 @@ export interface FakeWorld {
   readonly source: JobSource;
   readonly provider: MachineProvider;
   addRun(run: RunRecord, jobs: readonly WorldJobInput[]): readonly number[];
+  closeRequest(repository: string, branch: string): void;
   cancelRun(run: RunKey): void;
   lose(name: string): void;
   halt(name: string): void;
@@ -2576,6 +2652,7 @@ export type WorldRequest = "view" | "register" | "remove" | "machines" | "make" 
 ### build/testing.d.ts#WorldRun
 export interface WorldRun {
   readonly run: RunRecord;
+  readonly request?: RequestState;
   readonly jobs: readonly WorldJob[];
 }
 

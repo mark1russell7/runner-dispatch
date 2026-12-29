@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { Argv, CommandResult } from "../template.ts";
 import { runCommand, sshCommand, templateHost } from "./template-host.ts";
@@ -45,9 +45,9 @@ describe("sshCommand", () => {
     ]);
   });
 
-  it("gives the remote shell the same words back", () => {
+  it("gives the remote shell the same words back", async () => {
     const word = fc.string({ unit: "binary", minLength: 1, maxLength: 12 }).filter((text) => !text.includes("\0"));
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(word, { minLength: 1, maxLength: 6 }), (words) => {
         const argv = words as unknown as Argv;
         expect(shellWords(sshCommand("node", argv).at(-1) ?? "")).toEqual(words);

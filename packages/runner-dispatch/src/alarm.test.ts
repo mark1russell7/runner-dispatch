@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { ALARM_RULES, EMPTY_ALARMS, machineFacts, noteAlarms, type AlarmChange, type AlarmState } from "./alarm.ts";
 import type { PassReport } from "./dispatcher.ts";
@@ -112,7 +112,7 @@ describe("the alarm jobs.starved", () => {
 });
 
 describe("noteAlarms", () => {
-  it("gives a start and a stop in turn for each alarm, and an alarm is on only at its threshold or above it", () => {
+  it("gives a start and a stop in turn for each alarm, and an alarm is on only at its threshold or above it", async () => {
     const kinds: readonly (readonly [MachineState, MachineEvent, MachineState])[] = [
       ["made", "timer.register", "done"],
       ["made", "runner.registered", "registered"],
@@ -120,7 +120,7 @@ describe("noteAlarms", () => {
       ["made", "job.none", "done"],
     ];
     const pass = fc.record({ gap: fc.integer({ min: 1, max: 40 }), steps: fc.array(fc.constantFrom(...kinds), { maxLength: 3 }), waits: fc.boolean() });
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(pass, { maxLength: 40 }), (passes) => {
         let at = 0;
         let state = EMPTY_ALARMS;

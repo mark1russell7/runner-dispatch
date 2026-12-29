@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { compareRunners, jobsOfPages, RUNNER_COMPARISON_FORMAT, type ComparedJob } from "./compare.ts";
 
@@ -71,9 +71,9 @@ describe("compareRunners", () => {
   });
 
   // A swap of the two kinds changes the sign of each difference. The order of the jobs has no effect.
-  it("is the same in each order of the jobs, and its difference changes its sign with the kinds", () => {
+  it("is the same in each order of the jobs, and its difference changes its sign with the kinds", async () => {
     const pair = fc.record({ commit: fc.integer({ min: 0, max: 4 }), one: fc.integer({ min: 0, max: 300 }), stays: fc.integer({ min: 0, max: 300 }) });
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(pair, { minLength: 1, maxLength: 12 }), (pairs) => {
         const jobs = jobsOf(...pairs.flatMap(({ commit, one, stays }, index) => {
           const change = { head_sha: String(commit).repeat(40), name: `job ${index}` };

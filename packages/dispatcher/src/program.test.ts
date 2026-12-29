@@ -621,6 +621,38 @@ describe("a program on fakes", () => {
     expect(await pass()).toEqual([]);
   });
 
+  it("logs a pass that holds back other runs of a merged request, with the same count of waits", async () => {
+    const clock = fakeClock(0);
+    const world = fakeWorld({ clock, times: { boot: 2000, connect: 1000, destroy: 500 } });
+    const pve = fakeProxmox({ pool: "runners", templates: [{ vmid: 9000, node: "pve1", agent: true }] });
+    const at = portsOf(fakeGitHubApi(world).api as GitHubApi<AbortSignal>, wireOf(pve.api));
+    for (const runId of [99, 100, 101, 102]) {
+      world.addRun({ repository: REPO, runId, runAttempt: 1, event: "pull_request", headRepository: REPO, headBranch: `b${runId}`, actor: "octo", triggeringActor: "octo" }, [
+        { labels: [`run-${runId}-1`], duration: 4000 },
+      ]);
+    }
+    world.closeRequest(REPO, "b99");
+    const rules = { format: "trust-rules/1", repositories: [REPO], events: ["pull_request"], actors: ["octo"] };
+    const settings = { format: "dispatch-settings/1", prefix: "rd", capacity: 1, sizes: ["small"], standard: "small" };
+    const prepared = await prepareProgram(programOf({ settings, rules }), SECRETS, { ...at.ports, clock, suffix: countingSuffix() });
+    if (!prepared.ok) throw new Error(prepared.problems.join(" "));
+    const dispatcher = createDispatcher<AbortSignal>({ ...prepared.value.parts, now: () => clock.now(), suffix: countingSuffix() });
+    const pass = async (): Promise<readonly LogLine[]> => {
+      const before = at.lines.length;
+      prepared.value.parts.onReport(await dispatcher.pass(new AbortController().signal));
+      return at.lines.slice(before);
+    };
+    const [first] = await pass();
+    expect(first).toMatchObject({ event: "pass", report: { made: [{ runId: 100 }], waits: [{ run: { runId: 101 } }, { run: { runId: 102 } }, { run: { runId: 99 }, reason: "leftover" }] } });
+    for (let turn = 0; turn < 5; turn += 1) await pass();
+    expect(await pass()).toEqual([]);
+    world.closeRequest(REPO, "b102");
+    expect(await pass()).toMatchObject([
+      { event: "pass", report: { made: [], waits: [{ run: { runId: 101 }, reason: "capacity" }, { run: { runId: 99 }, reason: "leftover" }, { run: { runId: 102 }, reason: "leftover" }] } },
+    ]);
+    expect(await pass()).toEqual([]);
+  });
+
   it("logs each partial read of a list of runs with the count of such reads, and the pass does not fail", async () => {
     const clock = fakeClock(0);
     const world = fakeWorld({ clock, times: { boot: 2000, connect: 1000, destroy: 500 } });

@@ -1,5 +1,5 @@
 import { fakeClock } from "@mark1russell7/algebra/clock";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { createDispatcher, type PassReport } from "./dispatcher.ts";
 import type { MachineTimes } from "./lifecycle.ts";
@@ -164,7 +164,7 @@ describe("a dispatcher that follows a grant", () => {
       fc.constant("restart" as const),
     );
     await fc.assert(
-      fc.asyncProperty(fc.array(event, { minLength: 1, maxLength: 12 }), async (events) => {
+      fc.property(fc.array(event, { minLength: 1, maxLength: 12 }), async (events) => {
         const at = stage(null, 12, 8_000);
         let newest: SlotGrant | null = null;
         for (const each of events) {

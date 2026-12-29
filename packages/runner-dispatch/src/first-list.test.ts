@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { firstLineOf, parseFirstList, type FirstEntry } from "./first-list.ts";
 
@@ -44,10 +44,10 @@ describe("parseFirstList", () => {
     });
   }
 
-  it("throws for no text, and counts each line one time", () => {
+  it("throws for no text, and counts each line one time", async () => {
     const part = fc.oneof(fc.constantFrom("octo/app", "branch:", "run:", "main", "7", " ", "\t", "#", "\r"), fc.string({ maxLength: 8 }));
     const line = fc.array(part, { maxLength: 5 }).map((parts) => parts.join("").replaceAll("\n", ""));
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(line, { maxLength: 8 }), (lines) => {
         const { entries, bad: count } = parseFirstList(lines.join("\n"));
         const used = lines.filter((each) => each.trim() !== "" && !each.trim().startsWith("#"));

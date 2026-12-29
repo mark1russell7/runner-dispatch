@@ -44,7 +44,7 @@ import { createAlarmPush, type AlarmPush } from "./push.ts";
 import { doubleStartWatch, startBook, type DoubleStartWatch, type PeerStarts } from "./starts.ts";
 import { isLeaseUrl, LEASE_TIMEOUT_MS, slotLease, type LeaseCall, type LeaseSettings } from "./slot-lease.ts";
 import { STATUS_DEFAULT_HOST, statusHost } from "./status-host.ts";
-import { claimMetrics, dispatchMetrics, emitAlarmEvent, METER_NAME, NO_ALARMS, observeDoubleStarts, slotMetrics, spareMetrics, type AlarmValues, type ClaimMetrics, type DispatchMeter, type DispatchMetrics, type SlotMetrics, type SpareMetrics } from "./telemetry.ts";
+import { claimMetrics, dispatchMetrics, emitAlarmEvent, leftoverRuns, METER_NAME, NO_ALARMS, observeDoubleStarts, slotMetrics, spareMetrics, type AlarmValues, type ClaimMetrics, type DispatchMeter, type DispatchMetrics, type SlotMetrics, type SpareMetrics } from "./telemetry.ts";
 
 export type { LogLine } from "./log-line.ts";
 
@@ -718,6 +718,7 @@ export interface Prepared {
 /**
  * This function tells if a pass did something. A log keeps only these passes and the passes that change a count or a fault.
  * The counts are those of the waits and of the other dispatchers. The fault is that of the first list or of the grant.
+ * A log also keeps a pass that holds back other runs than the pass before it.
  */
 const busy = (report: PassReport): boolean =>
   report.stopped !== false ||
@@ -807,6 +808,7 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
   let builder: ServiceBuilder;
   let parts: RoundParts;
   let waits = -1;
+  let leftovers = "";
   let fault = "";
   let measures: MeasureState = EMPTY_MEASURES;
   let alarms: AlarmState = EMPTY_ALARMS;
@@ -915,7 +917,9 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
         for (const { record, spans } of finished) log({ event: "job-measure", record, spans });
         if (note.peers !== undefined) log({ event: "peer-measure", record: note.peers });
         const nextFault = quietFault(report);
-        if (!busy(report) && report.waits.length === waits && nextFault === fault && note.peers === undefined) return;
+        const nextLeftovers = leftoverRuns(report.waits).join(" ");
+        if (!busy(report) && report.waits.length === waits && nextLeftovers === leftovers && nextFault === fault && note.peers === undefined) return;
+        leftovers = nextLeftovers;
         waits = report.waits.length;
         fault = nextFault;
         // A read of the memory goes to the record of its machine, not to the line of the pass.
