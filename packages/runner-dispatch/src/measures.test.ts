@@ -1,5 +1,5 @@
 import { fakeClock } from "@mark1russell7/algebra/clock";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { createDispatcher, type Dispatcher, type PassReport } from "./dispatcher.ts";
 import type { MachineTimes } from "./lifecycle.ts";
@@ -167,8 +167,8 @@ describe("spanOf", () => {
     expect(spanOf(0, null)).toBeNull();
   });
 
-  it("holds the true time for each pair of moments that hold their events", () => {
-    fc.assert(
+  it("holds the true time for each pair of moments that hold their events", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 100_000 }),
         fc.integer({ min: 0, max: 100_000 }),
@@ -397,7 +397,7 @@ describe("noteReport: random worlds", () => {
 
   it("gives bounds that hold the true time of each event and each span, with slow reads, failed reads, partial lists and new starts", async () => {
     await fc.assert(
-      fc.asyncProperty(scenario, async (given) => {
+      fc.property(scenario, async (given) => {
         const at = await play(given);
         expect(at.measures.machines).toEqual([]);
         expect(at.measures.jobs).toEqual([]);

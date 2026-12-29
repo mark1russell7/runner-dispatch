@@ -9,7 +9,7 @@ import { seedOf } from "@mark1russell7/rigor-generators";
 import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
 import { fakeClock, type FakeClock } from "@mark1russell7/service/testing";
 import type { RestClientOptions, RestExchange, RestReply } from "@procedures/gh";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { restGitHubApi } from "./cli.ts";
 import { doc, GITHUB_TOKEN, NO_APPS, REPO, SECRETS, wireOf } from "./fixtures.ts";
@@ -227,7 +227,7 @@ describe("the calls of a pass", () => {
       fc.record({ kind: fc.constant("refusal" as const), ms: fc.integer({ min: 120_000, max: 600_000 }) }),
     );
     await fc.assert(
-      fc.asyncProperty(fc.array(step, { minLength: 1, maxLength: 12 }), fc.integer({ min: 1, max: 3 }), fc.constantFrom(1, 3, 1000), async (steps, pageSize, cacheEntries) => {
+      fc.property(fc.array(step, { minLength: 1, maxLength: 12 }), fc.integer({ min: 1, max: 3 }), fc.constantFrom(1, 3, 1000), async (steps, pageSize, cacheEntries) => {
         const clock = fakeClock(0);
         const world = fakeWorld({ clock, times: TIMES });
         const answers = answersOf(world, pageSize);

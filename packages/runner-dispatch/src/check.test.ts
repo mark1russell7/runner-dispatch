@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   CHECK_SETTINGS_FORMAT,
@@ -226,8 +226,8 @@ describe("readJobRun", () => {
     expect(readJobRun(environment, { repository: { full_name: "octo/app" }, pull_request: null }).headRepository).toBeNull();
   });
 
-  it("reads each id that GitHub can give", () => {
-    fc.assert(
+  it("reads each id that GitHub can give", async () => {
+    await fc.assert(
       fc.property(id, id, (runId, runAttempt) => {
         const run = readJobRun({ GITHUB_RUN_ID: String(runId), GITHUB_RUN_ATTEMPT: String(runAttempt) }, {});
         expect(run.runId).toBe(runId);
@@ -236,7 +236,7 @@ describe("readJobRun", () => {
     );
   });
 
-  it("reads an id only from its exact decimal text", () => {
+  it("reads an id only from its exact decimal text", async () => {
     const texts = fc.oneof(
       fc.string(),
       fc.nat().map(String),
@@ -246,7 +246,7 @@ describe("readJobRun", () => {
       fc.double().map(String),
       fc.bigInt({ min: 0n, max: 10n ** 20n }).map(String),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(texts, (value) => {
         for (const run of [
           readJobRun({ GITHUB_RUN_ID: value }, {}).runId,
@@ -287,8 +287,8 @@ describe("readJobRun", () => {
     expect(run.headRepository).toBeNull();
   });
 
-  it("does not throw for a value of each type", () => {
-    fc.assert(
+  it("does not throw for a value of each type", async () => {
+    await fc.assert(
       fc.property(fc.anything(), fc.anything(), (environmentValue, event) => {
         const run = readJobRun(environmentValue as JobEnvironment, event);
         expect(typeof run.repository).toBe("string");
@@ -318,16 +318,16 @@ describe("checkJob", () => {
     expect(check).toEqual({ pass: true, run: readJobRun(environment, event), refusals: [] });
   });
 
-  it("passes each realistic job of trusted accounts from the repository, on its machine", () => {
-    fc.assert(
+  it("passes each realistic job of trusted accounts from the repository, on its machine", async () => {
+    await fc.assert(
       fc.property(passCase, ({ job, settings: given }) => {
         expect(checkJob(given, environmentOf(job), documentOf(job))).toMatchObject({ pass: true, refusals: [] });
       }),
     );
   });
 
-  it("agrees with a second statement of the check", () => {
-    fc.assert(
+  it("agrees with a second statement of the check", async () => {
+    await fc.assert(
       fc.property(jobCase, ({ job, settings: given }) => {
         expect(checkJob(given, environmentOf(job), documentOf(job)).pass).toBe(expectedPass(job, given));
       }),
@@ -335,8 +335,8 @@ describe("checkJob", () => {
     );
   });
 
-  it("gives a reason for each refusal, and no reason for a job that passes", () => {
-    fc.assert(
+  it("gives a reason for each refusal, and no reason for a job that passes", async () => {
+    await fc.assert(
       fc.property(jobCase, ({ job, settings: given }) => {
         const check = checkJob(given, environmentOf(job), documentOf(job));
         expect(check.pass).toBe(check.refusals.length === 0);
@@ -345,8 +345,8 @@ describe("checkJob", () => {
     );
   });
 
-  it("refuses a pull request from a fork, for each value of the other fields", () => {
-    fc.assert(
+  it("refuses a pull request from a fork, for each value of the other fields", async () => {
+    await fc.assert(
       fc.property(scenario, (base) => {
         fc.pre(lower(base.fork) !== lower(base.repository));
         const job: Scenario = { ...base, pull: "fork" };
@@ -361,8 +361,8 @@ describe("checkJob", () => {
     );
   });
 
-  it("refuses a job that is not of the run of the machine", () => {
-    fc.assert(
+  it("refuses a job that is not of the run of the machine", async () => {
+    await fc.assert(
       fc.property(passCase, repository, id, fc.integer({ min: 1, max: 3 }), ({ job, settings: given }, name, runId, runAttempt) => {
         const changes: Partial<CheckSettings["run"]>[] = [];
         if (lower(name) !== lower(job.repository)) changes.push({ repository: name });
@@ -385,8 +385,8 @@ describe("checkJob", () => {
     ]);
   });
 
-  it("passes no job that the policy of the dispatcher refuses", () => {
-    fc.assert(
+  it("passes no job that the policy of the dispatcher refuses", async () => {
+    await fc.assert(
       fc.property(jobCase, ({ job, settings: given }) => {
         const check = checkJob(given, environmentOf(job), documentOf(job));
         if (check.pass) expect(decide(given.rules, recordOf(job)).trusted).toBe(true);
@@ -395,8 +395,8 @@ describe("checkJob", () => {
     );
   });
 
-  it("reads the same record as the dispatcher, for a realistic job", () => {
-    fc.assert(
+  it("reads the same record as the dispatcher, for a realistic job", async () => {
+    await fc.assert(
       fc.property(scenario, (job) => {
         fc.pre(lower(job.eventRepository) === lower(job.repository));
         fc.pre(job.event.startsWith("pull_request") === (job.pull !== "none"));
@@ -430,27 +430,27 @@ describe("checkJob", () => {
     }
   });
 
-  it("does not throw and does not pass for a value of each type", () => {
-    fc.assert(
+  it("does not throw and does not pass for a value of each type", async () => {
+    await fc.assert(
       fc.property(fc.anything(), fc.anything(), fc.anything(), (given, variables, document) => {
         expect(checkJob(given as CheckSettings, variables as JobEnvironment, document).pass).toBe(false);
       }),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(fc.anything(), fc.anything(), (variables, document) => {
         expect(checkJob(settings, variables as JobEnvironment, document).pass).toBe(false);
       }),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(fc.anything(), (given) => {
         expect(checkJob(given as CheckSettings, environment, event).pass).toBe(false);
       }),
     );
   });
 
-  it("keeps a long value and a control character out of the reasons", () => {
+  it("keeps a long value and a control character out of the reasons", async () => {
     const value = fc.oneof(fc.string({ unit: "binary", maxLength: 400 }), fc.string({ unit: "grapheme", maxLength: 400 }));
-    fc.assert(
+    await fc.assert(
       fc.property(value, value, value, value, value, (a, b, c, d, e) => {
         const variables = {
           GITHUB_REPOSITORY: a,
@@ -492,8 +492,8 @@ describe("parseCheckSettings", () => {
     expect(result.settings.run).not.toBe(document.run);
   });
 
-  it("gives settings that check a job as the document says", () => {
-    fc.assert(
+  it("gives settings that check a job as the document says", async () => {
+    await fc.assert(
       fc.property(jobCase, ({ job, settings: generated }) => {
         // A document cannot list an event that the policy refuses for each run.
         const events = generated.rules.events.filter((event) => !OUTSIDE_INPUT_EVENTS.includes(event));
@@ -548,8 +548,8 @@ describe("parseCheckSettings", () => {
     expect(problems({ format: "x", rules: null, run: { repository: 5 }, extra: 1 })).toHaveLength(6);
   });
 
-  it("does not throw for a value of each type, and accepts only a valid run", () => {
-    fc.assert(
+  it("does not throw for a value of each type, and accepts only a valid run", async () => {
+    await fc.assert(
       fc.property(fc.anything(), fc.anything(), fc.anything(), (format, rulesValue, run) => {
         for (const value of [format, { format, rules: rulesValue, run }, { ...document, run }, { ...document, rules: rulesValue }]) {
           const result = parseCheckSettings(value);

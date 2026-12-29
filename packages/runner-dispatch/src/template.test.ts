@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { MACHINE_LAYOUT } from "./machine.ts";
 import { CURRENT_TEMPLATE_TAG, MACHINE_FILES } from "./proxmox.ts";
@@ -409,8 +409,8 @@ describe("templateOptionProblems", () => {
     expect(templateOptionProblems(TEMPLATE_DEFAULTS)).toEqual([]);
   });
 
-  it("refuses each name with a character outside letters, digits and . _ -", () => {
-    fc.assert(
+  it("refuses each name with a character outside letters, digits and . _ -", async () => {
+    await fc.assert(
       fc.property(fc.string({ minLength: 1, maxLength: 20 }).filter((text) => /[^A-Za-z0-9._-]/.test(text)), (name) => {
         for (const field of ["name", "storage", "snippets", "bridge"] as const) {
           expect(templateOptionProblems({ ...TEMPLATE_DEFAULTS, [field]: name }), field).toHaveLength(1);

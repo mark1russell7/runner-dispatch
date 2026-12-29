@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   decide,
@@ -129,16 +129,16 @@ describe("decide", () => {
     expect(refusedBy(given, { ...record, event: "pull_request_target" })).toEqual(["event", "outside-input-event"]);
   });
 
-  it("trusts each run that the rules permit", () => {
-    fc.assert(
+  it("trusts each run that the rules permit", async () => {
+    await fc.assert(
       fc.property(trustedCase, ({ rules: given, run: record }) => {
         expect(decide(given, record)).toEqual({ trusted: true, refusals: [] });
       }),
     );
   });
 
-  it("does not trust a run from a fork, for each value of the other fields", () => {
-    fc.assert(
+  it("does not trust a run from a fork, for each value of the other fields", async () => {
+    await fc.assert(
       fc.property(rules, run, fc.option(repository, { nil: null }), (given, record, head) => {
         fc.pre(head === null || head.toLowerCase() !== record.repository.toLowerCase());
         const fork = { ...record, headRepository: head };
@@ -149,8 +149,8 @@ describe("decide", () => {
     );
   });
 
-  it("does not trust a fork when the rules permit each other field", () => {
-    fc.assert(
+  it("does not trust a fork when the rules permit each other field", async () => {
+    await fc.assert(
       fc.property(trustedCase, fc.option(repository, { nil: null }), ({ rules: given, run: record }, head) => {
         fc.pre(head === null || head.toLowerCase() !== record.repository.toLowerCase());
         expect(refusedBy(given, { ...record, headRepository: head })).toEqual(["head-repository"]);
@@ -158,8 +158,8 @@ describe("decide", () => {
     );
   });
 
-  it("does not trust an event with outside input, also when the rules list it", () => {
-    fc.assert(
+  it("does not trust an event with outside input, also when the rules list it", async () => {
+    await fc.assert(
       fc.property(trustedCase, fc.constantFrom(...OUTSIDE_INPUT_EVENTS), ({ rules: given, run: record }, outside) => {
         const listed = { ...given, events: [...given.events, outside] };
         expect(refusedBy(listed, { ...record, event: outside })).toEqual(["outside-input-event"]);
@@ -169,8 +169,8 @@ describe("decide", () => {
     expect(Object.isFrozen(OUTSIDE_INPUT_EVENTS)).toBe(true);
   });
 
-  it("agrees with a second statement of the rules", () => {
-    fc.assert(
+  it("agrees with a second statement of the rules", async () => {
+    await fc.assert(
       fc.property(rules, run, (given, record) => {
         expect(decide(given, record).trusted).toBe(oracle(given, record));
       }),
@@ -178,8 +178,8 @@ describe("decide", () => {
     );
   });
 
-  it("gives a reason for each refusal, and no reason for a trusted run", () => {
-    fc.assert(
+  it("gives a reason for each refusal, and no reason for a trusted run", async () => {
+    await fc.assert(
       fc.property(rules, run, (given, record) => {
         const decision = decide(given, record);
         expect(decision.trusted).toBe(decision.refusals.length === 0);
@@ -191,8 +191,8 @@ describe("decide", () => {
     );
   });
 
-  it("adds no trust when a list loses entries", () => {
-    fc.assert(
+  it("adds no trust when a list loses entries", async () => {
+    await fc.assert(
       fc.property(
         rules.chain((given) =>
           fc.record({
@@ -213,18 +213,18 @@ describe("decide", () => {
     );
   });
 
-  it("trusts no run when one list is empty", () => {
-    fc.assert(
+  it("trusts no run when one list is empty", async () => {
+    await fc.assert(
       fc.property(trustedCase, fc.constantFrom("repositories", "events", "actors"), ({ rules: given, run: record }, list) => {
         expect(decide({ ...given, [list]: [] }, record).trusted).toBe(false);
       }),
     );
   });
 
-  it("gives the same answer for each case of the names of accounts and repositories", () => {
+  it("gives the same answer for each case of the names of accounts and repositories", async () => {
     const recase = (text: string, mask: number): string =>
       [...text].map((letter, index) => ((mask >> index % 30) & 1 ? letter.toUpperCase() : letter.toLowerCase())).join("");
-    fc.assert(
+    await fc.assert(
       fc.property(rules, run, fc.nat(), fc.nat(), (given, record, a, b) => {
         const other: RunRecord = {
           ...record,
@@ -243,8 +243,8 @@ describe("decide", () => {
     );
   });
 
-  it("compares an event with its exact text", () => {
-    fc.assert(
+  it("compares an event with its exact text", async () => {
+    await fc.assert(
       fc.property(trustedCase, ({ rules: given, run: record }) => {
         expect(refusedBy(given, { ...record, event: record.event.toUpperCase() })).toEqual(["event"]);
         expect(refusedBy(given, { ...record, event: ` ${record.event}` })).toEqual(["event"]);
@@ -267,7 +267,7 @@ describe("decide", () => {
     expect(refusedBy({ ...given, actors: ["marK"] }, { ...record, actor: "mark" })).toEqual(["actor", "triggering-actor"]);
   });
 
-  it("does not trust a record with a missing or bad field", () => {
+  it("does not trust a record with a missing or bad field", async () => {
     const bad = {
       repository: fc.constantFrom<unknown>("", undefined, null, 7, ["octo/app"]),
       event: fc.constantFrom<unknown>("", undefined, null, 7, ["push"]),
@@ -278,7 +278,7 @@ describe("decide", () => {
       headRepository: fc.constantFrom<unknown>(undefined, 7, "", ["octo/app"]),
     };
     const field = fc.constantFrom(...(Object.keys(bad) as (keyof typeof bad)[]));
-    fc.assert(
+    await fc.assert(
       fc.property(
         trustedCase,
         field.chain((name) => fc.tuple(fc.constant(name), bad[name])),
@@ -296,9 +296,9 @@ describe("decide", () => {
     );
   });
 
-  it("does not throw and does not trust for a value of each type", () => {
+  it("does not throw and does not trust for a value of each type", async () => {
     const anything = fc.anything({ withBigInt: true, withNullPrototype: true, withDate: true, withMap: true, withSet: true });
-    fc.assert(
+    await fc.assert(
       fc.property(trustedCase, anything, anything, ({ rules: given, run: record }, a, b) => {
         expect(decide(given, a as RunRecord).trusted).toBe(false);
         expect(decide(a as TrustRules, record).trusted).toBe(false);
@@ -345,8 +345,8 @@ describe("parseTrustRules", () => {
     return result.ok ? [] : result.problems;
   };
 
-  it("reads each valid document, and gives lists that do not change", () => {
-    fc.assert(
+  it("reads each valid document, and gives lists that do not change", async () => {
+    await fc.assert(
       fc.property(valid, (given) => {
         const result = parseTrustRules(JSON.parse(JSON.stringify(document(given))));
         expect(result).toEqual({ ok: true, rules: given });
@@ -364,8 +364,8 @@ describe("parseTrustRules", () => {
     expect(result).toEqual({ ok: true, rules: { repositories: [], events: [], actors: [] } });
   });
 
-  it("gives rules that decide as the document says", () => {
-    fc.assert(
+  it("gives rules that decide as the document says", async () => {
+    await fc.assert(
       fc.property(valid, run, (given, record) => {
         const result = parseTrustRules(document(given));
         expect(result.ok).toBe(true);
@@ -411,7 +411,7 @@ describe("parseTrustRules", () => {
     ]);
   });
 
-  it("does not throw for a value of each type, and accepts only lists of valid names", () => {
+  it("does not throw for a value of each type, and accepts only lists of valid names", async () => {
     const anything = fc.anything({ withBigInt: true, withNullPrototype: true });
     const loose = fc.record(
       {
@@ -423,7 +423,7 @@ describe("parseTrustRules", () => {
       },
       { requiredKeys: [] },
     );
-    fc.assert(
+    await fc.assert(
       fc.property(fc.oneof(anything, loose), (value) => {
         const result = parseTrustRules(value);
         if (!result.ok) {

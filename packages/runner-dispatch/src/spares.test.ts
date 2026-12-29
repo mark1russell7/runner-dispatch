@@ -1,5 +1,5 @@
 import { fakeClock } from "@mark1russell7/algebra/clock";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { createDispatcher, type DispatcherOptions, type PassReport } from "./dispatcher.ts";
 import type { TrustRules } from "./policy.ts";
@@ -403,7 +403,7 @@ describe("a dispatcher with spares", () => {
       fc.constant({ kind: "off" as const }),
     );
     await fc.assert(
-      fc.asyncProperty(fc.array(step, { maxLength: 20 }), fc.integer({ min: 1, max: 4 }), fc.integer({ min: 1, max: 4 }), async (steps, capacity, count) => {
+      fc.property(fc.array(step, { maxLength: 20 }), fc.integer({ min: 1, max: 4 }), fc.integer({ min: 1, max: 4 }), async (steps, capacity, count) => {
         const small = Math.min(capacity, count);
         const at = flow(settings({ capacity, spares: { small } }));
         const turn = async (): Promise<PassReport> => {

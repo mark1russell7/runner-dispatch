@@ -1,5 +1,5 @@
 import { quantile } from "@mark1russell7/rigor-statistics";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { isJobMeasure, isMachineMeasure, isMoment, JOB_MEASURE_FORMAT, MACHINE_MEASURE_FORMAT, type JobMeasure, type MachineMeasure, type Span } from "./measures.ts";
 import { MEASURE_SUMMARY_FORMAT, SUMMARY_LEVELS, summarizeMeasures, summarizeSpans } from "./summary.ts";
@@ -60,11 +60,11 @@ describe("summarizeSpans", () => {
     for (const level of [-0.1, 1.5, Number.NaN]) expect(() => summarizeSpans([{ low: 1, high: 2 }], [level])).toThrow(RangeError);
   });
 
-  it("gives bounds that hold the true quantile of the times, for each set of spans that hold their times", () => {
+  it("gives bounds that hold the true quantile of the times, for each set of spans that hold their times", async () => {
     const span = fc
       .record({ time: fc.integer({ min: 0, max: 10_000_000 }), below: fc.integer({ min: 0, max: 100_000 }), above: fc.option(fc.integer({ min: 0, max: 100_000 }), { nil: null }) })
       .map(({ time, below, above }) => ({ time, span: { low: Math.max(0, time - below), high: above === null ? null : time + above } }));
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(span, { minLength: 1, maxLength: 60 }), fc.array(fc.double({ min: 0, max: 1, noNaN: true }), { maxLength: 6 }), (items, levels) => {
         const summary = summarizeSpans(
           items.map((each) => each.span),
@@ -81,8 +81,8 @@ describe("summarizeSpans", () => {
     );
   });
 
-  it("gives the exact quantile when each span is exact", () => {
-    fc.assert(
+  it("gives the exact quantile when each span is exact", async () => {
+    await fc.assert(
       fc.property(fc.array(fc.integer({ min: 0, max: 1_000_000 }), { minLength: 1, maxLength: 40 }), fc.double({ min: 0, max: 1, noNaN: true }), (times, p) => {
         const [bounds] = summarizeSpans(
           times.map((time) => ({ low: time, high: time })),
@@ -217,8 +217,8 @@ describe("the traffic of a summary", () => {
     expect(summarizeMeasures({ machines: [machine()], jobs: [] })).not.toHaveProperty("traffic");
   });
 
-  it("does not change with the order of the records, and each quantile is one of the counts", () => {
-    fc.assert(
+  it("does not change with the order of the records, and each quantile is one of the counts", async () => {
+    await fc.assert(
       fc.property(fc.array(fc.nat({ max: 2 ** 40 }), { minLength: 1, maxLength: 30 }), (counts) => {
         const of = (list: readonly number[]) => summarizeMeasures({ machines: list.map((each) => withTraffic(each)), jobs: [] }).traffic?.received;
         const received = of(counts);

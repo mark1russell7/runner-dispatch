@@ -1,5 +1,5 @@
 import { fakeClock } from "@mark1russell7/algebra/clock";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { checkSettingsDocument, parseCheckSettings, type CheckSettings } from "./check.ts";
 import { createDispatcher } from "./dispatcher.ts";
@@ -47,9 +47,9 @@ describe("isFolderName", () => {
 });
 
 describe("folderStatus", () => {
-  it("gives the status from the marks: exited, then started, then the configuration", () => {
+  it("gives the status from the marks: exited, then started, then the configuration", async () => {
     const marks = [FOLDER_FILES.configuration, FOLDER_FILES.started, FOLDER_FILES.exited, FOLDER_FILES.stop, FOLDER_FILES.machine, FOLDER_FILES.check];
-    fc.assert(
+    await fc.assert(
       fc.property(fc.subarray(marks), (files) => {
         const expected = files.includes("exited") ? "stopped" : files.includes("started") ? "operating" : files.includes("configuration") ? "making" : "stopped";
         expect(folderStatus(files)).toBe(expected);

@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { DISPATCH_CAPACITY_MAX } from "./settings.ts";
 import { applyLeaseOrder, LEASE_PAST_STORES_MAX, openSlotLease, settleSlotLease, slotLeaseGrant, slotLeaseReport, type LeaseNumber, type LeaseOrder, type LeaseReport, type SlotLease } from "./slot-lease.ts";
@@ -58,7 +58,7 @@ describe("the lease of the slots", () => {
     expect(() => slotLeaseGrant(openSlotLease("rd", "life-1", 0), 0)).toThrow(RangeError);
   });
 
-  it("never holds more than its host counts, with lost, doubled and late messages and with restarts", () => {
+  it("never holds more than its host counts, with lost, doubled and late messages and with restarts", async () => {
     const step = fc.oneof(
       fc.record({ do: fc.constant("limit" as const), slots: fc.nat(6) }),
       fc.record({ do: fc.constant("report" as const) }),
@@ -68,7 +68,7 @@ describe("the lease of the slots", () => {
       fc.record({ do: fc.constant("end" as const) }),
       fc.record({ do: fc.constant("lost-state" as const) }),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(step, { maxLength: 60 }), (steps) => {
         // The model of the host counts a grow at the order, and a shrink only at a report with the last number.
         let host = { attach: "life-0", past: [] as string[], seq: 1, target: 6 * SLOT, counted: 6 * SLOT };

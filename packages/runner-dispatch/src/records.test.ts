@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { foldName, isId, parseRunLabel, runLabel, sameName, sameRun, type RunKey } from "./records.ts";
 
@@ -16,34 +16,34 @@ function foldSlow(name: string): string {
 }
 
 describe("isId", () => {
-  it("accepts each whole number from 1 that JavaScript keeps exactly", () => {
-    fc.assert(fc.property(id, (value) => isId(value)));
+  it("accepts each whole number from 1 that JavaScript keeps exactly", async () => {
+    await fc.assert(fc.property(id, (value) => isId(value)));
   });
 
-  it("refuses each other value", () => {
-    fc.assert(fc.property(notAnId, (value) => !isId(value)));
+  it("refuses each other value", async () => {
+    await fc.assert(fc.property(notAnId, (value) => !isId(value)));
   });
 });
 
 describe("foldName and sameName", () => {
-  it("changes only the ASCII capital letters", () => {
-    fc.assert(
+  it("changes only the ASCII capital letters", async () => {
+    await fc.assert(
       fc.property(fc.string({ unit: "grapheme" }), (name) => {
         expect(foldName(name)).toBe(foldSlow(name));
       }),
     );
   });
 
-  it("compares two names without the case of ASCII letters", () => {
-    fc.assert(
+  it("compares two names without the case of ASCII letters", async () => {
+    await fc.assert(
       fc.property(fc.string({ unit: "grapheme", minLength: 1 }), fc.string({ unit: "grapheme", minLength: 1 }), (a, b) => {
         expect(sameName(a, b)).toBe(foldSlow(a) === foldSlow(b));
       }),
     );
   });
 
-  it("finds a name equal to each change of its case", () => {
-    fc.assert(
+  it("finds a name equal to each change of its case", async () => {
+    await fc.assert(
       fc.property(fc.mixedCase(fc.constantFrom("octo/app", "mark-1", "renovate[bot]")), (name) => {
         expect(sameName(name, name.toLowerCase())).toBe(true);
         expect(sameName(name.toUpperCase(), name)).toBe(true);
@@ -70,8 +70,8 @@ describe("foldName and sameName", () => {
 });
 
 describe("runLabel and parseRunLabel", () => {
-  it("reads each label that it gives", () => {
-    fc.assert(
+  it("reads each label that it gives", async () => {
+    await fc.assert(
       fc.property(id, id, (runId, runAttempt) => {
         expect(parseRunLabel(runLabel({ runId, runAttempt }))).toEqual({ runId, runAttempt });
       }),
@@ -83,13 +83,13 @@ describe("runLabel and parseRunLabel", () => {
     expect(parseRunLabel("run-12345678901-2")).toEqual({ runId: 12345678901, runAttempt: 2 });
   });
 
-  it("reads only a label that runLabel gives", () => {
+  it("reads only a label that runLabel gives", async () => {
     const near = fc.oneof(
       fc.string(),
       fc.stringMatching(/^run-[0-9]{1,18}-[0-9]{1,18}$/),
       fc.stringMatching(/^[ rR]?run-[0-9]{1,6}-[0-9]{1,6}[ \n-]?[0-9]?$/),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(near, (label) => {
         const parts = parseRunLabel(label);
         if (parts !== null) expect(runLabel(parts)).toBe(label);
@@ -122,8 +122,8 @@ describe("runLabel and parseRunLabel", () => {
     expect(parseRunLabel(7 as unknown as string)).toBeNull();
   });
 
-  it("throws for an id that is not a whole number from 1", () => {
-    fc.assert(
+  it("throws for an id that is not a whole number from 1", async () => {
+    await fc.assert(
       fc.property(notAnId, id, (bad, good) => {
         expect(() => runLabel({ runId: bad as number, runAttempt: good })).toThrow(RangeError);
         expect(() => runLabel({ runId: good, runAttempt: bad as number })).toThrow(RangeError);
@@ -139,8 +139,8 @@ describe("sameRun", () => {
     runAttempt: fc.constantFrom(1, 2, 3),
   });
 
-  it("is true for a record and itself, and for each case of the repository", () => {
-    fc.assert(
+  it("is true for a record and itself, and for each case of the repository", async () => {
+    await fc.assert(
       fc.property(key, (a) => {
         expect(sameRun(a, a)).toBe(true);
         expect(sameRun(a, { ...a, repository: a.repository.toUpperCase() })).toBe(true);
@@ -148,8 +148,8 @@ describe("sameRun", () => {
     );
   });
 
-  it("is true only when the repository, the id and the number of the try are the same", () => {
-    fc.assert(
+  it("is true only when the repository, the id and the number of the try are the same", async () => {
+    await fc.assert(
       fc.property(key, key, (a, b) => {
         const expected =
           a.repository.toLowerCase() === b.repository.toLowerCase() && a.runId === b.runId && a.runAttempt === b.runAttempt;
@@ -159,8 +159,8 @@ describe("sameRun", () => {
     );
   });
 
-  it("is false when one field is different, and the other two are the same", () => {
-    fc.assert(
+  it("is false when one field is different, and the other two are the same", async () => {
+    await fc.assert(
       fc.property(key, key, (a, b) => {
         if (a.repository.toLowerCase() !== b.repository.toLowerCase()) {
           expect(sameRun(a, { ...a, repository: b.repository })).toBe(false);
@@ -185,8 +185,8 @@ describe("sameRun", () => {
     expect(sameRun(a, { ...a, runAttempt: 2 })).toBe(false);
   });
 
-  it("is false for a record with a bad id, also against itself", () => {
-    fc.assert(
+  it("is false for a record with a bad id, also against itself", async () => {
+    await fc.assert(
       fc.property(key, notAnId, (a, bad) => {
         const broken = { ...a, runId: bad } as unknown as RunKey;
         expect(sameRun(broken, broken)).toBe(false);
