@@ -6,421 +6,421 @@
 
 ## . (build/index.d.ts): names
 
-ALARM_KINDS: build/index.d.ts#ALARM_KINDS
-ALARM_RULES: build/index.d.ts#ALARM_RULES
-type Admission: build/index.d.ts#Admission
-type Admitted: build/index.d.ts#Admitted
-type AlarmChange: build/index.d.ts#AlarmChange
-type AlarmKind: build/index.d.ts#AlarmKind
-type AlarmNote: build/index.d.ts#AlarmNote
-type AlarmRules: build/index.d.ts#AlarmRules
-type AlarmState: build/index.d.ts#AlarmState
-type ByteSummary: build/index.d.ts#ByteSummary
-CHECK_SETTINGS_FORMAT: build/ports.chunk.d.ts#CHECK_SETTINGS_FORMAT
-CLAIM_OUTCOMES: build/index.d.ts#CLAIM_OUTCOMES
-type CheckRefusal: build/ports.chunk.d.ts#CheckRefusal
-type CheckRule: build/ports.chunk.d.ts#CheckRule
-type CheckSettings: build/ports.chunk.d.ts#CheckSettings
-type CheckSettingsDocument: build/ports.chunk.d.ts#CheckSettingsDocument
-type CheckSettingsResult: build/ports.chunk.d.ts#CheckSettingsResult
-type Claim: build/index.d.ts#Claim
-type ClaimAnswer: build/index.d.ts#ClaimAnswer
-type ClaimAsk: build/index.d.ts#ClaimAsk
-type ClaimOutcome: build/index.d.ts#ClaimOutcome
-type ClaimRequest: build/index.d.ts#ClaimRequest
-type ComparedJob: build/index.d.ts#ComparedJob
-DISPATCH_CAPACITY_MAX: build/index.d.ts#DISPATCH_CAPACITY_MAX
-DISPATCH_SETTINGS_FORMAT: build/index.d.ts#DISPATCH_SETTINGS_FORMAT
-DISPATCH_STATUS_FORMAT: build/index.d.ts#DISPATCH_STATUS_FORMAT
-DOUBLE_STARTS_FORMAT: build/index.d.ts#DOUBLE_STARTS_FORMAT
-type Decision: build/ports.chunk.d.ts#Decision
-type DifferentResult: build/index.d.ts#DifferentResult
-type DispatchConfig: build/index.d.ts#DispatchConfig
-type DispatchLife: build/index.d.ts#DispatchLife
-type DispatchSettings: build/index.d.ts#DispatchSettings
-type DispatchSettingsResult: build/index.d.ts#DispatchSettingsResult
-type DispatchState: build/index.d.ts#DispatchState
-type DispatchStatus: build/index.d.ts#DispatchStatus
-type Dispatcher: build/index.d.ts#Dispatcher
-type DispatcherOptions: build/index.d.ts#DispatcherOptions
-type DoubleStart: build/index.d.ts#DoubleStart
-type DoubleStarts: build/index.d.ts#DoubleStarts
-type DoubleStartsStatus: build/index.d.ts#DoubleStartsStatus
-EMPTY_ALARMS: build/index.d.ts#EMPTY_ALARMS
-EMPTY_MEASURES: build/index.d.ts#EMPTY_MEASURES
-EMPTY_STATE: build/index.d.ts#EMPTY_STATE
-type FirstEntry: build/index.d.ts#FirstEntry
-type FirstList: build/index.d.ts#FirstList
-type FirstReport: build/index.d.ts#FirstReport
-HELD_REASONS: build/index.d.ts#HELD_REASONS
-type HostMemoryRead: build/index.d.ts#HostMemoryRead
-JOB_MEASURE_FORMAT: build/index.d.ts#JOB_MEASURE_FORMAT
-type JobCheck: build/ports.chunk.d.ts#JobCheck
-type JobEnvironment: build/ports.chunk.d.ts#JobEnvironment
-type JobMeasure: build/index.d.ts#JobMeasure
-type JobMemory: build/index.d.ts#JobMemory
-type JobMemorySummary: build/index.d.ts#JobMemorySummary
-type JobRecord: build/ports.chunk.d.ts#JobRecord
-type JobSight: build/index.d.ts#JobSight
-type JobSource: build/ports.chunk.d.ts#JobSource
-type JobSpans: build/index.d.ts#JobSpans
-type JobStart: build/index.d.ts#JobStart
-type JobStartedResult: build/index.d.ts#JobStartedResult
-type JobStatus: build/ports.chunk.d.ts#JobStatus
-type JobSummary: build/index.d.ts#JobSummary
-type JobsReading: build/index.d.ts#JobsReading
-LEASE_PAST_STORES_MAX: build/index.d.ts#LEASE_PAST_STORES_MAX
-LOST_WAIT_MS: build/index.d.ts#LOST_WAIT_MS
-type LastPass: build/index.d.ts#LastPass
-type LeaseNumber: build/index.d.ts#LeaseNumber
-type LeaseOrder: build/index.d.ts#LeaseOrder
-type LeaseReport: build/index.d.ts#LeaseReport
-type LifeStep: build/index.d.ts#LifeStep
-type LongestLife: build/index.d.ts#LongestLife
-type LostCause: build/index.d.ts#LostCause
-type LostMachine: build/index.d.ts#LostMachine
-type LostMachineFacts: build/index.d.ts#LostMachineFacts
-MACHINE_ACTIONS: build/index.d.ts#MACHINE_ACTIONS
-MACHINE_EVENTS: build/index.d.ts#MACHINE_EVENTS
-MACHINE_LIFECYCLE: build/index.d.ts#MACHINE_LIFECYCLE
-MACHINE_MEASURE_FORMAT: build/index.d.ts#MACHINE_MEASURE_FORMAT
-MACHINE_STATES: build/index.d.ts#MACHINE_STATES
-MACHINE_TIMES_FORMAT: build/index.d.ts#MACHINE_TIMES_FORMAT
-MACHINE_TIME_MAX: build/index.d.ts#MACHINE_TIME_MAX
-MEASURE_SUMMARY_FORMAT: build/index.d.ts#MEASURE_SUMMARY_FORMAT
-type MachineAction: build/index.d.ts#MachineAction
-type MachineAddress: build/index.d.ts#MachineAddress
-type MachineAsk: build/index.d.ts#MachineAsk
-type MachineEnd: build/index.d.ts#MachineEnd
-type MachineEvent: build/index.d.ts#MachineEvent
-type MachineFacts: build/index.d.ts#MachineFacts
-type MachineFirstAddress: build/index.d.ts#MachineFirstAddress
-type MachineHostPeak: build/index.d.ts#MachineHostPeak
-type MachineJob: build/index.d.ts#MachineJob
-type MachineJobsReading: build/index.d.ts#MachineJobsReading
-type MachineLife: build/index.d.ts#MachineLife
-type MachineMeasure: build/index.d.ts#MachineMeasure
-type MachineMemory: build/ports.chunk.d.ts#MachineMemory
-type MachinePeak: build/index.d.ts#MachinePeak
-type MachineProvider: build/ports.chunk.d.ts#MachineProvider
-type MachineRecord: build/ports.chunk.d.ts#MachineRecord
-type MachineRequest: build/ports.chunk.d.ts#MachineRequest
-type MachineSpans: build/index.d.ts#MachineSpans
-type MachineStart: build/index.d.ts#MachineStart
-type MachineState: build/index.d.ts#MachineState
-type MachineStatus: build/ports.chunk.d.ts#MachineStatus
-type MachineStep: build/index.d.ts#MachineStep
-type MachineSummary: build/index.d.ts#MachineSummary
-type MachineTimes: build/index.d.ts#MachineTimes
-type MachineTimesResult: build/index.d.ts#MachineTimesResult
-type MachineTotalTraffic: build/index.d.ts#MachineTotalTraffic
-type MachineTraffic: build/index.d.ts#MachineTraffic
-type MachineWait: build/index.d.ts#MachineWait
-type MeasureNote: build/index.d.ts#MeasureNote
-type MeasureRecords: build/index.d.ts#MeasureRecords
-type MeasureState: build/index.d.ts#MeasureState
-type MeasureSummary: build/index.d.ts#MeasureSummary
-type MemoryRead: build/index.d.ts#MemoryRead
-type Moment: build/index.d.ts#Moment
-type NotAdmitted: build/index.d.ts#NotAdmitted
-OUTSIDE_INPUT_EVENTS: build/ports.chunk.d.ts#OUTSIDE_INPUT_EVENTS
-type Observation: build/index.d.ts#Observation
-PEER_MEASURE_FORMAT: build/index.d.ts#PEER_MEASURE_FORMAT
-type PassFailure: build/index.d.ts#PassFailure
-type PassReport: build/index.d.ts#PassReport
-type PassRequest: build/index.d.ts#PassRequest
-type PeakSummary: build/index.d.ts#PeakSummary
-type PeerMeasure: build/index.d.ts#PeerMeasure
-type PeerReport: build/index.d.ts#PeerReport
-type PeerSight: build/index.d.ts#PeerSight
-type Period: build/index.d.ts#Period
-type Plan: build/index.d.ts#Plan
-type PlannedMake: build/index.d.ts#PlannedMake
-type PlannedRemoval: build/index.d.ts#PlannedRemoval
-type PlannedWait: build/index.d.ts#PlannedWait
-type ProviderMachine: build/ports.chunk.d.ts#ProviderMachine
-type QuantileBounds: build/index.d.ts#QuantileBounds
-type QueueStatus: build/index.d.ts#QueueStatus
-type QueuedJob: build/index.d.ts#QueuedJob
-RUNNER_COMPARISON_FORMAT: build/index.d.ts#RUNNER_COMPARISON_FORMAT
-type Refusal: build/ports.chunk.d.ts#Refusal
-type RefusalRule: build/ports.chunk.d.ts#RefusalRule
-type RepositoryObservation: build/index.d.ts#RepositoryObservation
-type RepositoryView: build/ports.chunk.d.ts#RepositoryView
-type RequestState: build/ports.chunk.d.ts#RequestState
-type RunFailures: build/index.d.ts#RunFailures
-type RunKey: build/ports.chunk.d.ts#RunKey
-type RunLabelParts: build/ports.chunk.d.ts#RunLabelParts
-type RunRecord: build/ports.chunk.d.ts#RunRecord
-type RunnerComparison: build/index.d.ts#RunnerComparison
-type RunnerJob: build/index.d.ts#RunnerJob
-type RunnerKinds: build/index.d.ts#RunnerKinds
-type RunnerRegistration: build/ports.chunk.d.ts#RunnerRegistration
-type RunnerRequest: build/ports.chunk.d.ts#RunnerRequest
-type RunnerStatus: build/index.d.ts#RunnerStatus
-SAME_LOSS_MS: build/index.d.ts#SAME_LOSS_MS
-SLOT_GRANT_FORMAT: build/index.d.ts#SLOT_GRANT_FORMAT
-SLOT_READS: build/index.d.ts#SLOT_READS
-SUMMARY_LEVELS: build/index.d.ts#SUMMARY_LEVELS
-type SlotGrant: build/index.d.ts#SlotGrant
-type SlotGrantResult: build/index.d.ts#SlotGrantResult
-type SlotLease: build/index.d.ts#SlotLease
-type SlotRead: build/index.d.ts#SlotRead
-type SlotReport: build/index.d.ts#SlotReport
-type SlotStatus: build/index.d.ts#SlotStatus
-type SourceJob: build/ports.chunk.d.ts#SourceJob
-type SourceRun: build/ports.chunk.d.ts#SourceRun
-type SourceRunner: build/ports.chunk.d.ts#SourceRunner
-type Span: build/index.d.ts#Span
-type SpanSummary: build/index.d.ts#SpanSummary
-type SpareCount: build/ports.chunk.d.ts#SpareCount
-type SpareReport: build/index.d.ts#SpareReport
-type StartSummary: build/index.d.ts#StartSummary
-type StatusInput: build/index.d.ts#StatusInput
-type StopSignal: build/ports.chunk.d.ts#StopSignal
-type SummaryOptions: build/index.d.ts#SummaryOptions
-TRUST_RULES_FORMAT: build/ports.chunk.d.ts#TRUST_RULES_FORMAT
-type TimeComparison: build/index.d.ts#TimeComparison
-type Traffic: build/ports.chunk.d.ts#Traffic
-type TrafficSummary: build/index.d.ts#TrafficSummary
-type TrustRules: build/ports.chunk.d.ts#TrustRules
-type TrustRulesResult: build/ports.chunk.d.ts#TrustRulesResult
-type ViewAnswer: build/ports.chunk.d.ts#ViewAnswer
-type ViewRead: build/index.d.ts#ViewRead
-type ViewRequest: build/ports.chunk.d.ts#ViewRequest
-type WaitReason: build/index.d.ts#WaitReason
-type WantedRun: build/index.d.ts#WantedRun
-admissionOf: build/index.d.ts#admissionOf
-advance: build/index.d.ts#advance
-applyLeaseOrder: build/index.d.ts#applyLeaseOrder
-checkJob: build/ports.chunk.d.ts#checkJob
-checkSettingsDocument: build/ports.chunk.d.ts#checkSettingsDocument
-claimSeconds: build/index.d.ts#claimSeconds
-compareGrant: build/index.d.ts#compareGrant
-compareRunners: build/index.d.ts#compareRunners
-countDoubleStarts: build/index.d.ts#countDoubleStarts
-createDispatcher: build/index.d.ts#createDispatcher
-decide: build/ports.chunk.d.ts#decide
-dispatcherOf: build/index.d.ts#dispatcherOf
-due: build/index.d.ts#due
-foldName: build/ports.chunk.d.ts#foldName
-isId: build/ports.chunk.d.ts#isId
-isJobMeasure: build/index.d.ts#isJobMeasure
-isJobStart: build/index.d.ts#isJobStart
-isLostJob: build/index.d.ts#isLostJob
-isMachineMeasure: build/index.d.ts#isMachineMeasure
-isMoment: build/index.d.ts#isMoment
-isRepositoryName: build/ports.chunk.d.ts#isRepositoryName
-jobSpans: build/index.d.ts#jobSpans
-jobStarted: build/index.d.ts#jobStarted
-jobsOfPages: build/index.d.ts#jobsOfPages
-lifetimeOf: build/index.d.ts#lifetimeOf
-longestLife: build/index.d.ts#longestLife
-lostMachineText: build/index.d.ts#lostMachineText
-lostMachines: build/index.d.ts#lostMachines
-machineFacts: build/index.d.ts#machineFacts
-machineJobsOfPages: build/index.d.ts#machineJobsOfPages
-machineName: build/index.d.ts#machineName
-machineSpans: build/index.d.ts#machineSpans
-noteAlarms: build/index.d.ts#noteAlarms
-noteReport: build/index.d.ts#noteReport
-openSlotLease: build/index.d.ts#openSlotLease
-parseCheckSettings: build/ports.chunk.d.ts#parseCheckSettings
-parseDispatchSettings: build/index.d.ts#parseDispatchSettings
-parseFirstList: build/index.d.ts#parseFirstList
-parseMachineName: build/index.d.ts#parseMachineName
-parseMachineTimes: build/index.d.ts#parseMachineTimes
-parseRunLabel: build/ports.chunk.d.ts#parseRunLabel
-parseSlotGrant: build/index.d.ts#parseSlotGrant
-parseTrustRules: build/ports.chunk.d.ts#parseTrustRules
-plan: build/index.d.ts#plan
-readClaimAnswer: build/index.d.ts#readClaimAnswer
-readJobRun: build/ports.chunk.d.ts#readJobRun
-runLabel: build/ports.chunk.d.ts#runLabel
-runnerLabels: build/index.d.ts#runnerLabels
-sameName: build/ports.chunk.d.ts#sameName
-sameRun: build/ports.chunk.d.ts#sameRun
-settleSlotLease: build/index.d.ts#settleSlotLease
-sizeOfLabels: build/index.d.ts#sizeOfLabels
-slotLeaseGrant: build/index.d.ts#slotLeaseGrant
-slotLeaseReport: build/index.d.ts#slotLeaseReport
-spanOf: build/index.d.ts#spanOf
-startLife: build/index.d.ts#startLife
-statusOf: build/index.d.ts#statusOf
-summarizeMeasures: build/index.d.ts#summarizeMeasures
-summarizeSpans: build/index.d.ts#summarizeSpans
-takeClaim: build/index.d.ts#takeClaim
-waitOf: build/index.d.ts#waitOf
+ALARM_KINDS: .#ALARM_KINDS
+ALARM_RULES: .#ALARM_RULES
+type Admission: .#Admission
+type Admitted: .#Admitted
+type AlarmChange: .#AlarmChange
+type AlarmKind: .#AlarmKind
+type AlarmNote: .#AlarmNote
+type AlarmRules: .#AlarmRules
+type AlarmState: .#AlarmState
+type ByteSummary: .#ByteSummary
+CHECK_SETTINGS_FORMAT: .#CHECK_SETTINGS_FORMAT
+CLAIM_OUTCOMES: .#CLAIM_OUTCOMES
+type CheckRefusal: .#CheckRefusal
+type CheckRule: .#CheckRule
+type CheckSettings: .#CheckSettings
+type CheckSettingsDocument: .#CheckSettingsDocument
+type CheckSettingsResult: .#CheckSettingsResult
+type Claim: .#Claim
+type ClaimAnswer: .#ClaimAnswer
+type ClaimAsk: .#ClaimAsk
+type ClaimOutcome: .#ClaimOutcome
+type ClaimRequest: .#ClaimRequest
+type ComparedJob: .#ComparedJob
+DISPATCH_CAPACITY_MAX: .#DISPATCH_CAPACITY_MAX
+DISPATCH_SETTINGS_FORMAT: .#DISPATCH_SETTINGS_FORMAT
+DISPATCH_STATUS_FORMAT: .#DISPATCH_STATUS_FORMAT
+DOUBLE_STARTS_FORMAT: .#DOUBLE_STARTS_FORMAT
+type Decision: .#Decision
+type DifferentResult: .#DifferentResult
+type DispatchConfig: .#DispatchConfig
+type DispatchLife: .#DispatchLife
+type DispatchSettings: .#DispatchSettings
+type DispatchSettingsResult: .#DispatchSettingsResult
+type DispatchState: .#DispatchState
+type DispatchStatus: .#DispatchStatus
+type Dispatcher: .#Dispatcher
+type DispatcherOptions: .#DispatcherOptions
+type DoubleStart: .#DoubleStart
+type DoubleStarts: .#DoubleStarts
+type DoubleStartsStatus: .#DoubleStartsStatus
+EMPTY_ALARMS: .#EMPTY_ALARMS
+EMPTY_MEASURES: .#EMPTY_MEASURES
+EMPTY_STATE: .#EMPTY_STATE
+type FirstEntry: .#FirstEntry
+type FirstList: .#FirstList
+type FirstReport: .#FirstReport
+HELD_REASONS: .#HELD_REASONS
+type HostMemoryRead: .#HostMemoryRead
+JOB_MEASURE_FORMAT: .#JOB_MEASURE_FORMAT
+type JobCheck: .#JobCheck
+type JobEnvironment: .#JobEnvironment
+type JobMeasure: .#JobMeasure
+type JobMemory: .#JobMemory
+type JobMemorySummary: .#JobMemorySummary
+type JobRecord: .#JobRecord
+type JobSight: .#JobSight
+type JobSource: .#JobSource
+type JobSpans: .#JobSpans
+type JobStart: .#JobStart
+type JobStartedResult: .#JobStartedResult
+type JobStatus: .#JobStatus
+type JobSummary: .#JobSummary
+type JobsReading: .#JobsReading
+LEASE_PAST_STORES_MAX: .#LEASE_PAST_STORES_MAX
+LOST_WAIT_MS: .#LOST_WAIT_MS
+type LastPass: .#LastPass
+type LeaseNumber: .#LeaseNumber
+type LeaseOrder: .#LeaseOrder
+type LeaseReport: .#LeaseReport
+type LifeStep: .#LifeStep
+type LongestLife: .#LongestLife
+type LostCause: .#LostCause
+type LostMachine: .#LostMachine
+type LostMachineFacts: .#LostMachineFacts
+MACHINE_ACTIONS: .#MACHINE_ACTIONS
+MACHINE_EVENTS: .#MACHINE_EVENTS
+MACHINE_LIFECYCLE: .#MACHINE_LIFECYCLE
+MACHINE_MEASURE_FORMAT: .#MACHINE_MEASURE_FORMAT
+MACHINE_STATES: .#MACHINE_STATES
+MACHINE_TIMES_FORMAT: .#MACHINE_TIMES_FORMAT
+MACHINE_TIME_MAX: .#MACHINE_TIME_MAX
+MEASURE_SUMMARY_FORMAT: .#MEASURE_SUMMARY_FORMAT
+type MachineAction: .#MachineAction
+type MachineAddress: .#MachineAddress
+type MachineAsk: .#MachineAsk
+type MachineEnd: .#MachineEnd
+type MachineEvent: .#MachineEvent
+type MachineFacts: .#MachineFacts
+type MachineFirstAddress: .#MachineFirstAddress
+type MachineHostPeak: .#MachineHostPeak
+type MachineJob: .#MachineJob
+type MachineJobsReading: .#MachineJobsReading
+type MachineLife: .#MachineLife
+type MachineMeasure: .#MachineMeasure
+type MachineMemory: .#MachineMemory
+type MachinePeak: .#MachinePeak
+type MachineProvider: .#MachineProvider
+type MachineRecord: .#MachineRecord
+type MachineRequest: .#MachineRequest
+type MachineSpans: .#MachineSpans
+type MachineStart: .#MachineStart
+type MachineState: .#MachineState
+type MachineStatus: .#MachineStatus
+type MachineStep: .#MachineStep
+type MachineSummary: .#MachineSummary
+type MachineTimes: .#MachineTimes
+type MachineTimesResult: .#MachineTimesResult
+type MachineTotalTraffic: .#MachineTotalTraffic
+type MachineTraffic: .#MachineTraffic
+type MachineWait: .#MachineWait
+type MeasureNote: .#MeasureNote
+type MeasureRecords: .#MeasureRecords
+type MeasureState: .#MeasureState
+type MeasureSummary: .#MeasureSummary
+type MemoryRead: .#MemoryRead
+type Moment: .#Moment
+type NotAdmitted: .#NotAdmitted
+OUTSIDE_INPUT_EVENTS: .#OUTSIDE_INPUT_EVENTS
+type Observation: .#Observation
+PEER_MEASURE_FORMAT: .#PEER_MEASURE_FORMAT
+type PassFailure: .#PassFailure
+type PassReport: .#PassReport
+type PassRequest: .#PassRequest
+type PeakSummary: .#PeakSummary
+type PeerMeasure: .#PeerMeasure
+type PeerReport: .#PeerReport
+type PeerSight: .#PeerSight
+type Period: .#Period
+type Plan: .#Plan
+type PlannedMake: .#PlannedMake
+type PlannedRemoval: .#PlannedRemoval
+type PlannedWait: .#PlannedWait
+type ProviderMachine: .#ProviderMachine
+type QuantileBounds: .#QuantileBounds
+type QueueStatus: .#QueueStatus
+type QueuedJob: .#QueuedJob
+RUNNER_COMPARISON_FORMAT: .#RUNNER_COMPARISON_FORMAT
+type Refusal: .#Refusal
+type RefusalRule: .#RefusalRule
+type RepositoryObservation: .#RepositoryObservation
+type RepositoryView: .#RepositoryView
+type RequestState: .#RequestState
+type RunFailures: .#RunFailures
+type RunKey: .#RunKey
+type RunLabelParts: .#RunLabelParts
+type RunRecord: .#RunRecord
+type RunnerComparison: .#RunnerComparison
+type RunnerJob: .#RunnerJob
+type RunnerKinds: .#RunnerKinds
+type RunnerRegistration: .#RunnerRegistration
+type RunnerRequest: .#RunnerRequest
+type RunnerStatus: .#RunnerStatus
+SAME_LOSS_MS: .#SAME_LOSS_MS
+SLOT_GRANT_FORMAT: .#SLOT_GRANT_FORMAT
+SLOT_READS: .#SLOT_READS
+SUMMARY_LEVELS: .#SUMMARY_LEVELS
+type SlotGrant: .#SlotGrant
+type SlotGrantResult: .#SlotGrantResult
+type SlotLease: .#SlotLease
+type SlotRead: .#SlotRead
+type SlotReport: .#SlotReport
+type SlotStatus: .#SlotStatus
+type SourceJob: .#SourceJob
+type SourceRun: .#SourceRun
+type SourceRunner: .#SourceRunner
+type Span: .#Span
+type SpanSummary: .#SpanSummary
+type SpareCount: .#SpareCount
+type SpareReport: .#SpareReport
+type StartSummary: .#StartSummary
+type StatusInput: .#StatusInput
+type StopSignal: .#StopSignal
+type SummaryOptions: .#SummaryOptions
+TRUST_RULES_FORMAT: .#TRUST_RULES_FORMAT
+type TimeComparison: .#TimeComparison
+type Traffic: .#Traffic
+type TrafficSummary: .#TrafficSummary
+type TrustRules: .#TrustRules
+type TrustRulesResult: .#TrustRulesResult
+type ViewAnswer: .#ViewAnswer
+type ViewRead: .#ViewRead
+type ViewRequest: .#ViewRequest
+type WaitReason: .#WaitReason
+type WantedRun: .#WantedRun
+admissionOf: .#admissionOf
+advance: .#advance
+applyLeaseOrder: .#applyLeaseOrder
+checkJob: .#checkJob
+checkSettingsDocument: .#checkSettingsDocument
+claimSeconds: .#claimSeconds
+compareGrant: .#compareGrant
+compareRunners: .#compareRunners
+countDoubleStarts: .#countDoubleStarts
+createDispatcher: .#createDispatcher
+decide: .#decide
+dispatcherOf: .#dispatcherOf
+due: .#due
+foldName: .#foldName
+isId: .#isId
+isJobMeasure: .#isJobMeasure
+isJobStart: .#isJobStart
+isLostJob: .#isLostJob
+isMachineMeasure: .#isMachineMeasure
+isMoment: .#isMoment
+isRepositoryName: .#isRepositoryName
+jobSpans: .#jobSpans
+jobStarted: .#jobStarted
+jobsOfPages: .#jobsOfPages
+lifetimeOf: .#lifetimeOf
+longestLife: .#longestLife
+lostMachineText: .#lostMachineText
+lostMachines: .#lostMachines
+machineFacts: .#machineFacts
+machineJobsOfPages: .#machineJobsOfPages
+machineName: .#machineName
+machineSpans: .#machineSpans
+noteAlarms: .#noteAlarms
+noteReport: .#noteReport
+openSlotLease: .#openSlotLease
+parseCheckSettings: .#parseCheckSettings
+parseDispatchSettings: .#parseDispatchSettings
+parseFirstList: .#parseFirstList
+parseMachineName: .#parseMachineName
+parseMachineTimes: .#parseMachineTimes
+parseRunLabel: .#parseRunLabel
+parseSlotGrant: .#parseSlotGrant
+parseTrustRules: .#parseTrustRules
+plan: .#plan
+readClaimAnswer: .#readClaimAnswer
+readJobRun: .#readJobRun
+runLabel: .#runLabel
+runnerLabels: .#runnerLabels
+sameName: .#sameName
+sameRun: .#sameRun
+settleSlotLease: .#settleSlotLease
+sizeOfLabels: .#sizeOfLabels
+slotLeaseGrant: .#slotLeaseGrant
+slotLeaseReport: .#slotLeaseReport
+spanOf: .#spanOf
+startLife: .#startLife
+statusOf: .#statusOf
+summarizeMeasures: .#summarizeMeasures
+summarizeSpans: .#summarizeSpans
+takeClaim: .#takeClaim
+waitOf: .#waitOf
 
 ## ./github (build/github.d.ts): names
 
-GitHubAnswer: build/github.chunk.d.ts#GitHubAnswer
-GitHubApi: build/github.chunk.d.ts#GitHubApi
-GitHubMethod: build/github.chunk.d.ts#GitHubMethod
-GitHubRequest: build/github.chunk.d.ts#GitHubRequest
-GitHubSourceOptions: build/github.chunk.d.ts#GitHubSourceOptions
-HELD_JOB_STATUSES: build/github.chunk.d.ts#HELD_JOB_STATUSES
-OPEN_RUN_STATUSES: build/github.chunk.d.ts#OPEN_RUN_STATUSES
-PAGE_SIZE: build/github.chunk.d.ts#PAGE_SIZE
-PartialJobList: build/github.chunk.d.ts#PartialJobList
-PartialRunList: build/github.chunk.d.ts#PartialRunList
-RUN_LIST_LIMIT: build/github.chunk.d.ts#RUN_LIST_LIMIT
-RunnerGroupCheck: build/github.chunk.d.ts#RunnerGroupCheck
-RunnerGroupFacts: build/github.chunk.d.ts#RunnerGroupFacts
-RunnerGroupRules: build/github.chunk.d.ts#RunnerGroupRules
-checkRunnerGroup: build/github.chunk.d.ts#checkRunnerGroup
-createGitHubSource: build/github.chunk.d.ts#createGitHubSource
-isOrganizationName: build/github.chunk.d.ts#isOrganizationName
-judgeRunnerGroup: build/github.chunk.d.ts#judgeRunnerGroup
-organizationScope: build/github.chunk.d.ts#organizationScope
+GitHubAnswer: ./github#GitHubAnswer
+GitHubApi: ./github#GitHubApi
+GitHubMethod: ./github#GitHubMethod
+GitHubRequest: ./github#GitHubRequest
+GitHubSourceOptions: ./github#GitHubSourceOptions
+HELD_JOB_STATUSES: ./github#HELD_JOB_STATUSES
+OPEN_RUN_STATUSES: ./github#OPEN_RUN_STATUSES
+PAGE_SIZE: ./github#PAGE_SIZE
+PartialJobList: ./github#PartialJobList
+PartialRunList: ./github#PartialRunList
+RUN_LIST_LIMIT: ./github#RUN_LIST_LIMIT
+RunnerGroupCheck: ./github#RunnerGroupCheck
+RunnerGroupFacts: ./github#RunnerGroupFacts
+RunnerGroupRules: ./github#RunnerGroupRules
+checkRunnerGroup: ./github#checkRunnerGroup
+createGitHubSource: ./github#createGitHubSource
+isOrganizationName: ./github#isOrganizationName
+judgeRunnerGroup: ./github#judgeRunnerGroup
+organizationScope: ./github#organizationScope
 
 ## ./folder (build/folder.d.ts): names
 
-FOLDER_FILES: build/folder.chunk.d.ts#FOLDER_FILES
-FolderFile: build/folder.chunk.d.ts#FolderFile
-FolderProviderOptions: build/folder.chunk.d.ts#FolderProviderOptions
-FolderStore: build/folder.chunk.d.ts#FolderStore
-createFolderProvider: build/folder.chunk.d.ts#createFolderProvider
-folderStatus: build/folder.chunk.d.ts#folderStatus
-isFolderName: build/folder.chunk.d.ts#isFolderName
+FOLDER_FILES: ./folder#FOLDER_FILES
+FolderFile: ./folder#FolderFile
+FolderProviderOptions: ./folder#FolderProviderOptions
+FolderStore: ./folder#FolderStore
+createFolderProvider: ./folder#createFolderProvider
+folderStatus: ./folder#folderStatus
+isFolderName: ./folder#isFolderName
 
 ## ./proxmox (build/proxmox.d.ts): names
 
-CURRENT_TEMPLATE_TAG: build/proxmox.chunk.d.ts#CURRENT_TEMPLATE_TAG
-DELIVERED_TAG: build/proxmox.chunk.d.ts#DELIVERED_TAG
-FILE_WRITE_LIMIT: build/proxmox.chunk.d.ts#FILE_WRITE_LIMIT
-MACHINE_DESCRIPTION_FORMAT: build/proxmox.chunk.d.ts#MACHINE_DESCRIPTION_FORMAT
-MACHINE_FILES: build/proxmox.chunk.d.ts#MACHINE_FILES
-MEMINFO_FILE: build/proxmox.chunk.d.ts#MEMINFO_FILE
-MachineFiles: build/proxmox.chunk.d.ts#MachineFiles
-ProxmoxAnswer: build/proxmox.chunk.d.ts#ProxmoxAnswer
-ProxmoxApi: build/proxmox.chunk.d.ts#ProxmoxApi
-ProxmoxMethod: build/proxmox.chunk.d.ts#ProxmoxMethod
-ProxmoxProviderOptions: build/proxmox.chunk.d.ts#ProxmoxProviderOptions
-ProxmoxRequest: build/proxmox.chunk.d.ts#ProxmoxRequest
-ProxmoxSize: build/proxmox.chunk.d.ts#ProxmoxSize
-SPARE_DESCRIPTION_FORMAT: build/proxmox.chunk.d.ts#SPARE_DESCRIPTION_FORMAT
-SPARE_SECONDS: build/proxmox.chunk.d.ts#SPARE_SECONDS
-VMID_TRIES: build/proxmox.chunk.d.ts#VMID_TRIES
-VmidRange: build/proxmox.chunk.d.ts#VmidRange
-createProxmoxProvider: build/proxmox.chunk.d.ts#createProxmoxProvider
-guestMemoryMb: build/proxmox.chunk.d.ts#guestMemoryMb
-isVmid: build/proxmox.chunk.d.ts#isVmid
-macPrefixProblem: build/proxmox.chunk.d.ts#macPrefixProblem
-machineDescription: build/proxmox.chunk.d.ts#machineDescription
-machineMac: build/proxmox.chunk.d.ts#machineMac
-parseMachineDescription: build/proxmox.chunk.d.ts#parseMachineDescription
-withMac: build/proxmox.chunk.d.ts#withMac
+CURRENT_TEMPLATE_TAG: ./proxmox#CURRENT_TEMPLATE_TAG
+DELIVERED_TAG: ./proxmox#DELIVERED_TAG
+FILE_WRITE_LIMIT: ./proxmox#FILE_WRITE_LIMIT
+MACHINE_DESCRIPTION_FORMAT: ./proxmox#MACHINE_DESCRIPTION_FORMAT
+MACHINE_FILES: ./proxmox#MACHINE_FILES
+MEMINFO_FILE: ./proxmox#MEMINFO_FILE
+MachineFiles: ./proxmox#MachineFiles
+ProxmoxAnswer: ./proxmox#ProxmoxAnswer
+ProxmoxApi: ./proxmox#ProxmoxApi
+ProxmoxMethod: ./proxmox#ProxmoxMethod
+ProxmoxProviderOptions: ./proxmox#ProxmoxProviderOptions
+ProxmoxRequest: ./proxmox#ProxmoxRequest
+ProxmoxSize: ./proxmox#ProxmoxSize
+SPARE_DESCRIPTION_FORMAT: ./proxmox#SPARE_DESCRIPTION_FORMAT
+SPARE_SECONDS: ./proxmox#SPARE_SECONDS
+VMID_TRIES: ./proxmox#VMID_TRIES
+VmidRange: ./proxmox#VmidRange
+createProxmoxProvider: ./proxmox#createProxmoxProvider
+guestMemoryMb: ./proxmox#guestMemoryMb
+isVmid: ./proxmox#isVmid
+macPrefixProblem: ./proxmox#macPrefixProblem
+machineDescription: ./proxmox#machineDescription
+machineMac: ./proxmox#machineMac
+parseMachineDescription: ./proxmox#parseMachineDescription
+withMac: ./proxmox#withMac
 
 ## ./proxmox-client (build/proxmox-client.d.ts): names
 
-PROXMOX_API_PATH: build/proxmox-client.d.ts#PROXMOX_API_PATH
-PROXMOX_MESSAGE_LIMIT: build/proxmox-client.d.ts#PROXMOX_MESSAGE_LIMIT
-type PrivilegeCheck: build/proxmox-client.d.ts#PrivilegeCheck
-type PrivilegeNeed: build/proxmox-client.d.ts#PrivilegeNeed
-type PrivilegeOptions: build/proxmox-client.d.ts#PrivilegeOptions
-ProxmoxClientOptions: build/proxmox-client.d.ts#ProxmoxClientOptions
-ProxmoxExchange: build/proxmox-client.d.ts#ProxmoxExchange
-ProxmoxReply: build/proxmox-client.d.ts#ProxmoxReply
-ProxmoxTransport: build/proxmox-client.d.ts#ProxmoxTransport
-checkPrivileges: build/proxmox-client.d.ts#checkPrivileges
-createProxmoxClient: build/proxmox-client.d.ts#createProxmoxClient
-isProxmoxToken: build/proxmox-client.d.ts#isProxmoxToken
-privilegeNeeds: build/proxmox-client.d.ts#privilegeNeeds
-proxmoxUrlProblems: build/proxmox-client.d.ts#proxmoxUrlProblems
-templateNeeds: build/proxmox-client.d.ts#templateNeeds
+PROXMOX_API_PATH: ./proxmox-client#PROXMOX_API_PATH
+PROXMOX_MESSAGE_LIMIT: ./proxmox-client#PROXMOX_MESSAGE_LIMIT
+type PrivilegeCheck: ./proxmox-client#PrivilegeCheck
+type PrivilegeNeed: ./proxmox-client#PrivilegeNeed
+type PrivilegeOptions: ./proxmox-client#PrivilegeOptions
+ProxmoxClientOptions: ./proxmox-client#ProxmoxClientOptions
+ProxmoxExchange: ./proxmox-client#ProxmoxExchange
+ProxmoxReply: ./proxmox-client#ProxmoxReply
+ProxmoxTransport: ./proxmox-client#ProxmoxTransport
+checkPrivileges: ./proxmox-client#checkPrivileges
+createProxmoxClient: ./proxmox-client#createProxmoxClient
+isProxmoxToken: ./proxmox-client#isProxmoxToken
+privilegeNeeds: ./proxmox-client#privilegeNeeds
+proxmoxUrlProblems: ./proxmox-client#proxmoxUrlProblems
+templateNeeds: ./proxmox-client#templateNeeds
 
 ## ./testing (build/testing.d.ts): names
 
-FAKE_POOL_PRIVILEGES: build/testing.d.ts#FAKE_POOL_PRIVILEGES
-type FakeFolders: build/testing.d.ts#FakeFolders
-FakeGitHub: build/testing.d.ts#FakeGitHub
-FakeGitHubOptions: build/testing.d.ts#FakeGitHubOptions
-type FakeProxmox: build/testing.d.ts#FakeProxmox
-type FakeProxmoxOptions: build/testing.d.ts#FakeProxmoxOptions
-type FakeTaskKind: build/testing.d.ts#FakeTaskKind
-type FakeVm: build/testing.d.ts#FakeVm
-FakeWorld: build/testing.d.ts#FakeWorld
-FakeWorldOptions: build/testing.d.ts#FakeWorldOptions
-type FolderChange: build/testing.d.ts#FolderChange
-type FolderRequest: build/testing.d.ts#FolderRequest
-WorldClock: build/testing.d.ts#WorldClock
-WorldEvent: build/testing.d.ts#WorldEvent
-WorldFault: build/testing.d.ts#WorldFault
-WorldJob: build/testing.d.ts#WorldJob
-WorldJobInput: build/testing.d.ts#WorldJobInput
-WorldJobResult: build/testing.d.ts#WorldJobResult
-WorldRegistry: build/testing.d.ts#WorldRegistry
-WorldRequest: build/testing.d.ts#WorldRequest
-WorldRun: build/testing.d.ts#WorldRun
-WorldRunner: build/testing.d.ts#WorldRunner
-WorldTimes: build/testing.d.ts#WorldTimes
-countingSuffix: build/testing.d.ts#countingSuffix
-fakeFolders: build/testing.d.ts#fakeFolders
-fakeGitHubApi: build/testing.d.ts#fakeGitHubApi
-fakeProxmox: build/testing.d.ts#fakeProxmox
-fakeWorld: build/testing.d.ts#fakeWorld
+FAKE_POOL_PRIVILEGES: ./testing#FAKE_POOL_PRIVILEGES
+type FakeFolders: ./testing#FakeFolders
+FakeGitHub: ./testing#FakeGitHub
+FakeGitHubOptions: ./testing#FakeGitHubOptions
+type FakeProxmox: ./testing#FakeProxmox
+type FakeProxmoxOptions: ./testing#FakeProxmoxOptions
+type FakeTaskKind: ./testing#FakeTaskKind
+type FakeVm: ./testing#FakeVm
+FakeWorld: ./testing#FakeWorld
+FakeWorldOptions: ./testing#FakeWorldOptions
+type FolderChange: ./testing#FolderChange
+type FolderRequest: ./testing#FolderRequest
+WorldClock: ./testing#WorldClock
+WorldEvent: ./testing#WorldEvent
+WorldFault: ./testing#WorldFault
+WorldJob: ./testing#WorldJob
+WorldJobInput: ./testing#WorldJobInput
+WorldJobResult: ./testing#WorldJobResult
+WorldRegistry: ./testing#WorldRegistry
+WorldRequest: ./testing#WorldRequest
+WorldRun: ./testing#WorldRun
+WorldRunner: ./testing#WorldRunner
+WorldTimes: ./testing#WorldTimes
+countingSuffix: ./testing#countingSuffix
+fakeFolders: ./testing#fakeFolders
+fakeGitHubApi: ./testing#fakeGitHubApi
+fakeProxmox: ./testing#fakeProxmox
+fakeWorld: ./testing#fakeWorld
 
 ## ./template (build/template.d.ts): names
 
-Argv: build/template.d.ts#Argv
-BROWSER_CACHE: build/template.d.ts#BROWSER_CACHE
-BROWSER_TEST_PACKAGES: build/template.d.ts#BROWSER_TEST_PACKAGES
-BuildInputs: build/template.d.ts#BuildInputs
-BuildResult: build/template.d.ts#BuildResult
-CHROME_CHANNEL_PATH: build/template.d.ts#CHROME_CHANNEL_PATH
-type CacheBrowser: build/template.d.ts#CacheBrowser
-type CacheResult: build/template.d.ts#CacheResult
-type CachesReading: build/template.d.ts#CachesReading
-CheckExpect: build/template.d.ts#CheckExpect
-CheckResult: build/template.d.ts#CheckResult
-CommandResult: build/template.d.ts#CommandResult
-DOCKER_PACKAGES: build/template.d.ts#DOCKER_PACKAGES
-Download: build/template.d.ts#Download
-GUEST_BROWSER: build/template.d.ts#GUEST_BROWSER
-GUEST_FILES: build/template.d.ts#GUEST_FILES
-GUEST_PACKAGES: build/template.d.ts#GUEST_PACKAGES
-GUEST_STAGING: build/template.d.ts#GUEST_STAGING
-GuestFile: build/template.d.ts#GuestFile
-GuestStep: build/template.d.ts#GuestStep
-HashAlgorithm: build/template.d.ts#HashAlgorithm
-IDLE_TIMER: build/template.d.ts#IDLE_TIMER
-MACHINE_NODE: build/template.d.ts#MACHINE_NODE
-MACHINE_PROGRAMS: build/template.d.ts#MACHINE_PROGRAMS
-MACHINE_PROGRAM_NAMES: build/template.d.ts#MACHINE_PROGRAM_NAMES
-PACKAGE_FOLDER: build/template.d.ts#PACKAGE_FOLDER
-PATH_UNIT: build/template.d.ts#PATH_UNIT
-PNPM_DOWNLOAD: build/template.d.ts#PNPM_DOWNLOAD
-PNPM_STORE: build/template.d.ts#PNPM_STORE
-REFRESH_HOURS: build/template.d.ts#REFRESH_HOURS
-RUNNER_FOLDER: build/template.d.ts#RUNNER_FOLDER
-RefreshInputs: build/template.d.ts#RefreshInputs
-RefreshReport: build/template.d.ts#RefreshReport
-SMOKE_CHECKS: build/template.d.ts#SMOKE_CHECKS
-SmokeCheck: build/template.d.ts#SmokeCheck
-SmokeInputs: build/template.d.ts#SmokeInputs
-SmokeReport: build/template.d.ts#SmokeReport
-TEMPLATE_CACHES_FORMAT: build/template.d.ts#TEMPLATE_CACHES_FORMAT
-TEMPLATE_DEFAULTS: build/template.d.ts#TEMPLATE_DEFAULTS
-TEMPLATE_DOWNLOADS: build/template.d.ts#TEMPLATE_DOWNLOADS
-TEMPLATE_LIMITS: build/template.d.ts#TEMPLATE_LIMITS
-type TemplateCaches: build/template.d.ts#TemplateCaches
-TemplateDownloads: build/template.d.ts#TemplateDownloads
-TemplateHost: build/template.d.ts#TemplateHost
-TemplateLimits: build/template.d.ts#TemplateLimits
-TemplateOptions: build/template.d.ts#TemplateOptions
-VersionedDownload: build/template.d.ts#VersionedDownload
-buildTemplate: build/template.d.ts#buildTemplate
-cacheProblems: build/template.d.ts#cacheProblems
-guestCommand: build/template.d.ts#guestCommand
-installSteps: build/template.d.ts#installSteps
-parseTemplateCaches: build/template.d.ts#parseTemplateCaches
-refreshTemplate: build/template.d.ts#refreshTemplate
-runGuestSteps: build/template.d.ts#runGuestSteps
-smokeTemplate: build/template.d.ts#smokeTemplate
-templateOptionProblems: build/template.d.ts#templateOptionProblems
-userData: build/template.d.ts#userData
-waitForAgent: build/template.d.ts#waitForAgent
+Argv: ./template#Argv
+BROWSER_CACHE: ./template#BROWSER_CACHE
+BROWSER_TEST_PACKAGES: ./template#BROWSER_TEST_PACKAGES
+BuildInputs: ./template#BuildInputs
+BuildResult: ./template#BuildResult
+CHROME_CHANNEL_PATH: ./template#CHROME_CHANNEL_PATH
+type CacheBrowser: ./template#CacheBrowser
+type CacheResult: ./template#CacheResult
+type CachesReading: ./template#CachesReading
+CheckExpect: ./template#CheckExpect
+CheckResult: ./template#CheckResult
+CommandResult: ./template#CommandResult
+DOCKER_PACKAGES: ./template#DOCKER_PACKAGES
+Download: ./template#Download
+GUEST_BROWSER: ./template#GUEST_BROWSER
+GUEST_FILES: ./template#GUEST_FILES
+GUEST_PACKAGES: ./template#GUEST_PACKAGES
+GUEST_STAGING: ./template#GUEST_STAGING
+GuestFile: ./template#GuestFile
+GuestStep: ./template#GuestStep
+HashAlgorithm: ./template#HashAlgorithm
+IDLE_TIMER: ./template#IDLE_TIMER
+MACHINE_NODE: ./template#MACHINE_NODE
+MACHINE_PROGRAMS: ./template#MACHINE_PROGRAMS
+MACHINE_PROGRAM_NAMES: ./template#MACHINE_PROGRAM_NAMES
+PACKAGE_FOLDER: ./template#PACKAGE_FOLDER
+PATH_UNIT: ./template#PATH_UNIT
+PNPM_DOWNLOAD: ./template#PNPM_DOWNLOAD
+PNPM_STORE: ./template#PNPM_STORE
+REFRESH_HOURS: ./template#REFRESH_HOURS
+RUNNER_FOLDER: ./template#RUNNER_FOLDER
+RefreshInputs: ./template#RefreshInputs
+RefreshReport: ./template#RefreshReport
+SMOKE_CHECKS: ./template#SMOKE_CHECKS
+SmokeCheck: ./template#SmokeCheck
+SmokeInputs: ./template#SmokeInputs
+SmokeReport: ./template#SmokeReport
+TEMPLATE_CACHES_FORMAT: ./template#TEMPLATE_CACHES_FORMAT
+TEMPLATE_DEFAULTS: ./template#TEMPLATE_DEFAULTS
+TEMPLATE_DOWNLOADS: ./template#TEMPLATE_DOWNLOADS
+TEMPLATE_LIMITS: ./template#TEMPLATE_LIMITS
+type TemplateCaches: ./template#TemplateCaches
+TemplateDownloads: ./template#TemplateDownloads
+TemplateHost: ./template#TemplateHost
+TemplateLimits: ./template#TemplateLimits
+TemplateOptions: ./template#TemplateOptions
+VersionedDownload: ./template#VersionedDownload
+buildTemplate: ./template#buildTemplate
+cacheProblems: ./template#cacheProblems
+guestCommand: ./template#guestCommand
+installSteps: ./template#installSteps
+parseTemplateCaches: ./template#parseTemplateCaches
+refreshTemplate: ./template#refreshTemplate
+runGuestSteps: ./template#runGuestSteps
+smokeTemplate: ./template#smokeTemplate
+templateOptionProblems: ./template#templateOptionProblems
+userData: ./template#userData
+waitForAgent: ./template#waitForAgent
 
 ## bin: 2 commands
 
@@ -429,150 +429,16 @@ runner-dispatch-job-started: ./build/cli/job-started.js
 
 ## Declarations
 
-### build/folder.chunk.d.ts#FOLDER_FILES
-export declare const FOLDER_FILES: {
-  readonly machine: "machine.json";
-  readonly check: "check.json";
-  readonly configuration: "configuration";
-  readonly started: "started";
-  readonly exited: "exited";
-  readonly stop: "stop";
-};
-
-### build/folder.chunk.d.ts#FolderFile
-export type FolderFile = (typeof FOLDER_FILES)[keyof typeof FOLDER_FILES];
-
-### build/folder.chunk.d.ts#FolderProviderOptions
-export interface FolderProviderOptions<Signal extends StopSignal = StopSignal> {
-  readonly store: FolderStore<Signal>;
-  readonly problem?: (text: string) => void;
-}
-
-### build/folder.chunk.d.ts#FolderStore
-export interface FolderStore<Signal extends StopSignal = StopSignal> {
-  folders(signal: Signal): Promise<readonly string[]>;
-  files(folder: string, signal: Signal): Promise<readonly string[] | null>;
-  read(folder: string, file: FolderFile, signal: Signal): Promise<string | null>;
-  write(folder: string, file: FolderFile, text: string, signal: Signal): Promise<void>;
-  remove(folder: string, signal: Signal): Promise<void>;
-}
-
-### build/folder.chunk.d.ts#createFolderProvider
-export declare function createFolderProvider<Signal extends StopSignal = StopSignal>(options: FolderProviderOptions<Signal>): MachineProvider<Signal>;
-
-### build/folder.chunk.d.ts#folderStatus
-export declare function folderStatus(files: readonly string[]): MachineStatus;
-
-### build/folder.chunk.d.ts#isFolderName
-export declare function isFolderName(value: unknown): value is string;
-
-### build/github.chunk.d.ts#GitHubAnswer
-export interface GitHubAnswer {
-  readonly status: number;
-  readonly body: unknown;
-}
-
-### build/github.chunk.d.ts#GitHubApi
-export interface GitHubApi<Signal extends StopSignal = StopSignal> {
-  request(request: GitHubRequest, signal: Signal): Promise<GitHubAnswer>;
-}
-
-### build/github.chunk.d.ts#GitHubMethod
-export type GitHubMethod = "GET" | "POST" | "DELETE";
-
-### build/github.chunk.d.ts#GitHubRequest
-export interface GitHubRequest {
-  readonly method: GitHubMethod;
-  readonly path: string;
-  readonly query: Readonly<Record<string, string>>;
-  readonly body: unknown;
-}
-
-### build/github.chunk.d.ts#GitHubSourceOptions
-export interface GitHubSourceOptions<Signal extends StopSignal = StopSignal> {
-  readonly api: GitHubApi<Signal>;
-  readonly runnerGroup?: number;
-  readonly organization?: string;
-  readonly partial?: (read: PartialRunList) => void;
-  readonly partialJobs?: (read: PartialJobList) => void;
-}
-
-### build/github.chunk.d.ts#HELD_JOB_STATUSES
-export declare const HELD_JOB_STATUSES: readonly ["waiting", "requested", "pending"];
-
-### build/github.chunk.d.ts#OPEN_RUN_STATUSES
-export declare const OPEN_RUN_STATUSES: readonly ["queued", "in_progress", "requested", "waiting", "pending"];
-
-### build/github.chunk.d.ts#PAGE_SIZE
-export declare const PAGE_SIZE = 100;
-
-### build/github.chunk.d.ts#PartialJobList
-export interface PartialJobList {
-  readonly repository: string;
-  readonly runId: number;
-  readonly runAttempt: number;
-  readonly read: number;
-  readonly count: number;
-  readonly changed: boolean;
-  readonly total: number;
-}
-
-### build/github.chunk.d.ts#PartialRunList
-export interface PartialRunList {
-  readonly repository: string;
-  readonly status: (typeof OPEN_RUN_STATUSES)[number];
-  readonly read: number;
-  readonly count: number;
-  readonly changed: boolean;
-  readonly total: number;
-}
-
-### build/github.chunk.d.ts#RUN_LIST_LIMIT
-export declare const RUN_LIST_LIMIT = 1e3;
-
-### build/github.chunk.d.ts#RunnerGroupCheck
-export interface RunnerGroupCheck {
-  readonly pass: boolean;
-  readonly problems: readonly string[];
-}
-
-### build/github.chunk.d.ts#RunnerGroupFacts
-export interface RunnerGroupFacts {
-  readonly group: unknown;
-  readonly repositories: readonly unknown[] | null;
-}
-
-### build/github.chunk.d.ts#RunnerGroupRules
-export interface RunnerGroupRules {
-  readonly served: readonly string[];
-  readonly publicRepositories?: boolean;
-}
-
-### build/github.chunk.d.ts#checkRunnerGroup
-export declare function checkRunnerGroup<Signal extends StopSignal = StopSignal>(api: GitHubApi<Signal>, organization: string, runnerGroup: number, rules: RunnerGroupRules, signal: Signal): Promise<RunnerGroupCheck>;
-
-### build/github.chunk.d.ts#createGitHubSource
-export declare function createGitHubSource<Signal extends StopSignal = StopSignal>(options: GitHubSourceOptions<Signal>): JobSource<Signal>;
-
-### build/github.chunk.d.ts#isOrganizationName
-export declare function isOrganizationName(value: unknown): value is string;
-
-### build/github.chunk.d.ts#judgeRunnerGroup
-export declare function judgeRunnerGroup(facts: RunnerGroupFacts, rules: RunnerGroupRules): RunnerGroupCheck;
-
-### build/github.chunk.d.ts#organizationScope
-export declare function organizationScope(organization: string): string;
-
-### build/index.d.ts#ALARM_KINDS
+### .#ALARM_KINDS
 export declare const ALARM_KINDS: readonly AlarmKind[];
 
-### build/index.d.ts#ALARM_RULES
+### .#ALARM_RULES
 export declare const ALARM_RULES: AlarmRules;
 
-### build/index.d.ts#Admission
+### .#Admission
 type Admission = Admitted | NotAdmitted;
 
-### build/index.d.ts#Admitted
+### .#Admitted
 interface Admitted {
   readonly trusted: true;
   readonly repository: string;
@@ -581,7 +447,7 @@ interface Admitted {
   readonly triggeringActor: string;
 }
 
-### build/index.d.ts#AlarmChange
+### .#AlarmChange
 interface AlarmChange {
   readonly kind: AlarmKind;
   readonly on: boolean;
@@ -591,27 +457,27 @@ interface AlarmChange {
   readonly text: string;
 }
 
-### build/index.d.ts#AlarmKind
+### .#AlarmKind
 type AlarmKind = "machines.unregistered" | "jobs.starved";
 
-### build/index.d.ts#AlarmNote
+### .#AlarmNote
 interface AlarmNote {
   readonly state: AlarmState;
   readonly values: Readonly<Record<AlarmKind, number>>;
   readonly changes: readonly AlarmChange[];
 }
 
-### build/index.d.ts#AlarmRules
+### .#AlarmRules
 type AlarmRules = Readonly<Record<AlarmKind, number>>;
 
-### build/index.d.ts#AlarmState
+### .#AlarmState
 interface AlarmState {
   readonly unregistered: number;
   readonly starvedFrom: number | null;
   readonly on: readonly AlarmKind[];
 }
 
-### build/index.d.ts#ByteSummary
+### .#ByteSummary
 interface ByteSummary {
   readonly total: number;
   readonly quantiles: readonly {
@@ -620,10 +486,46 @@ interface ByteSummary {
   }[];
 }
 
-### build/index.d.ts#CLAIM_OUTCOMES
+### .#CHECK_SETTINGS_FORMAT
+export declare const CHECK_SETTINGS_FORMAT = "machine-check/1";
+
+### .#CLAIM_OUTCOMES
 export declare const CLAIM_OUTCOMES: readonly ClaimOutcome[];
 
-### build/index.d.ts#Claim
+### .#CheckRefusal
+export interface CheckRefusal {
+  readonly rule: CheckRule;
+  readonly text: string;
+}
+
+### .#CheckRule
+export type CheckRule = RefusalRule | "event-file" | "machine";
+
+### .#CheckSettings
+export interface CheckSettings {
+  readonly rules: TrustRules;
+  readonly run: RunKey;
+}
+
+### .#CheckSettingsDocument
+export interface CheckSettingsDocument {
+  readonly format: typeof CHECK_SETTINGS_FORMAT;
+  readonly rules: TrustRules & {
+    readonly format: typeof TRUST_RULES_FORMAT;
+  };
+  readonly run: RunKey;
+}
+
+### .#CheckSettingsResult
+export type CheckSettingsResult = {
+  readonly ok: true;
+  readonly settings: CheckSettings;
+} | {
+  readonly ok: false;
+  readonly problems: readonly string[];
+};
+
+### .#Claim
 interface Claim {
   readonly repository: string;
   readonly jobId: number;
@@ -631,14 +533,14 @@ interface Claim {
   readonly until: number;
 }
 
-### build/index.d.ts#ClaimAnswer
+### .#ClaimAnswer
 interface ClaimAnswer {
   readonly granted: boolean;
   readonly holder: string;
   readonly seconds: number;
 }
 
-### build/index.d.ts#ClaimAsk
+### .#ClaimAsk
 interface ClaimAsk {
   readonly jobId: number;
   readonly outcome: ClaimOutcome;
@@ -646,10 +548,10 @@ interface ClaimAsk {
   readonly ms: number;
 }
 
-### build/index.d.ts#ClaimOutcome
+### .#ClaimOutcome
 type ClaimOutcome = "granted" | "refused" | "silent";
 
-### build/index.d.ts#ClaimRequest
+### .#ClaimRequest
 interface ClaimRequest {
   readonly repository: string;
   readonly jobId: number;
@@ -657,7 +559,7 @@ interface ClaimRequest {
   readonly seconds: number;
 }
 
-### build/index.d.ts#ComparedJob
+### .#ComparedJob
 interface ComparedJob {
   readonly id: number;
   readonly repository: string;
@@ -671,19 +573,25 @@ interface ComparedJob {
   readonly conclusion: string;
 }
 
-### build/index.d.ts#DISPATCH_CAPACITY_MAX
+### .#DISPATCH_CAPACITY_MAX
 export declare const DISPATCH_CAPACITY_MAX = 1e3;
 
-### build/index.d.ts#DISPATCH_SETTINGS_FORMAT
+### .#DISPATCH_SETTINGS_FORMAT
 export declare const DISPATCH_SETTINGS_FORMAT = "dispatch-settings/1";
 
-### build/index.d.ts#DISPATCH_STATUS_FORMAT
+### .#DISPATCH_STATUS_FORMAT
 export declare const DISPATCH_STATUS_FORMAT = "dispatch-status/1";
 
-### build/index.d.ts#DOUBLE_STARTS_FORMAT
+### .#DOUBLE_STARTS_FORMAT
 export declare const DOUBLE_STARTS_FORMAT = "double-starts/1";
 
-### build/index.d.ts#DifferentResult
+### .#Decision
+export interface Decision {
+  readonly trusted: boolean;
+  readonly refusals: readonly Refusal[];
+}
+
+### .#DifferentResult
 interface DifferentResult {
   readonly repository: string;
   readonly commit: string;
@@ -693,20 +601,20 @@ interface DifferentResult {
   readonly stays: string;
 }
 
-### build/index.d.ts#DispatchConfig
+### .#DispatchConfig
 interface DispatchConfig {
   readonly rules: TrustRules;
   readonly times: MachineTimes;
   readonly settings: DispatchSettings;
 }
 
-### build/index.d.ts#DispatchLife
+### .#DispatchLife
 interface DispatchLife {
   readonly machine: MachineRecord;
   readonly life: MachineLife;
 }
 
-### build/index.d.ts#DispatchSettings
+### .#DispatchSettings
 interface DispatchSettings {
   readonly prefix: string;
   readonly capacity: number;
@@ -718,7 +626,7 @@ interface DispatchSettings {
   readonly spares?: Readonly<Record<string, number>>;
 }
 
-### build/index.d.ts#DispatchSettingsResult
+### .#DispatchSettingsResult
 type DispatchSettingsResult = {
   readonly ok: true;
   readonly settings: DispatchSettings;
@@ -727,7 +635,7 @@ type DispatchSettingsResult = {
   readonly problems: readonly string[];
 };
 
-### build/index.d.ts#DispatchState
+### .#DispatchState
 interface DispatchState {
   readonly lives: readonly DispatchLife[];
   readonly failures: readonly RunFailures[];
@@ -735,7 +643,7 @@ interface DispatchState {
   readonly peers?: readonly PeerSight[];
 }
 
-### build/index.d.ts#DispatchStatus
+### .#DispatchStatus
 interface DispatchStatus {
   readonly format: typeof DISPATCH_STATUS_FORMAT;
   readonly at: number | null;
@@ -746,14 +654,14 @@ interface DispatchStatus {
   readonly slots?: SlotStatus;
 }
 
-### build/index.d.ts#Dispatcher
+### .#Dispatcher
 interface Dispatcher<Signal extends StopSignal = StopSignal> {
   pass(signal: Signal): Promise<PassReport>;
   state(): DispatchState;
   status(): DispatchStatus;
 }
 
-### build/index.d.ts#DispatcherOptions
+### .#DispatcherOptions
 interface DispatcherOptions<Signal extends StopSignal = StopSignal> {
   readonly rules: TrustRules;
   readonly times: MachineTimes;
@@ -769,14 +677,14 @@ interface DispatcherOptions<Signal extends StopSignal = StopSignal> {
   readonly claim?: ((request: ClaimRequest, signal: Signal) => ClaimAnswer | Promise<ClaimAnswer>) | undefined;
 }
 
-### build/index.d.ts#DoubleStart
+### .#DoubleStart
 interface DoubleStart {
   readonly run: RunKey;
   readonly jobId: number;
   readonly starts: readonly JobStart[];
 }
 
-### build/index.d.ts#DoubleStarts
+### .#DoubleStarts
 interface DoubleStarts {
   readonly format: typeof DOUBLE_STARTS_FORMAT;
   readonly dispatchers: readonly string[];
@@ -786,22 +694,22 @@ interface DoubleStarts {
   readonly doubles: readonly DoubleStart[];
 }
 
-### build/index.d.ts#DoubleStartsStatus
+### .#DoubleStartsStatus
 interface DoubleStartsStatus {
   readonly count: number;
   readonly dispatchers: readonly string[];
 }
 
-### build/index.d.ts#EMPTY_ALARMS
+### .#EMPTY_ALARMS
 export declare const EMPTY_ALARMS: AlarmState;
 
-### build/index.d.ts#EMPTY_MEASURES
+### .#EMPTY_MEASURES
 export declare const EMPTY_MEASURES: MeasureState;
 
-### build/index.d.ts#EMPTY_STATE
+### .#EMPTY_STATE
 export declare const EMPTY_STATE: DispatchState;
 
-### build/index.d.ts#FirstEntry
+### .#FirstEntry
 interface FirstEntry {
   readonly line: number;
   readonly repository: string;
@@ -809,13 +717,13 @@ interface FirstEntry {
   readonly runId: number | null;
 }
 
-### build/index.d.ts#FirstList
+### .#FirstList
 interface FirstList {
   readonly entries: readonly FirstEntry[];
   readonly bad: number;
 }
 
-### build/index.d.ts#FirstReport
+### .#FirstReport
 interface FirstReport {
   readonly runs: number;
   readonly made: number;
@@ -824,19 +732,29 @@ interface FirstReport {
   readonly error: string | null;
 }
 
-### build/index.d.ts#HELD_REASONS
+### .#HELD_REASONS
 export declare const HELD_REASONS: readonly WaitReason[];
 
-### build/index.d.ts#HostMemoryRead
+### .#HostMemoryRead
 interface HostMemoryRead {
   readonly machine: string;
   readonly hostMb: number;
 }
 
-### build/index.d.ts#JOB_MEASURE_FORMAT
+### .#JOB_MEASURE_FORMAT
 export declare const JOB_MEASURE_FORMAT = "job-measure/1";
 
-### build/index.d.ts#JobMeasure
+### .#JobCheck
+export interface JobCheck {
+  readonly pass: boolean;
+  readonly run: RunRecord;
+  readonly refusals: readonly CheckRefusal[];
+}
+
+### .#JobEnvironment
+export type JobEnvironment = Readonly<Record<string, string | undefined>>;
+
+### .#JobMeasure
 interface JobMeasure {
   readonly format: typeof JOB_MEASURE_FORMAT;
   readonly repository: string;
@@ -850,13 +768,13 @@ interface JobMeasure {
   readonly last: JobStatus;
 }
 
-### build/index.d.ts#JobMemory
+### .#JobMemory
 interface JobMemory {
   readonly peakMb: number;
   readonly limitMb: number;
 }
 
-### build/index.d.ts#JobMemorySummary
+### .#JobMemorySummary
 interface JobMemorySummary {
   readonly size: string | null;
   readonly job: string | null;
@@ -864,7 +782,16 @@ interface JobMemorySummary {
   readonly host: PeakSummary | null;
 }
 
-### build/index.d.ts#JobSight
+### .#JobRecord
+export interface JobRecord {
+  readonly repository: string;
+  readonly jobId: number;
+  readonly runId: number;
+  readonly runAttempt: number;
+  readonly labels: readonly string[];
+}
+
+### .#JobSight
 interface JobSight {
   readonly repository: string;
   readonly runId: number;
@@ -875,43 +802,54 @@ interface JobSight {
   readonly name?: string;
 }
 
-### build/index.d.ts#JobSpans
+### .#JobSource
+export interface JobSource<Signal extends StopSignal = StopSignal> {
+  view(repository: string, runs: readonly RunKey[], signal: Signal): Promise<RepositoryView>;
+  views?(requests: readonly ViewRequest[], signal: Signal): Promise<readonly ViewAnswer[]>;
+  register(request: RunnerRequest, signal: Signal): Promise<RunnerRegistration>;
+  remove(repository: string, runnerId: number, signal: Signal): Promise<void>;
+}
+
+### .#JobSpans
 interface JobSpans {
   readonly queue: Span | null;
   readonly run: Span | null;
 }
 
-### build/index.d.ts#JobStart
+### .#JobStart
 interface JobStart {
   readonly dispatcher: string;
   readonly machine: string;
 }
 
-### build/index.d.ts#JobStartedResult
+### .#JobStartedResult
 interface JobStartedResult {
   readonly code: 0 | 1 | 2;
   readonly lines: readonly string[];
 }
 
-### build/index.d.ts#JobSummary
+### .#JobStatus
+export type JobStatus = "queued" | "in_progress" | "completed";
+
+### .#JobSummary
 interface JobSummary {
   readonly queue: SpanSummary | null;
   readonly run: SpanSummary | null;
 }
 
-### build/index.d.ts#JobsReading
+### .#JobsReading
 interface JobsReading {
   readonly jobs: readonly ComparedJob[];
   readonly bad: number;
 }
 
-### build/index.d.ts#LEASE_PAST_STORES_MAX
+### .#LEASE_PAST_STORES_MAX
 export declare const LEASE_PAST_STORES_MAX = 32;
 
-### build/index.d.ts#LOST_WAIT_MS
+### .#LOST_WAIT_MS
 export declare const LOST_WAIT_MS: number;
 
-### build/index.d.ts#LastPass
+### .#LastPass
 interface LastPass {
   readonly at: number;
   readonly stopped: boolean | null;
@@ -921,14 +859,14 @@ interface LastPass {
   readonly grant?: SlotGrant | null;
 }
 
-### build/index.d.ts#LeaseNumber
+### .#LeaseNumber
 interface LeaseNumber {
   readonly epoch: number;
   readonly seq: number;
   readonly store?: string;
 }
 
-### build/index.d.ts#LeaseOrder
+### .#LeaseOrder
 interface LeaseOrder {
   readonly box: string;
   readonly attach: string;
@@ -936,7 +874,7 @@ interface LeaseOrder {
   readonly limitMb: number;
 }
 
-### build/index.d.ts#LeaseReport
+### .#LeaseReport
 interface LeaseReport {
   readonly box: string;
   readonly attach: string;
@@ -946,7 +884,7 @@ interface LeaseReport {
   readonly heldMb: number;
 }
 
-### build/index.d.ts#LifeStep
+### .#LifeStep
 interface LifeStep {
   readonly machine: string;
   readonly run: RunKey;
@@ -957,16 +895,16 @@ interface LifeStep {
   readonly at: number;
 }
 
-### build/index.d.ts#LongestLife
+### .#LongestLife
 interface LongestLife {
   readonly withJob: number;
   readonly withoutJob: number;
 }
 
-### build/index.d.ts#LostCause
+### .#LostCause
 type LostCause = "memory" | "power" | "network" | "unknown";
 
-### build/index.d.ts#LostMachine
+### .#LostMachine
 interface LostMachine {
   readonly job: string;
   readonly runner: string;
@@ -975,53 +913,53 @@ interface LostMachine {
   readonly why: string;
 }
 
-### build/index.d.ts#LostMachineFacts
+### .#LostMachineFacts
 interface LostMachineFacts {
   readonly memoryOf?: (job: MachineJob) => JobMemory | undefined;
   readonly hostOf?: (runner: string) => string;
 }
 
-### build/index.d.ts#MACHINE_ACTIONS
+### .#MACHINE_ACTIONS
 export declare const MACHINE_ACTIONS: readonly MachineAction[];
 
-### build/index.d.ts#MACHINE_EVENTS
+### .#MACHINE_EVENTS
 export declare const MACHINE_EVENTS: readonly MachineEvent[];
 
-### build/index.d.ts#MACHINE_LIFECYCLE
+### .#MACHINE_LIFECYCLE
 export declare const MACHINE_LIFECYCLE: Machine;
 
-### build/index.d.ts#MACHINE_MEASURE_FORMAT
+### .#MACHINE_MEASURE_FORMAT
 export declare const MACHINE_MEASURE_FORMAT = "machine-measure/1";
 
-### build/index.d.ts#MACHINE_STATES
+### .#MACHINE_STATES
 export declare const MACHINE_STATES: readonly MachineState[];
 
-### build/index.d.ts#MACHINE_TIMES_FORMAT
+### .#MACHINE_TIMES_FORMAT
 export declare const MACHINE_TIMES_FORMAT = "machine-times/1";
 
-### build/index.d.ts#MACHINE_TIME_MAX
+### .#MACHINE_TIME_MAX
 export declare const MACHINE_TIME_MAX = 31536e3;
 
-### build/index.d.ts#MEASURE_SUMMARY_FORMAT
+### .#MEASURE_SUMMARY_FORMAT
 export declare const MEASURE_SUMMARY_FORMAT = "measure-summary/1";
 
-### build/index.d.ts#MachineAction
+### .#MachineAction
 type MachineAction = "provider.destroy";
 
-### build/index.d.ts#MachineAddress
+### .#MachineAddress
 interface MachineAddress {
   readonly machine: string;
   readonly seconds: number | null;
 }
 
-### build/index.d.ts#MachineAsk
+### .#MachineAsk
 interface MachineAsk {
   readonly machine: string;
   readonly at: number;
   readonly jobId?: number;
 }
 
-### build/index.d.ts#MachineEnd
+### .#MachineEnd
 interface MachineEnd {
   readonly machine: string;
   readonly size: string | null;
@@ -1029,10 +967,10 @@ interface MachineEnd {
   readonly addressed: boolean | null;
 }
 
-### build/index.d.ts#MachineEvent
+### .#MachineEvent
 type MachineEvent = "provider.made" | "provider.failed" | "runner.registered" | "job.started" | "job.completed" | "job.none" | "stop" | "provider.destroyed" | "timer.make" | "timer.register" | "timer.idle" | "timer.job" | "timer.destroy";
 
-### build/index.d.ts#MachineFacts
+### .#MachineFacts
 interface MachineFacts {
   readonly ends: readonly MachineEnd[];
   readonly addresses: readonly MachineFirstAddress[];
@@ -1042,19 +980,19 @@ interface MachineFacts {
   readonly traffic: readonly MachineTotalTraffic[];
 }
 
-### build/index.d.ts#MachineFirstAddress
+### .#MachineFirstAddress
 interface MachineFirstAddress {
   readonly machine: string;
   readonly size: string | null;
   readonly seconds: number;
 }
 
-### build/index.d.ts#MachineHostPeak
+### .#MachineHostPeak
 interface MachineHostPeak extends Omit<MachinePeak, "guestMb"> {
   readonly hostMb: number;
 }
 
-### build/index.d.ts#MachineJob
+### .#MachineJob
 interface MachineJob {
   readonly name: string;
   readonly runner: string;
@@ -1064,20 +1002,20 @@ interface MachineJob {
   readonly steps: readonly (string | null)[];
 }
 
-### build/index.d.ts#MachineJobsReading
+### .#MachineJobsReading
 interface MachineJobsReading {
   readonly jobs: readonly MachineJob[];
   readonly bad: number;
 }
 
-### build/index.d.ts#MachineLife
+### .#MachineLife
 interface MachineLife {
   readonly state: MachineState;
   readonly at: number;
   readonly fired: number;
 }
 
-### build/index.d.ts#MachineMeasure
+### .#MachineMeasure
 interface MachineMeasure {
   readonly format: typeof MACHINE_MEASURE_FORMAT;
   readonly machine: string;
@@ -1100,7 +1038,12 @@ interface MachineMeasure {
   readonly traffic?: Traffic;
 }
 
-### build/index.d.ts#MachinePeak
+### .#MachineMemory
+export interface MachineMemory {
+  readonly guestMb: number;
+}
+
+### .#MachinePeak
 interface MachinePeak {
   readonly machine: string;
   readonly size: string | null;
@@ -1108,7 +1051,31 @@ interface MachinePeak {
   readonly guestMb: number;
 }
 
-### build/index.d.ts#MachineSpans
+### .#MachineProvider
+export interface MachineProvider<Signal extends StopSignal = StopSignal> {
+  make(request: MachineRequest, signal: Signal): Promise<void>;
+  machines(signal: Signal): Promise<readonly ProviderMachine[]>;
+  destroy(name: string, signal: Signal): Promise<void>;
+  spares?(counts: Readonly<Record<string, number>>, signal: Signal): Promise<SpareCount>;
+}
+
+### .#MachineRecord
+export interface MachineRecord {
+  readonly name: string;
+  readonly size: string;
+  readonly repository: string;
+  readonly runId: number;
+  readonly runAttempt: number;
+}
+
+### .#MachineRequest
+export interface MachineRequest {
+  readonly machine: MachineRecord;
+  readonly configuration: string;
+  readonly check: CheckSettings;
+}
+
+### .#MachineSpans
 interface MachineSpans {
   readonly start: Span | null;
   readonly boot: Span | null;
@@ -1118,7 +1085,7 @@ interface MachineSpans {
   readonly life: Span | null;
 }
 
-### build/index.d.ts#MachineStart
+### .#MachineStart
 interface MachineStart {
   readonly machine: string;
   readonly size: string | null;
@@ -1126,17 +1093,20 @@ interface MachineStart {
   readonly seconds: number;
 }
 
-### build/index.d.ts#MachineState
+### .#MachineState
 type MachineState = "asked" | "made" | "registered" | "busy" | "done" | "destroyed";
 
-### build/index.d.ts#MachineStep
+### .#MachineStatus
+export type MachineStatus = "making" | "operating" | "stopped";
+
+### .#MachineStep
 interface MachineStep {
   readonly life: MachineLife;
   readonly transition: string;
   readonly actions: readonly MachineAction[];
 }
 
-### build/index.d.ts#MachineSummary
+### .#MachineSummary
 interface MachineSummary {
   readonly start: SpanSummary | null;
   readonly boot: SpanSummary | null;
@@ -1146,7 +1116,7 @@ interface MachineSummary {
   readonly life: SpanSummary | null;
 }
 
-### build/index.d.ts#MachineTimes
+### .#MachineTimes
 interface MachineTimes {
   readonly make: number;
   readonly register: number;
@@ -1157,7 +1127,7 @@ interface MachineTimes {
   readonly pass: number;
 }
 
-### build/index.d.ts#MachineTimesResult
+### .#MachineTimesResult
 type MachineTimesResult = {
   readonly ok: true;
   readonly times: MachineTimes;
@@ -1166,18 +1136,18 @@ type MachineTimesResult = {
   readonly problems: readonly string[];
 };
 
-### build/index.d.ts#MachineTotalTraffic
+### .#MachineTotalTraffic
 interface MachineTotalTraffic extends Traffic {
   readonly machine: string;
   readonly size: string | null;
 }
 
-### build/index.d.ts#MachineTraffic
+### .#MachineTraffic
 interface MachineTraffic extends Traffic {
   readonly machine: string;
 }
 
-### build/index.d.ts#MachineWait
+### .#MachineWait
 interface MachineWait {
   readonly timer: string;
   readonly fires: MachineEvent;
@@ -1185,7 +1155,7 @@ interface MachineWait {
   readonly high: number;
 }
 
-### build/index.d.ts#MeasureNote
+### .#MeasureNote
 interface MeasureNote {
   readonly state: MeasureState;
   readonly machines: readonly MachineMeasure[];
@@ -1193,13 +1163,13 @@ interface MeasureNote {
   readonly peers?: PeerMeasure;
 }
 
-### build/index.d.ts#MeasureRecords
+### .#MeasureRecords
 interface MeasureRecords {
   readonly machines: readonly MachineMeasure[];
   readonly jobs: readonly JobMeasure[];
 }
 
-### build/index.d.ts#MeasureState
+### .#MeasureState
 interface MeasureState {
   readonly listed: number | null;
   readonly views: readonly ViewRead[];
@@ -1210,7 +1180,7 @@ interface MeasureState {
   readonly peers?: PeerReport;
 }
 
-### build/index.d.ts#MeasureSummary
+### .#MeasureSummary
 interface MeasureSummary {
   readonly format: typeof MEASURE_SUMMARY_FORMAT;
   readonly machines: number;
@@ -1223,25 +1193,28 @@ interface MeasureSummary {
   readonly memory?: readonly JobMemorySummary[];
 }
 
-### build/index.d.ts#MemoryRead
+### .#MemoryRead
 interface MemoryRead {
   readonly machine: string;
   readonly guestMb: number;
 }
 
-### build/index.d.ts#Moment
+### .#Moment
 interface Moment {
   readonly after: number | null;
   readonly at: number;
 }
 
-### build/index.d.ts#NotAdmitted
+### .#NotAdmitted
 interface NotAdmitted {
   readonly trusted: false;
   readonly refusals: readonly Refusal[];
 }
 
-### build/index.d.ts#Observation
+### .#OUTSIDE_INPUT_EVENTS
+export declare const OUTSIDE_INPUT_EVENTS: readonly string[];
+
+### .#Observation
 interface Observation {
   readonly now: number;
   readonly stopped: boolean | null;
@@ -1252,17 +1225,17 @@ interface Observation {
   readonly claimed?: readonly number[];
 }
 
-### build/index.d.ts#PEER_MEASURE_FORMAT
+### .#PEER_MEASURE_FORMAT
 export declare const PEER_MEASURE_FORMAT = "peer-measure/1";
 
-### build/index.d.ts#PassFailure
+### .#PassFailure
 interface PassFailure {
   readonly request: PassRequest;
   readonly target: string;
   readonly text: string;
 }
 
-### build/index.d.ts#PassReport
+### .#PassReport
 interface PassReport {
   readonly at: number;
   readonly read: number;
@@ -1294,10 +1267,10 @@ interface PassReport {
   readonly cut: boolean;
 }
 
-### build/index.d.ts#PassRequest
+### .#PassRequest
 type PassRequest = "stop-switch" | "machines" | "view" | "destroy" | "remove" | "claim" | "register" | "make" | "spares";
 
-### build/index.d.ts#PeakSummary
+### .#PeakSummary
 interface PeakSummary {
   readonly count: number;
   readonly highestMb: number;
@@ -1307,32 +1280,32 @@ interface PeakSummary {
   }[];
 }
 
-### build/index.d.ts#PeerMeasure
+### .#PeerMeasure
 interface PeerMeasure extends PeerReport {
   readonly format: typeof PEER_MEASURE_FORMAT;
   readonly at: number;
 }
 
-### build/index.d.ts#PeerReport
+### .#PeerReport
 interface PeerReport {
   readonly covered: number;
   readonly after: number;
 }
 
-### build/index.d.ts#PeerSight
+### .#PeerSight
 interface PeerSight {
   readonly scope: string;
   readonly runnerId: number;
   readonly at: number;
 }
 
-### build/index.d.ts#Period
+### .#Period
 interface Period {
   readonly from: number;
   readonly to: number;
 }
 
-### build/index.d.ts#Plan
+### .#Plan
 interface Plan {
   readonly state: DispatchState;
   readonly steps: readonly LifeStep[];
@@ -1345,21 +1318,21 @@ interface Plan {
   readonly covered?: number;
 }
 
-### build/index.d.ts#PlannedMake
+### .#PlannedMake
 interface PlannedMake {
   readonly run: RunKey;
   readonly size: string;
   readonly jobId?: number;
 }
 
-### build/index.d.ts#PlannedRemoval
+### .#PlannedRemoval
 interface PlannedRemoval {
   readonly repository: string;
   readonly runnerId: number;
   readonly name: string;
 }
 
-### build/index.d.ts#PlannedWait
+### .#PlannedWait
 interface PlannedWait {
   readonly run: RunKey;
   readonly jobs: number;
@@ -1367,14 +1340,25 @@ interface PlannedWait {
   readonly text: string;
 }
 
-### build/index.d.ts#QuantileBounds
+### .#ProviderMachine
+export interface ProviderMachine {
+  readonly machine: MachineRecord;
+  readonly status: MachineStatus;
+  readonly address?: number | null;
+  readonly spare?: true;
+  readonly memory?: MachineMemory;
+  readonly hostMb?: number;
+  readonly traffic?: Traffic;
+}
+
+### .#QuantileBounds
 interface QuantileBounds {
   readonly p: number;
   readonly low: number;
   readonly high: number | null;
 }
 
-### build/index.d.ts#QueueStatus
+### .#QueueStatus
 interface QueueStatus {
   readonly run: RunKey;
   readonly jobs: number;
@@ -1385,30 +1369,74 @@ interface QueueStatus {
   readonly trust: Admission | null;
 }
 
-### build/index.d.ts#QueuedJob
+### .#QueuedJob
 interface QueuedJob {
   readonly run: RunKey;
   readonly jobId: number;
   readonly at: number;
 }
 
-### build/index.d.ts#RUNNER_COMPARISON_FORMAT
+### .#RUNNER_COMPARISON_FORMAT
 export declare const RUNNER_COMPARISON_FORMAT = "runner-comparison/1";
 
-### build/index.d.ts#RepositoryObservation
+### .#Refusal
+export interface Refusal {
+  readonly rule: RefusalRule;
+  readonly text: string;
+}
+
+### .#RefusalRule
+export type RefusalRule = "record" | "repository" | "event" | "outside-input-event" | "head-repository" | "actor" | "triggering-actor";
+
+### .#RepositoryObservation
 interface RepositoryObservation {
   readonly repository: string;
   readonly view: RepositoryView | null;
 }
 
-### build/index.d.ts#RunFailures
+### .#RepositoryView
+export interface RepositoryView {
+  readonly runs: readonly SourceRun[];
+  readonly runners: readonly SourceRunner[];
+  readonly scope?: string;
+}
+
+### .#RequestState
+export type RequestState = "open" | "closed";
+
+### .#RunFailures
 interface RunFailures {
   readonly run: RunKey;
   readonly count: number;
   readonly at: number;
 }
 
-### build/index.d.ts#RunnerComparison
+### .#RunKey
+export interface RunKey {
+  readonly repository: string;
+  readonly runId: number;
+  readonly runAttempt: number;
+}
+
+### .#RunLabelParts
+export interface RunLabelParts {
+  readonly runId: number;
+  readonly runAttempt: number;
+}
+
+### .#RunRecord
+export interface RunRecord {
+  readonly repository: string;
+  readonly runId: number;
+  readonly runAttempt: number;
+  readonly event: string;
+  readonly headRepository: string | null;
+  readonly headBranch?: string;
+  readonly actor: string;
+  readonly triggeringActor: string;
+}
+
+### .#RunnerComparison
 interface RunnerComparison {
   readonly format: typeof RUNNER_COMPARISON_FORMAT;
   readonly pairs: number;
@@ -1422,19 +1450,32 @@ interface RunnerComparison {
   readonly different: readonly DifferentResult[];
 }
 
-### build/index.d.ts#RunnerJob
+### .#RunnerJob
 interface RunnerJob {
   readonly jobId: number;
   readonly status: JobStatus;
 }
 
-### build/index.d.ts#RunnerKinds
+### .#RunnerKinds
 interface RunnerKinds {
   readonly oneJob: string;
   readonly stays: string;
 }
 
-### build/index.d.ts#RunnerStatus
+### .#RunnerRegistration
+export interface RunnerRegistration {
+  readonly runnerId: number;
+  readonly configuration: string;
+}
+
+### .#RunnerRequest
+export interface RunnerRequest {
+  readonly repository: string;
+  readonly name: string;
+  readonly labels: readonly string[];
+}
+
+### .#RunnerStatus
 interface RunnerStatus {
   readonly machine: string;
   readonly size: string;
@@ -1445,26 +1486,26 @@ interface RunnerStatus {
   readonly trust: Admission | null;
 }
 
-### build/index.d.ts#SAME_LOSS_MS
+### .#SAME_LOSS_MS
 export declare const SAME_LOSS_MS: number;
 
-### build/index.d.ts#SLOT_GRANT_FORMAT
+### .#SLOT_GRANT_FORMAT
 export declare const SLOT_GRANT_FORMAT = "slot-grant/1";
 
-### build/index.d.ts#SLOT_READS
+### .#SLOT_READS
 export declare const SLOT_READS: readonly SlotRead[];
 
-### build/index.d.ts#SUMMARY_LEVELS
+### .#SUMMARY_LEVELS
 export declare const SUMMARY_LEVELS: readonly number[];
 
-### build/index.d.ts#SlotGrant
+### .#SlotGrant
 interface SlotGrant {
   readonly epoch: number;
   readonly seq: number;
   readonly slots: number;
 }
 
-### build/index.d.ts#SlotGrantResult
+### .#SlotGrantResult
 type SlotGrantResult = {
   readonly ok: true;
   readonly grant: SlotGrant;
@@ -1473,7 +1514,7 @@ type SlotGrantResult = {
   readonly problems: readonly string[];
 };
 
-### build/index.d.ts#SlotLease
+### .#SlotLease
 interface SlotLease {
   readonly box: string;
   readonly attach: string;
@@ -1484,10 +1525,10 @@ interface SlotLease {
   readonly orders: number;
 }
 
-### build/index.d.ts#SlotRead
+### .#SlotRead
 type SlotRead = "new" | "same" | "old" | "silent";
 
-### build/index.d.ts#SlotReport
+### .#SlotReport
 interface SlotReport {
   readonly grant: SlotGrant | null;
   readonly read: SlotRead;
@@ -1495,417 +1536,20 @@ interface SlotReport {
   readonly error: string | null;
 }
 
-### build/index.d.ts#SlotStatus
+### .#SlotStatus
 interface SlotStatus {
   readonly grant: SlotGrant | null;
   readonly used: number | null;
 }
 
-### build/index.d.ts#Span
-interface Span {
-  readonly low: number;
-  readonly high: number | null;
-}
-
-### build/index.d.ts#SpanSummary
-interface SpanSummary {
-  readonly count: number;
-  readonly open: number;
-  readonly quantiles: readonly QuantileBounds[];
-}
-
-### build/index.d.ts#SpareReport
-interface SpareReport extends SpareCount {
-  readonly wanted: number;
-  readonly machines: readonly string[];
-}
-
-### build/index.d.ts#StartSummary
-interface StartSummary {
-  readonly spare: SpanSummary | null;
-  readonly fresh: SpanSummary | null;
-}
-
-### build/index.d.ts#StatusInput
-interface StatusInput {
-  readonly rules: TrustRules;
-  readonly state: DispatchState;
-  readonly last: LastPass | null;
-}
-
-### build/index.d.ts#SummaryOptions
-interface SummaryOptions {
-  readonly levels?: readonly number[];
-}
-
-### build/index.d.ts#TimeComparison
-interface TimeComparison {
-  readonly oneJob: number;
-  readonly stays: number;
-  readonly difference: number;
-  readonly low: number;
-  readonly high: number;
-}
-
-### build/index.d.ts#TrafficSummary
-interface TrafficSummary {
-  readonly count: number;
-  readonly received: ByteSummary;
-  readonly sent: ByteSummary;
-}
-
-### build/index.d.ts#ViewRead
-interface ViewRead {
-  readonly repository: string;
-  readonly at: number;
-}
-
-### build/index.d.ts#WaitReason
-type WaitReason = "trust" | "label" | "stop" | "provider" | "backoff" | "capacity" | "slots" | "after" | "claim" | "arbiter" | "leftover";
-
-### build/index.d.ts#WantedRun
-interface WantedRun {
-  readonly run: RunKey;
-  readonly rank: number;
-  readonly jobs: number;
-  readonly line: number | null;
-}
-
-### build/index.d.ts#admissionOf
-export declare function admissionOf(rules: TrustRules, run: RunRecord): Admission;
-
-### build/index.d.ts#advance
-export declare function advance(life: MachineLife, event: MachineEvent, at: number): MachineStep | null;
-
-### build/index.d.ts#applyLeaseOrder
-export declare function applyLeaseOrder(lease: SlotLease, order: LeaseOrder, heldMb: number): SlotLease;
-
-### build/index.d.ts#claimSeconds
-export declare function claimSeconds(times: MachineTimes): number;
-
-### build/index.d.ts#compareGrant
-export declare function compareGrant(held: SlotGrant | null, next: SlotGrant): Exclude<SlotRead, "silent">;
-
-### build/index.d.ts#compareRunners
-export declare function compareRunners(jobs: readonly ComparedJob[], kinds: RunnerKinds): RunnerComparison;
-
-### build/index.d.ts#countDoubleStarts
-export declare function countDoubleStarts(records: readonly MachineMeasure[]): DoubleStarts;
-
-### build/index.d.ts#createDispatcher
-export declare function createDispatcher<Signal extends StopSignal = StopSignal>(options: DispatcherOptions<Signal>): Dispatcher<Signal>;
-
-### build/index.d.ts#dispatcherOf
-export declare function dispatcherOf(machine: string): string;
-
-### build/index.d.ts#due
-export declare function due(life: MachineLife, now: number, times: MachineTimes): MachineEvent | null;
-
-### build/index.d.ts#isJobMeasure
-export declare function isJobMeasure(value: unknown): value is JobMeasure;
-
-### build/index.d.ts#isJobStart
-export declare function isJobStart(record: MachineMeasure): record is MachineMeasure & {
-  readonly jobId: number;
-};
-
-### build/index.d.ts#isLostJob
-export declare function isLostJob(job: MachineJob): boolean;
-
-### build/index.d.ts#isMachineMeasure
-export declare function isMachineMeasure(value: unknown): value is MachineMeasure;
-
-### build/index.d.ts#isMoment
-export declare function isMoment(value: unknown): value is Moment;
-
-### build/index.d.ts#jobSpans
-export declare function jobSpans(record: JobMeasure): JobSpans;
-
-### build/index.d.ts#jobStarted
-export declare function jobStarted(args: readonly string[], environment: JobEnvironment, read: (path: string) => string): JobStartedResult;
-
-### build/index.d.ts#jobsOfPages
-export declare function jobsOfPages(pages: readonly unknown[]): JobsReading;
-
-### build/index.d.ts#lifetimeOf
-export declare function lifetimeOf(record: MachineMeasure): {
-  readonly from: number;
-  readonly to: number;
-} | null;
-
-### build/index.d.ts#longestLife
-export declare function longestLife(times: MachineTimes): LongestLife;
-
-### build/index.d.ts#lostMachineText
-export declare function lostMachineText({ job, runner, at, cause, why }: LostMachine): string;
-
-### build/index.d.ts#lostMachines
-export declare function lostMachines(jobs: readonly MachineJob[], facts?: LostMachineFacts): LostMachine[];
-
-### build/index.d.ts#machineFacts
-export declare function machineFacts(before: MeasureState, note: MeasureNote): MachineFacts;
-
-### build/index.d.ts#machineJobsOfPages
-export declare function machineJobsOfPages(pages: readonly unknown[]): MachineJobsReading;
-
-### build/index.d.ts#machineName
-export declare function machineName(prefix: string, run: RunLabelParts, suffix: string): string;
-
-### build/index.d.ts#machineSpans
-export declare function machineSpans(record: MachineMeasure): MachineSpans;
-
-### build/index.d.ts#noteAlarms
-export declare function noteAlarms(state: AlarmState, report: PassReport, rules?: AlarmRules): AlarmNote;
-
-### build/index.d.ts#noteReport
-export declare function noteReport(state: MeasureState, report: PassReport): MeasureNote;
-
-### build/index.d.ts#openSlotLease
-export declare function openSlotLease(box: string, attach: string, heldMb: number): SlotLease;
-
-### build/index.d.ts#parseDispatchSettings
-export declare function parseDispatchSettings(value: unknown): DispatchSettingsResult;
-
-### build/index.d.ts#parseFirstList
-export declare function parseFirstList(text: string): FirstList;
-
-### build/index.d.ts#parseMachineName
-export declare function parseMachineName(prefix: string, name: string): RunLabelParts | null;
-
-### build/index.d.ts#parseMachineTimes
-export declare function parseMachineTimes(value: unknown): MachineTimesResult;
-
-### build/index.d.ts#parseSlotGrant
-export declare function parseSlotGrant(value: unknown): SlotGrantResult;
-
-### build/index.d.ts#plan
-export declare function plan(state: DispatchState, seen: Observation, config: DispatchConfig): Plan;
-
-### build/index.d.ts#readClaimAnswer
-export declare function readClaimAnswer(value: unknown, request: ClaimRequest): ClaimAnswer;
-
-### build/index.d.ts#runnerLabels
-export declare function runnerLabels(label: string, size: string): readonly string[];
-
-### build/index.d.ts#settleSlotLease
-export declare function settleSlotLease(lease: SlotLease, heldMb: number): SlotLease;
-
-### build/index.d.ts#sizeOfLabels
-export declare function sizeOfLabels(settings: DispatchSettings, label: string, labels: readonly string[]): string | null;
-
-### build/index.d.ts#slotLeaseGrant
-export declare function slotLeaseGrant(lease: SlotLease, slotMb: number): SlotGrant;
-
-### build/index.d.ts#slotLeaseReport
-export declare function slotLeaseReport(lease: SlotLease, heldMb: number): LeaseReport;
-
-### build/index.d.ts#spanOf
-export declare function spanOf(from: Moment | number | null, to: Moment | null): Span | null;
-
-### build/index.d.ts#startLife
-export declare function startLife(at: number): MachineLife;
-
-### build/index.d.ts#statusOf
-export declare function statusOf(input: StatusInput): DispatchStatus;
-
-### build/index.d.ts#summarizeMeasures
-export declare function summarizeMeasures(records: MeasureRecords, options?: SummaryOptions): MeasureSummary;
-
-### build/index.d.ts#summarizeSpans
-export declare function summarizeSpans(spans: readonly (Span | null)[], levels?: readonly number[]): SpanSummary | null;
-
-### build/index.d.ts#takeClaim
-export declare function takeClaim(book: readonly Claim[], request: ClaimRequest, now: number): {
-  readonly book: readonly Claim[];
-  readonly answer: ClaimAnswer;
-};
-
-### build/index.d.ts#waitOf
-export declare function waitOf(state: MachineState, times: MachineTimes, fired?: number): MachineWait | null;
-
-### build/ports.chunk.d.ts#CHECK_SETTINGS_FORMAT
-export declare const CHECK_SETTINGS_FORMAT = "machine-check/1";
-
-### build/ports.chunk.d.ts#CheckRefusal
-export interface CheckRefusal {
-  readonly rule: CheckRule;
-  readonly text: string;
-}
-
-### build/ports.chunk.d.ts#CheckRule
-export type CheckRule = RefusalRule | "event-file" | "machine";
-
-### build/ports.chunk.d.ts#CheckSettings
-export interface CheckSettings {
-  readonly rules: TrustRules;
-  readonly run: RunKey;
-}
-
-### build/ports.chunk.d.ts#CheckSettingsDocument
-export interface CheckSettingsDocument {
-  readonly format: typeof CHECK_SETTINGS_FORMAT;
-  readonly rules: TrustRules & {
-    readonly format: typeof TRUST_RULES_FORMAT;
-  };
-  readonly run: RunKey;
-}
-
-### build/ports.chunk.d.ts#CheckSettingsResult
-export type CheckSettingsResult = {
-  readonly ok: true;
-  readonly settings: CheckSettings;
-} | {
-  readonly ok: false;
-  readonly problems: readonly string[];
-};
-
-### build/ports.chunk.d.ts#Decision
-export interface Decision {
-  readonly trusted: boolean;
-  readonly refusals: readonly Refusal[];
-}
-
-### build/ports.chunk.d.ts#JobCheck
-export interface JobCheck {
-  readonly pass: boolean;
-  readonly run: RunRecord;
-  readonly refusals: readonly CheckRefusal[];
-}
-
-### build/ports.chunk.d.ts#JobEnvironment
-export type JobEnvironment = Readonly<Record<string, string | undefined>>;
-
-### build/ports.chunk.d.ts#JobRecord
-export interface JobRecord {
-  readonly repository: string;
-  readonly jobId: number;
-  readonly runId: number;
-  readonly runAttempt: number;
-  readonly labels: readonly string[];
-}
-
-### build/ports.chunk.d.ts#JobSource
-export interface JobSource<Signal extends StopSignal = StopSignal> {
-  view(repository: string, runs: readonly RunKey[], signal: Signal): Promise<RepositoryView>;
-  views?(requests: readonly ViewRequest[], signal: Signal): Promise<readonly ViewAnswer[]>;
-  register(request: RunnerRequest, signal: Signal): Promise<RunnerRegistration>;
-  remove(repository: string, runnerId: number, signal: Signal): Promise<void>;
-}
-
-### build/ports.chunk.d.ts#JobStatus
-export type JobStatus = "queued" | "in_progress" | "completed";
-
-### build/ports.chunk.d.ts#MachineMemory
-export interface MachineMemory {
-  readonly guestMb: number;
-}
-
-### build/ports.chunk.d.ts#MachineProvider
-export interface MachineProvider<Signal extends StopSignal = StopSignal> {
-  make(request: MachineRequest, signal: Signal): Promise<void>;
-  machines(signal: Signal): Promise<readonly ProviderMachine[]>;
-  destroy(name: string, signal: Signal): Promise<void>;
-  spares?(counts: Readonly<Record<string, number>>, signal: Signal): Promise<SpareCount>;
-}
-
-### build/ports.chunk.d.ts#MachineRecord
-export interface MachineRecord {
-  readonly name: string;
-  readonly size: string;
-  readonly repository: string;
-  readonly runId: number;
-  readonly runAttempt: number;
-}
-
-### build/ports.chunk.d.ts#MachineRequest
-export interface MachineRequest {
-  readonly machine: MachineRecord;
-  readonly configuration: string;
-  readonly check: CheckSettings;
-}
-
-### build/ports.chunk.d.ts#MachineStatus
-export type MachineStatus = "making" | "operating" | "stopped";
-
-### build/ports.chunk.d.ts#OUTSIDE_INPUT_EVENTS
-export declare const OUTSIDE_INPUT_EVENTS: readonly string[];
-
-### build/ports.chunk.d.ts#ProviderMachine
-export interface ProviderMachine {
-  readonly machine: MachineRecord;
-  readonly status: MachineStatus;
-  readonly address?: number | null;
-  readonly spare?: true;
-  readonly memory?: MachineMemory;
-  readonly hostMb?: number;
-  readonly traffic?: Traffic;
-}
-
-### build/ports.chunk.d.ts#Refusal
-export interface Refusal {
-  readonly rule: RefusalRule;
-  readonly text: string;
-}
-
-### build/ports.chunk.d.ts#RefusalRule
-export type RefusalRule = "record" | "repository" | "event" | "outside-input-event" | "head-repository" | "actor" | "triggering-actor";
-
-### build/ports.chunk.d.ts#RepositoryView
-export interface RepositoryView {
-  readonly runs: readonly SourceRun[];
-  readonly runners: readonly SourceRunner[];
-  readonly scope?: string;
-}
-
-### build/ports.chunk.d.ts#RequestState
-export type RequestState = "open" | "closed";
-
-### build/ports.chunk.d.ts#RunKey
-export interface RunKey {
-  readonly repository: string;
-  readonly runId: number;
-  readonly runAttempt: number;
-}
-
-### build/ports.chunk.d.ts#RunLabelParts
-export interface RunLabelParts {
-  readonly runId: number;
-  readonly runAttempt: number;
-}
-
-### build/ports.chunk.d.ts#RunRecord
-export interface RunRecord {
-  readonly repository: string;
-  readonly runId: number;
-  readonly runAttempt: number;
-  readonly event: string;
-  readonly headRepository: string | null;
-  readonly headBranch?: string;
-  readonly actor: string;
-  readonly triggeringActor: string;
-}
-
-### build/ports.chunk.d.ts#RunnerRegistration
-export interface RunnerRegistration {
-  readonly runnerId: number;
-  readonly configuration: string;
-}
-
-### build/ports.chunk.d.ts#RunnerRequest
-export interface RunnerRequest {
-  readonly repository: string;
-  readonly name: string;
-  readonly labels: readonly string[];
-}
-
-### build/ports.chunk.d.ts#SourceJob
+### .#SourceJob
 export interface SourceJob extends JobRecord {
   readonly status: JobStatus;
   readonly runner: string | null;
   readonly name?: string;
 }
 
-### build/ports.chunk.d.ts#SourceRun
+### .#SourceRun
 export interface SourceRun {
   readonly run: RunRecord;
   readonly jobs: readonly SourceJob[];
@@ -1913,7 +1557,7 @@ export interface SourceRun {
   readonly request?: RequestState;
 }
 
-### build/ports.chunk.d.ts#SourceRunner
+### .#SourceRunner
 export interface SourceRunner {
   readonly runnerId: number;
   readonly name: string;
@@ -1922,34 +1566,87 @@ export interface SourceRunner {
   readonly labels?: readonly string[];
 }
 
-### build/ports.chunk.d.ts#SpareCount
+### .#Span
+interface Span {
+  readonly low: number;
+  readonly high: number | null;
+}
+
+### .#SpanSummary
+interface SpanSummary {
+  readonly count: number;
+  readonly open: number;
+  readonly quantiles: readonly QuantileBounds[];
+}
+
+### .#SpareCount
 export interface SpareCount {
   readonly ready: number;
   readonly total: number;
 }
 
-### build/ports.chunk.d.ts#StopSignal
+### .#SpareReport
+interface SpareReport extends SpareCount {
+  readonly wanted: number;
+  readonly machines: readonly string[];
+}
+
+### .#StartSummary
+interface StartSummary {
+  readonly spare: SpanSummary | null;
+  readonly fresh: SpanSummary | null;
+}
+
+### .#StatusInput
+interface StatusInput {
+  readonly rules: TrustRules;
+  readonly state: DispatchState;
+  readonly last: LastPass | null;
+}
+
+### .#StopSignal
 export interface StopSignal {
   readonly aborted: boolean;
 }
 
-### build/ports.chunk.d.ts#TRUST_RULES_FORMAT
+### .#SummaryOptions
+interface SummaryOptions {
+  readonly levels?: readonly number[];
+}
+
+### .#TRUST_RULES_FORMAT
 export declare const TRUST_RULES_FORMAT = "trust-rules/1";
 
-### build/ports.chunk.d.ts#Traffic
+### .#TimeComparison
+interface TimeComparison {
+  readonly oneJob: number;
+  readonly stays: number;
+  readonly difference: number;
+  readonly low: number;
+  readonly high: number;
+}
+
+### .#Traffic
 export interface Traffic {
   readonly received: number;
   readonly sent: number;
 }
 
-### build/ports.chunk.d.ts#TrustRules
+### .#TrafficSummary
+interface TrafficSummary {
+  readonly count: number;
+  readonly received: ByteSummary;
+  readonly sent: ByteSummary;
+}
+
+### .#TrustRules
 export interface TrustRules {
   readonly repositories: readonly string[];
   readonly events: readonly string[];
   readonly actors: readonly string[];
 }
 
-### build/ports.chunk.d.ts#TrustRulesResult
+### .#TrustRulesResult
 export type TrustRulesResult = {
   readonly ok: true;
   readonly rules: TrustRules;
@@ -1958,7 +1655,7 @@ export type TrustRulesResult = {
   readonly problems: readonly string[];
 };
 
-### build/ports.chunk.d.ts#ViewAnswer
+### .#ViewAnswer
 export type ViewAnswer = {
   readonly ok: true;
   readonly view: RepositoryView;
@@ -1967,162 +1664,394 @@ export type ViewAnswer = {
   readonly error: unknown;
 };
 
-### build/ports.chunk.d.ts#ViewRequest
+### .#ViewRead
+interface ViewRead {
+  readonly repository: string;
+  readonly at: number;
+}
+
+### .#ViewRequest
 export interface ViewRequest {
   readonly repository: string;
   readonly runs: readonly RunKey[];
 }
 
-### build/ports.chunk.d.ts#checkJob
+### .#WaitReason
+type WaitReason = "trust" | "label" | "stop" | "provider" | "backoff" | "capacity" | "slots" | "after" | "claim" | "arbiter" | "leftover";
+
+### .#WantedRun
+interface WantedRun {
+  readonly run: RunKey;
+  readonly rank: number;
+  readonly jobs: number;
+  readonly line: number | null;
+}
+
+### .#admissionOf
+export declare function admissionOf(rules: TrustRules, run: RunRecord): Admission;
+
+### .#advance
+export declare function advance(life: MachineLife, event: MachineEvent, at: number): MachineStep | null;
+
+### .#applyLeaseOrder
+export declare function applyLeaseOrder(lease: SlotLease, order: LeaseOrder, heldMb: number): SlotLease;
+
+### .#checkJob
 export declare function checkJob(settings: CheckSettings, environment: JobEnvironment, event: unknown): JobCheck;
 
-### build/ports.chunk.d.ts#checkSettingsDocument
+### .#checkSettingsDocument
 export declare function checkSettingsDocument(settings: CheckSettings): CheckSettingsDocument;
 
-### build/ports.chunk.d.ts#decide
+### .#claimSeconds
+export declare function claimSeconds(times: MachineTimes): number;
+
+### .#compareGrant
+export declare function compareGrant(held: SlotGrant | null, next: SlotGrant): Exclude<SlotRead, "silent">;
+
+### .#compareRunners
+export declare function compareRunners(jobs: readonly ComparedJob[], kinds: RunnerKinds): RunnerComparison;
+
+### .#countDoubleStarts
+export declare function countDoubleStarts(records: readonly MachineMeasure[]): DoubleStarts;
+
+### .#createDispatcher
+export declare function createDispatcher<Signal extends StopSignal = StopSignal>(options: DispatcherOptions<Signal>): Dispatcher<Signal>;
+
+### .#decide
 export declare function decide(rules: TrustRules, run: RunRecord): Decision;
 
-### build/ports.chunk.d.ts#foldName
+### .#dispatcherOf
+export declare function dispatcherOf(machine: string): string;
+
+### .#due
+export declare function due(life: MachineLife, now: number, times: MachineTimes): MachineEvent | null;
+
+### .#foldName
 export declare function foldName(name: string): string;
 
-### build/ports.chunk.d.ts#isId
+### .#isId
 export declare function isId(value: unknown): value is number;
 
-### build/ports.chunk.d.ts#isRepositoryName
+### .#isJobMeasure
+export declare function isJobMeasure(value: unknown): value is JobMeasure;
+
+### .#isJobStart
+export declare function isJobStart(record: MachineMeasure): record is MachineMeasure & {
+  readonly jobId: number;
+};
+
+### .#isLostJob
+export declare function isLostJob(job: MachineJob): boolean;
+
+### .#isMachineMeasure
+export declare function isMachineMeasure(value: unknown): value is MachineMeasure;
+
+### .#isMoment
+export declare function isMoment(value: unknown): value is Moment;
+
+### .#isRepositoryName
 export declare function isRepositoryName(value: unknown): value is string;
 
-### build/ports.chunk.d.ts#parseCheckSettings
+### .#jobSpans
+export declare function jobSpans(record: JobMeasure): JobSpans;
+
+### .#jobStarted
+export declare function jobStarted(args: readonly string[], environment: JobEnvironment, read: (path: string) => string): JobStartedResult;
+
+### .#jobsOfPages
+export declare function jobsOfPages(pages: readonly unknown[]): JobsReading;
+
+### .#lifetimeOf
+export declare function lifetimeOf(record: MachineMeasure): {
+  readonly from: number;
+  readonly to: number;
+} | null;
+
+### .#longestLife
+export declare function longestLife(times: MachineTimes): LongestLife;
+
+### .#lostMachineText
+export declare function lostMachineText({ job, runner, at, cause, why }: LostMachine): string;
+
+### .#lostMachines
+export declare function lostMachines(jobs: readonly MachineJob[], facts?: LostMachineFacts): LostMachine[];
+
+### .#machineFacts
+export declare function machineFacts(before: MeasureState, note: MeasureNote): MachineFacts;
+
+### .#machineJobsOfPages
+export declare function machineJobsOfPages(pages: readonly unknown[]): MachineJobsReading;
+
+### .#machineName
+export declare function machineName(prefix: string, run: RunLabelParts, suffix: string): string;
+
+### .#machineSpans
+export declare function machineSpans(record: MachineMeasure): MachineSpans;
+
+### .#noteAlarms
+export declare function noteAlarms(state: AlarmState, report: PassReport, rules?: AlarmRules): AlarmNote;
+
+### .#noteReport
+export declare function noteReport(state: MeasureState, report: PassReport): MeasureNote;
+
+### .#openSlotLease
+export declare function openSlotLease(box: string, attach: string, heldMb: number): SlotLease;
+
+### .#parseCheckSettings
 export declare function parseCheckSettings(value: unknown): CheckSettingsResult;
 
-### build/ports.chunk.d.ts#parseRunLabel
+### .#parseDispatchSettings
+export declare function parseDispatchSettings(value: unknown): DispatchSettingsResult;
+
+### .#parseFirstList
+export declare function parseFirstList(text: string): FirstList;
+
+### .#parseMachineName
+export declare function parseMachineName(prefix: string, name: string): RunLabelParts | null;
+
+### .#parseMachineTimes
+export declare function parseMachineTimes(value: unknown): MachineTimesResult;
+
+### .#parseRunLabel
 export declare function parseRunLabel(label: string): RunLabelParts | null;
 
-### build/ports.chunk.d.ts#parseTrustRules
+### .#parseSlotGrant
+export declare function parseSlotGrant(value: unknown): SlotGrantResult;
+
+### .#parseTrustRules
 export declare function parseTrustRules(value: unknown): TrustRulesResult;
 
-### build/ports.chunk.d.ts#readJobRun
+### .#plan
+export declare function plan(state: DispatchState, seen: Observation, config: DispatchConfig): Plan;
+
+### .#readClaimAnswer
+export declare function readClaimAnswer(value: unknown, request: ClaimRequest): ClaimAnswer;
+
+### .#readJobRun
 export declare function readJobRun(environment: JobEnvironment, event: unknown): RunRecord;
 
-### build/ports.chunk.d.ts#runLabel
+### .#runLabel
 export declare function runLabel(run: RunLabelParts): string;
 
-### build/ports.chunk.d.ts#sameName
+### .#runnerLabels
+export declare function runnerLabels(label: string, size: string): readonly string[];
+
+### .#sameName
 export declare function sameName(a: unknown, b: unknown): boolean;
 
-### build/ports.chunk.d.ts#sameRun
+### .#sameRun
 export declare function sameRun(a: RunKey, b: RunKey): boolean;
 
-### build/proxmox-client.d.ts#PROXMOX_API_PATH
-export declare const PROXMOX_API_PATH = "/api2/json";
+### .#settleSlotLease
+export declare function settleSlotLease(lease: SlotLease, heldMb: number): SlotLease;
 
-### build/proxmox-client.d.ts#PROXMOX_MESSAGE_LIMIT
-export declare const PROXMOX_MESSAGE_LIMIT = 500;
+### .#sizeOfLabels
+export declare function sizeOfLabels(settings: DispatchSettings, label: string, labels: readonly string[]): string | null;
 
-### build/proxmox-client.d.ts#PrivilegeCheck
-interface PrivilegeCheck {
+### .#slotLeaseGrant
+export declare function slotLeaseGrant(lease: SlotLease, slotMb: number): SlotGrant;
+
+### .#slotLeaseReport
+export declare function slotLeaseReport(lease: SlotLease, heldMb: number): LeaseReport;
+
+### .#spanOf
+export declare function spanOf(from: Moment | number | null, to: Moment | null): Span | null;
+
+### .#startLife
+export declare function startLife(at: number): MachineLife;
+
+### .#statusOf
+export declare function statusOf(input: StatusInput): DispatchStatus;
+
+### .#summarizeMeasures
+export declare function summarizeMeasures(records: MeasureRecords, options?: SummaryOptions): MeasureSummary;
+
+### .#summarizeSpans
+export declare function summarizeSpans(spans: readonly (Span | null)[], levels?: readonly number[]): SpanSummary | null;
+
+### .#takeClaim
+export declare function takeClaim(book: readonly Claim[], request: ClaimRequest, now: number): {
+  readonly book: readonly Claim[];
+  readonly answer: ClaimAnswer;
+};
+
+### .#waitOf
+export declare function waitOf(state: MachineState, times: MachineTimes, fired?: number): MachineWait | null;
+
+### ./folder#FOLDER_FILES
+export declare const FOLDER_FILES: {
+  readonly machine: "machine.json";
+  readonly check: "check.json";
+  readonly configuration: "configuration";
+  readonly started: "started";
+  readonly exited: "exited";
+  readonly stop: "stop";
+};
+
+### ./folder#FolderFile
+export type FolderFile = (typeof FOLDER_FILES)[keyof typeof FOLDER_FILES];
+
+### ./folder#FolderProviderOptions
+export interface FolderProviderOptions<Signal extends StopSignal = StopSignal> {
+  readonly store: FolderStore<Signal>;
+  readonly problem?: (text: string) => void;
+}
+
+### ./folder#FolderStore
+export interface FolderStore<Signal extends StopSignal = StopSignal> {
+  folders(signal: Signal): Promise<readonly string[]>;
+  files(folder: string, signal: Signal): Promise<readonly string[] | null>;
+  read(folder: string, file: FolderFile, signal: Signal): Promise<string | null>;
+  write(folder: string, file: FolderFile, text: string, signal: Signal): Promise<void>;
+  remove(folder: string, signal: Signal): Promise<void>;
+}
+
+### ./folder#createFolderProvider
+export declare function createFolderProvider<Signal extends StopSignal = StopSignal>(options: FolderProviderOptions<Signal>): MachineProvider<Signal>;
+
+### ./folder#folderStatus
+export declare function folderStatus(files: readonly string[]): MachineStatus;
+
+### ./folder#isFolderName
+export declare function isFolderName(value: unknown): value is string;
+
+### ./github#GitHubAnswer
+export interface GitHubAnswer {
+  readonly status: number;
+  readonly body: unknown;
+}
+
+### ./github#GitHubApi
+export interface GitHubApi<Signal extends StopSignal = StopSignal> {
+  request(request: GitHubRequest, signal: Signal): Promise<GitHubAnswer>;
+}
+
+### ./github#GitHubMethod
+export type GitHubMethod = "GET" | "POST" | "DELETE";
+
+### ./github#GitHubRequest
+export interface GitHubRequest {
+  readonly method: GitHubMethod;
+  readonly path: string;
+  readonly query: Readonly<Record<string, string>>;
+  readonly body: unknown;
+}
+
+### ./github#GitHubSourceOptions
+export interface GitHubSourceOptions<Signal extends StopSignal = StopSignal> {
+  readonly api: GitHubApi<Signal>;
+  readonly runnerGroup?: number;
+  readonly organization?: string;
+  readonly partial?: (read: PartialRunList) => void;
+  readonly partialJobs?: (read: PartialJobList) => void;
+}
+
+### ./github#HELD_JOB_STATUSES
+export declare const HELD_JOB_STATUSES: readonly ["waiting", "requested", "pending"];
+
+### ./github#OPEN_RUN_STATUSES
+export declare const OPEN_RUN_STATUSES: readonly ["queued", "in_progress", "requested", "waiting", "pending"];
+
+### ./github#PAGE_SIZE
+export declare const PAGE_SIZE = 100;
+
+### ./github#PartialJobList
+export interface PartialJobList {
+  readonly repository: string;
+  readonly runId: number;
+  readonly runAttempt: number;
+  readonly read: number;
+  readonly count: number;
+  readonly changed: boolean;
+  readonly total: number;
+}
+
+### ./github#PartialRunList
+export interface PartialRunList {
+  readonly repository: string;
+  readonly status: (typeof OPEN_RUN_STATUSES)[number];
+  readonly read: number;
+  readonly count: number;
+  readonly changed: boolean;
+  readonly total: number;
+}
+
+### ./github#RUN_LIST_LIMIT
+export declare const RUN_LIST_LIMIT = 1e3;
+
+### ./github#RunnerGroupCheck
+export interface RunnerGroupCheck {
   readonly pass: boolean;
   readonly problems: readonly string[];
-  readonly warnings?: readonly string[];
 }
 
-### build/proxmox-client.d.ts#PrivilegeNeed
-interface PrivilegeNeed {
-  readonly path: string;
-  readonly anyOf: readonly string[];
-  readonly use: string;
+### ./github#RunnerGroupFacts
+export interface RunnerGroupFacts {
+  readonly group: unknown;
+  readonly repositories: readonly unknown[] | null;
 }
 
-### build/proxmox-client.d.ts#PrivilegeOptions
-interface PrivilegeOptions {
-  readonly pool: string;
-  readonly sizes: Readonly<Record<string, ProxmoxSize>>;
-  readonly macPrefix?: string | null;
-  readonly memory?: boolean;
+### ./github#RunnerGroupRules
+export interface RunnerGroupRules {
+  readonly served: readonly string[];
+  readonly publicRepositories?: boolean;
 }
 
-### build/proxmox-client.d.ts#ProxmoxClientOptions
-export interface ProxmoxClientOptions<Signal extends StopSignal = StopSignal> {
-  readonly url: string;
-  readonly token: string;
-  readonly transport: ProxmoxTransport<Signal>;
-}
+### ./github#checkRunnerGroup
+export declare function checkRunnerGroup<Signal extends StopSignal = StopSignal>(api: GitHubApi<Signal>, organization: string, runnerGroup: number, rules: RunnerGroupRules, signal: Signal): Promise<RunnerGroupCheck>;
 
-### build/proxmox-client.d.ts#ProxmoxExchange
-export interface ProxmoxExchange {
-  readonly method: ProxmoxMethod;
-  readonly url: string;
-  readonly headers: Readonly<Record<string, string>>;
-  readonly body: string | undefined;
-}
+### ./github#createGitHubSource
+export declare function createGitHubSource<Signal extends StopSignal = StopSignal>(options: GitHubSourceOptions<Signal>): JobSource<Signal>;
 
-### build/proxmox-client.d.ts#ProxmoxReply
-export interface ProxmoxReply {
-  readonly status: number;
-  readonly statusText: string;
-  readonly body: string;
-}
+### ./github#isOrganizationName
+export declare function isOrganizationName(value: unknown): value is string;
 
-### build/proxmox-client.d.ts#ProxmoxTransport
-export type ProxmoxTransport<Signal extends StopSignal = StopSignal> = (exchange: ProxmoxExchange, signal: Signal) => Promise<ProxmoxReply>;
+### ./github#judgeRunnerGroup
+export declare function judgeRunnerGroup(facts: RunnerGroupFacts, rules: RunnerGroupRules): RunnerGroupCheck;
 
-### build/proxmox-client.d.ts#checkPrivileges
-export declare function checkPrivileges<Signal extends StopSignal>(api: ProxmoxApi<Signal>, options: PrivilegeOptions, signal: Signal): Promise<PrivilegeCheck>;
+### ./github#organizationScope
+export declare function organizationScope(organization: string): string;
 
-### build/proxmox-client.d.ts#createProxmoxClient
-export declare function createProxmoxClient<Signal extends StopSignal = StopSignal>(options: ProxmoxClientOptions<Signal>): ProxmoxApi<Signal>;
-
-### build/proxmox-client.d.ts#isProxmoxToken
-export declare function isProxmoxToken(value: unknown): value is string;
-
-### build/proxmox-client.d.ts#privilegeNeeds
-export declare function privilegeNeeds(options: PrivilegeOptions): readonly PrivilegeNeed[];
-
-### build/proxmox-client.d.ts#proxmoxUrlProblems
-export declare function proxmoxUrlProblems(value: unknown): string[];
-
-### build/proxmox-client.d.ts#templateNeeds
-export declare function templateNeeds(config: Readonly<Record<string, unknown>>): readonly PrivilegeNeed[];
-
-### build/proxmox.chunk.d.ts#CURRENT_TEMPLATE_TAG
+### ./proxmox#CURRENT_TEMPLATE_TAG
 export declare const CURRENT_TEMPLATE_TAG = "runner-current";
 
-### build/proxmox.chunk.d.ts#DELIVERED_TAG
+### ./proxmox#DELIVERED_TAG
 export declare const DELIVERED_TAG = "delivered";
 
-### build/proxmox.chunk.d.ts#FILE_WRITE_LIMIT
+### ./proxmox#FILE_WRITE_LIMIT
 export declare const FILE_WRITE_LIMIT = 61440;
 
-### build/proxmox.chunk.d.ts#MACHINE_DESCRIPTION_FORMAT
+### ./proxmox#MACHINE_DESCRIPTION_FORMAT
 export declare const MACHINE_DESCRIPTION_FORMAT = "runner-machine/1";
 
-### build/proxmox.chunk.d.ts#MACHINE_FILES
+### ./proxmox#MACHINE_FILES
 export declare const MACHINE_FILES: MachineFiles;
 
-### build/proxmox.chunk.d.ts#MEMINFO_FILE
+### ./proxmox#MEMINFO_FILE
 export declare const MEMINFO_FILE = "/proc/meminfo";
 
-### build/proxmox.chunk.d.ts#MachineFiles
+### ./proxmox#MachineFiles
 export interface MachineFiles {
   readonly check: string;
   readonly configuration: string;
 }
 
-### build/proxmox.chunk.d.ts#ProxmoxAnswer
+### ./proxmox#ProxmoxAnswer
 export interface ProxmoxAnswer {
   readonly status: number;
   readonly message: string;
   readonly data: unknown;
 }
 
-### build/proxmox.chunk.d.ts#ProxmoxApi
+### ./proxmox#ProxmoxApi
 export interface ProxmoxApi<Signal extends StopSignal = StopSignal> {
   request(request: ProxmoxRequest, signal: Signal): Promise<ProxmoxAnswer>;
 }
 
-### build/proxmox.chunk.d.ts#ProxmoxMethod
+### ./proxmox#ProxmoxMethod
 export type ProxmoxMethod = "GET" | "POST" | "PUT" | "DELETE";
 
-### build/proxmox.chunk.d.ts#ProxmoxProviderOptions
+### ./proxmox#ProxmoxProviderOptions
 export interface ProxmoxProviderOptions<Signal extends StopSignal = StopSignal> {
   readonly api: ProxmoxApi<Signal>;
   readonly pool: string;
@@ -2134,14 +2063,14 @@ export interface ProxmoxProviderOptions<Signal extends StopSignal = StopSignal> 
   readonly problem?: (text: string) => void;
 }
 
-### build/proxmox.chunk.d.ts#ProxmoxRequest
+### ./proxmox#ProxmoxRequest
 export interface ProxmoxRequest {
   readonly method: ProxmoxMethod;
   readonly path: string;
   readonly parameters: Readonly<Record<string, string | number>>;
 }
 
-### build/proxmox.chunk.d.ts#ProxmoxSize
+### ./proxmox#ProxmoxSize
 export interface ProxmoxSize {
   readonly node: string;
   readonly template: number;
@@ -2150,55 +2079,126 @@ export interface ProxmoxSize {
   readonly memory?: number;
 }
 
-### build/proxmox.chunk.d.ts#SPARE_DESCRIPTION_FORMAT
+### ./proxmox#SPARE_DESCRIPTION_FORMAT
 export declare const SPARE_DESCRIPTION_FORMAT = "runner-spare/1";
 
-### build/proxmox.chunk.d.ts#SPARE_SECONDS
+### ./proxmox#SPARE_SECONDS
 export declare const SPARE_SECONDS = 1500;
 
-### build/proxmox.chunk.d.ts#VMID_TRIES
+### ./proxmox#VMID_TRIES
 export declare const VMID_TRIES = 8;
 
-### build/proxmox.chunk.d.ts#VmidRange
+### ./proxmox#VmidRange
 export interface VmidRange {
   readonly low: number;
   readonly high: number;
 }
 
-### build/proxmox.chunk.d.ts#createProxmoxProvider
+### ./proxmox#createProxmoxProvider
 export declare function createProxmoxProvider<Signal extends StopSignal = StopSignal>(options: ProxmoxProviderOptions<Signal>): MachineProvider<Signal>;
 
-### build/proxmox.chunk.d.ts#guestMemoryMb
+### ./proxmox#guestMemoryMb
 export declare function guestMemoryMb(meminfo: unknown): number | null;
 
-### build/proxmox.chunk.d.ts#isVmid
+### ./proxmox#isVmid
 export declare function isVmid(value: unknown): value is number;
 
-### build/proxmox.chunk.d.ts#macPrefixProblem
+### ./proxmox#macPrefixProblem
 export declare function macPrefixProblem(prefix: unknown): string | undefined;
 
-### build/proxmox.chunk.d.ts#machineDescription
+### ./proxmox#machineDescription
 export declare function machineDescription(machine: MachineRecord): string;
 
-### build/proxmox.chunk.d.ts#machineMac
+### ./proxmox#machineMac
 export declare function machineMac(prefix: string, vmid: number): string;
 
-### build/proxmox.chunk.d.ts#parseMachineDescription
+### ./proxmox#parseMachineDescription
 export declare function parseMachineDescription(description: unknown): MachineRecord | null;
 
-### build/proxmox.chunk.d.ts#withMac
+### ./proxmox#withMac
 export declare function withMac(device: string, mac: string): string | null;
 
-### build/template.d.ts#Argv
+### ./proxmox-client#PROXMOX_API_PATH
+export declare const PROXMOX_API_PATH = "/api2/json";
+
+### ./proxmox-client#PROXMOX_MESSAGE_LIMIT
+export declare const PROXMOX_MESSAGE_LIMIT = 500;
+
+### ./proxmox-client#PrivilegeCheck
+interface PrivilegeCheck {
+  readonly pass: boolean;
+  readonly problems: readonly string[];
+  readonly warnings?: readonly string[];
+}
+
+### ./proxmox-client#PrivilegeNeed
+interface PrivilegeNeed {
+  readonly path: string;
+  readonly anyOf: readonly string[];
+  readonly use: string;
+}
+
+### ./proxmox-client#PrivilegeOptions
+interface PrivilegeOptions {
+  readonly pool: string;
+  readonly sizes: Readonly<Record<string, ProxmoxSize>>;
+  readonly macPrefix?: string | null;
+  readonly memory?: boolean;
+}
+
+### ./proxmox-client#ProxmoxClientOptions
+export interface ProxmoxClientOptions<Signal extends StopSignal = StopSignal> {
+  readonly url: string;
+  readonly token: string;
+  readonly transport: ProxmoxTransport<Signal>;
+}
+
+### ./proxmox-client#ProxmoxExchange
+export interface ProxmoxExchange {
+  readonly method: ProxmoxMethod;
+  readonly url: string;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body: string | undefined;
+}
+
+### ./proxmox-client#ProxmoxReply
+export interface ProxmoxReply {
+  readonly status: number;
+  readonly statusText: string;
+  readonly body: string;
+}
+
+### ./proxmox-client#ProxmoxTransport
+export type ProxmoxTransport<Signal extends StopSignal = StopSignal> = (exchange: ProxmoxExchange, signal: Signal) => Promise<ProxmoxReply>;
+
+### ./proxmox-client#checkPrivileges
+export declare function checkPrivileges<Signal extends StopSignal>(api: ProxmoxApi<Signal>, options: PrivilegeOptions, signal: Signal): Promise<PrivilegeCheck>;
+
+### ./proxmox-client#createProxmoxClient
+export declare function createProxmoxClient<Signal extends StopSignal = StopSignal>(options: ProxmoxClientOptions<Signal>): ProxmoxApi<Signal>;
+
+### ./proxmox-client#isProxmoxToken
+export declare function isProxmoxToken(value: unknown): value is string;
+
+### ./proxmox-client#privilegeNeeds
+export declare function privilegeNeeds(options: PrivilegeOptions): readonly PrivilegeNeed[];
+
+### ./proxmox-client#proxmoxUrlProblems
+export declare function proxmoxUrlProblems(value: unknown): string[];
+
+### ./proxmox-client#templateNeeds
+export declare function templateNeeds(config: Readonly<Record<string, unknown>>): readonly PrivilegeNeed[];
+
+### ./template#Argv
 export type Argv = readonly [string, ...string[]];
 
-### build/template.d.ts#BROWSER_CACHE
+### ./template#BROWSER_CACHE
 export declare const BROWSER_CACHE: string;
 
-### build/template.d.ts#BROWSER_TEST_PACKAGES
+### ./template#BROWSER_TEST_PACKAGES
 export declare const BROWSER_TEST_PACKAGES: readonly string[];
 
-### build/template.d.ts#BuildInputs
+### ./template#BuildInputs
 export interface BuildInputs {
   readonly options?: TemplateOptions;
   readonly downloads?: TemplateDownloads;
@@ -2207,7 +2207,7 @@ export interface BuildInputs {
   readonly limits?: TemplateLimits;
 }
 
-### build/template.d.ts#BuildResult
+### ./template#BuildResult
 export interface BuildResult {
   readonly status: "built" | "exists";
   readonly vmid: number;
@@ -2215,13 +2215,13 @@ export interface BuildResult {
   readonly caches?: readonly CacheResult[];
 }
 
-### build/template.d.ts#CHROME_CHANNEL_PATH
+### ./template#CHROME_CHANNEL_PATH
 export declare const CHROME_CHANNEL_PATH = "/opt/google/chrome/chrome";
 
-### build/template.d.ts#CacheBrowser
+### ./template#CacheBrowser
 type CacheBrowser = "chromium" | "firefox" | "webkit";
 
-### build/template.d.ts#CacheResult
+### ./template#CacheResult
 interface CacheResult {
   readonly kind: "packages" | "browsers" | "image";
   readonly name: string;
@@ -2230,7 +2230,7 @@ interface CacheResult {
   readonly problem?: string;
 }
 
-### build/template.d.ts#CachesReading
+### ./template#CachesReading
 type CachesReading = {
   readonly ok: true;
   readonly caches: TemplateCaches;
@@ -2239,48 +2239,48 @@ type CachesReading = {
   readonly problems: readonly string[];
 };
 
-### build/template.d.ts#CheckExpect
+### ./template#CheckExpect
 export type CheckExpect = "zero" | "non-zero" | {
   readonly stdout: string;
 };
 
-### build/template.d.ts#CheckResult
+### ./template#CheckResult
 export interface CheckResult {
   readonly name: string;
   readonly pass: boolean;
   readonly detail: string;
 }
 
-### build/template.d.ts#CommandResult
+### ./template#CommandResult
 export interface CommandResult {
   readonly code: number;
   readonly stdout: string;
   readonly stderr: string;
 }
 
-### build/template.d.ts#DOCKER_PACKAGES
+### ./template#DOCKER_PACKAGES
 export declare const DOCKER_PACKAGES: readonly string[];
 
-### build/template.d.ts#Download
+### ./template#Download
 export interface Download {
   readonly url: string;
   readonly algorithm: HashAlgorithm;
   readonly digest: string;
 }
 
-### build/template.d.ts#GUEST_BROWSER
+### ./template#GUEST_BROWSER
 export declare const GUEST_BROWSER = "/usr/bin/chromium";
 
-### build/template.d.ts#GUEST_FILES
+### ./template#GUEST_FILES
 export declare const GUEST_FILES: readonly GuestFile[];
 
-### build/template.d.ts#GUEST_PACKAGES
+### ./template#GUEST_PACKAGES
 export declare const GUEST_PACKAGES: readonly string[];
 
-### build/template.d.ts#GUEST_STAGING
+### ./template#GUEST_STAGING
 export declare const GUEST_STAGING = "/var/lib/runner-dispatch-image";
 
-### build/template.d.ts#GuestFile
+### ./template#GuestFile
 export interface GuestFile {
   readonly name: string;
   readonly target: string;
@@ -2288,7 +2288,7 @@ export interface GuestFile {
   readonly content: string;
 }
 
-### build/template.d.ts#GuestStep
+### ./template#GuestStep
 export type GuestStep = {
   readonly kind: "run";
   readonly name: string;
@@ -2309,40 +2309,40 @@ export type GuestStep = {
   readonly version: string;
 };
 
-### build/template.d.ts#HashAlgorithm
+### ./template#HashAlgorithm
 export type HashAlgorithm = "sha256" | "sha512";
 
-### build/template.d.ts#IDLE_TIMER
+### ./template#IDLE_TIMER
 export declare const IDLE_TIMER = "runner-dispatch-idle.timer";
 
-### build/template.d.ts#MACHINE_NODE
+### ./template#MACHINE_NODE
 export declare const MACHINE_NODE: string;
 
-### build/template.d.ts#MACHINE_PROGRAMS
+### ./template#MACHINE_PROGRAMS
 export declare const MACHINE_PROGRAMS: string;
 
-### build/template.d.ts#MACHINE_PROGRAM_NAMES
+### ./template#MACHINE_PROGRAM_NAMES
 export declare const MACHINE_PROGRAM_NAMES: readonly ["job-started", "start-runner", "idle-stop"];
 
-### build/template.d.ts#PACKAGE_FOLDER
+### ./template#PACKAGE_FOLDER
 export declare const PACKAGE_FOLDER: string;
 
-### build/template.d.ts#PATH_UNIT
+### ./template#PATH_UNIT
 export declare const PATH_UNIT = "runner-dispatch.path";
 
-### build/template.d.ts#PNPM_DOWNLOAD
+### ./template#PNPM_DOWNLOAD
 export declare const PNPM_DOWNLOAD: VersionedDownload;
 
-### build/template.d.ts#PNPM_STORE
+### ./template#PNPM_STORE
 export declare const PNPM_STORE: string;
 
-### build/template.d.ts#REFRESH_HOURS
+### ./template#REFRESH_HOURS
 export declare const REFRESH_HOURS = 20;
 
-### build/template.d.ts#RUNNER_FOLDER
+### ./template#RUNNER_FOLDER
 export declare const RUNNER_FOLDER: string;
 
-### build/template.d.ts#RefreshInputs
+### ./template#RefreshInputs
 export interface RefreshInputs {
   readonly slots: readonly [number, number];
   readonly options?: TemplateOptions;
@@ -2353,7 +2353,7 @@ export interface RefreshInputs {
   readonly limits?: TemplateLimits;
 }
 
-### build/template.d.ts#RefreshReport
+### ./template#RefreshReport
 export interface RefreshReport {
   readonly status: "fresh" | "rebuilt" | "busy" | "refused";
   readonly current: number | null;
@@ -2363,17 +2363,17 @@ export interface RefreshReport {
   readonly caches?: readonly CacheResult[];
 }
 
-### build/template.d.ts#SMOKE_CHECKS
+### ./template#SMOKE_CHECKS
 export declare const SMOKE_CHECKS: readonly SmokeCheck[];
 
-### build/template.d.ts#SmokeCheck
+### ./template#SmokeCheck
 export interface SmokeCheck {
   readonly name: string;
   readonly argv: Argv;
   readonly expect: CheckExpect;
 }
 
-### build/template.d.ts#SmokeInputs
+### ./template#SmokeInputs
 export interface SmokeInputs {
   readonly options?: TemplateOptions;
   readonly clone?: number;
@@ -2382,26 +2382,26 @@ export interface SmokeInputs {
   readonly limits?: TemplateLimits;
 }
 
-### build/template.d.ts#SmokeReport
+### ./template#SmokeReport
 export interface SmokeReport {
   readonly clone: number;
   readonly results: readonly CheckResult[];
   readonly pass: boolean;
 }
 
-### build/template.d.ts#TEMPLATE_CACHES_FORMAT
+### ./template#TEMPLATE_CACHES_FORMAT
 export declare const TEMPLATE_CACHES_FORMAT = "template-caches/1";
 
-### build/template.d.ts#TEMPLATE_DEFAULTS
+### ./template#TEMPLATE_DEFAULTS
 export declare const TEMPLATE_DEFAULTS: TemplateOptions;
 
-### build/template.d.ts#TEMPLATE_DOWNLOADS
+### ./template#TEMPLATE_DOWNLOADS
 export declare const TEMPLATE_DOWNLOADS: TemplateDownloads;
 
-### build/template.d.ts#TEMPLATE_LIMITS
+### ./template#TEMPLATE_LIMITS
 export declare const TEMPLATE_LIMITS: TemplateLimits;
 
-### build/template.d.ts#TemplateCaches
+### ./template#TemplateCaches
 interface TemplateCaches {
   readonly lockfiles: readonly string[];
   readonly browsers: readonly CacheBrowser[];
@@ -2410,14 +2410,14 @@ interface TemplateCaches {
   readonly dockerMirror?: string;
 }
 
-### build/template.d.ts#TemplateDownloads
+### ./template#TemplateDownloads
 export interface TemplateDownloads {
   readonly image: Download;
   readonly runner: VersionedDownload;
   readonly package: VersionedDownload;
 }
 
-### build/template.d.ts#TemplateHost
+### ./template#TemplateHost
 export interface TemplateHost {
   run(argv: Argv, input?: string): Promise<CommandResult>;
   now(): number;
@@ -2425,7 +2425,7 @@ export interface TemplateHost {
   log(line: string): void;
 }
 
-### build/template.d.ts#TemplateLimits
+### ./template#TemplateLimits
 export interface TemplateLimits {
   readonly agent: number;
   readonly cloneAgent: number;
@@ -2434,7 +2434,7 @@ export interface TemplateLimits {
   readonly shutdown: number;
 }
 
-### build/template.d.ts#TemplateOptions
+### ./template#TemplateOptions
 export interface TemplateOptions {
   readonly vmid: number;
   readonly name: string;
@@ -2446,48 +2446,48 @@ export interface TemplateOptions {
   readonly pool?: string;
 }
 
-### build/template.d.ts#VersionedDownload
+### ./template#VersionedDownload
 export interface VersionedDownload extends Download {
   readonly version: string;
 }
 
-### build/template.d.ts#buildTemplate
+### ./template#buildTemplate
 export declare function buildTemplate(host: TemplateHost, inputs?: BuildInputs): Promise<BuildResult>;
 
-### build/template.d.ts#cacheProblems
+### ./template#cacheProblems
 export declare function cacheProblems(caches: TemplateCaches): string[];
 
-### build/template.d.ts#guestCommand
+### ./template#guestCommand
 export declare function guestCommand(host: TemplateHost, vmid: number, argv: Argv, limit: number): Promise<CommandResult>;
 
-### build/template.d.ts#installSteps
+### ./template#installSteps
 export declare function installSteps(downloads?: TemplateDownloads, files?: readonly GuestFile[]): GuestStep[];
 
-### build/template.d.ts#parseTemplateCaches
+### ./template#parseTemplateCaches
 export declare function parseTemplateCaches(value: unknown): CachesReading;
 
-### build/template.d.ts#refreshTemplate
+### ./template#refreshTemplate
 export declare function refreshTemplate(host: TemplateHost, inputs: RefreshInputs): Promise<RefreshReport>;
 
-### build/template.d.ts#runGuestSteps
+### ./template#runGuestSteps
 export declare function runGuestSteps(host: TemplateHost, vmid: number, steps: readonly GuestStep[]): Promise<string>;
 
-### build/template.d.ts#smokeTemplate
+### ./template#smokeTemplate
 export declare function smokeTemplate(host: TemplateHost, inputs?: SmokeInputs): Promise<SmokeReport>;
 
-### build/template.d.ts#templateOptionProblems
+### ./template#templateOptionProblems
 export declare function templateOptionProblems(options: TemplateOptions): string[];
 
-### build/template.d.ts#userData
+### ./template#userData
 export declare function userData(files?: readonly GuestFile[]): string;
 
-### build/template.d.ts#waitForAgent
+### ./template#waitForAgent
 export declare function waitForAgent(host: TemplateHost, vmid: number, limit: number, pause?: number): Promise<boolean>;
 
-### build/testing.d.ts#FAKE_POOL_PRIVILEGES
+### ./testing#FAKE_POOL_PRIVILEGES
 export declare const FAKE_POOL_PRIVILEGES: readonly string[];
 
-### build/testing.d.ts#FakeFolders
+### ./testing#FakeFolders
 interface FakeFolders {
   readonly store: FolderStore;
   tree(): ReadonlyMap<string, ReadonlyMap<string, string>>;
@@ -2498,19 +2498,19 @@ interface FakeFolders {
   heal(): void;
 }
 
-### build/testing.d.ts#FakeGitHub
+### ./testing#FakeGitHub
 export interface FakeGitHub {
   readonly api: GitHubApi;
   requests(): readonly GitHubRequest[];
 }
 
-### build/testing.d.ts#FakeGitHubOptions
+### ./testing#FakeGitHubOptions
 export interface FakeGitHubOptions {
   readonly pageSize?: number;
   readonly answer?: (request: GitHubRequest) => GitHubAnswer | null;
 }
 
-### build/testing.d.ts#FakeProxmox
+### ./testing#FakeProxmox
 interface FakeProxmox {
   readonly api: ProxmoxApi;
   readonly requests: readonly ProxmoxRequest[];
@@ -2524,7 +2524,7 @@ interface FakeProxmox {
   remove(vmid: number): void;
 }
 
-### build/testing.d.ts#FakeProxmoxOptions
+### ./testing#FakeProxmoxOptions
 interface FakeProxmoxOptions {
   readonly pool: string;
   readonly templates: readonly {
@@ -2538,10 +2538,10 @@ interface FakeProxmoxOptions {
   readonly permissions?: Readonly<Record<string, Readonly<Record<string, 0 | 1>>>>;
 }
 
-### build/testing.d.ts#FakeTaskKind
+### ./testing#FakeTaskKind
 type FakeTaskKind = "clone" | "start" | "stop" | "delete";
 
-### build/testing.d.ts#FakeVm
+### ./testing#FakeVm
 interface FakeVm {
   readonly vmid: number;
   readonly node: string;
@@ -2568,7 +2568,7 @@ interface FakeVm {
   host: number | null;
 }
 
-### build/testing.d.ts#FakeWorld
+### ./testing#FakeWorld
 export interface FakeWorld {
   readonly source: JobSource;
   readonly provider: MachineProvider;
@@ -2589,7 +2589,7 @@ export interface FakeWorld {
   events(): readonly WorldEvent[];
 }
 
-### build/testing.d.ts#FakeWorldOptions
+### ./testing#FakeWorldOptions
 export interface FakeWorldOptions {
   readonly clock: WorldClock;
   readonly times: WorldTimes;
@@ -2597,23 +2597,23 @@ export interface FakeWorldOptions {
   readonly organizations?: readonly string[];
 }
 
-### build/testing.d.ts#FolderChange
+### ./testing#FolderChange
 interface FolderChange {
   readonly kind: "write" | "remove";
   readonly folder: string;
   readonly file: FolderFile | null;
 }
 
-### build/testing.d.ts#FolderRequest
+### ./testing#FolderRequest
 type FolderRequest = "folders" | "files" | "read" | "write" | "remove";
 
-### build/testing.d.ts#WorldClock
+### ./testing#WorldClock
 export interface WorldClock {
   now(): number;
   after(ms: number, run: () => void): unknown;
 }
 
-### build/testing.d.ts#WorldEvent
+### ./testing#WorldEvent
 export interface WorldEvent {
   readonly at: number;
   readonly kind: "registered" | "removed" | "asked" | "operating" | "online" | "job-started" | "job-refused" | "job-ended" | "job-lost" | "destroy-asked" | "halted" | "gone";
@@ -2621,65 +2621,65 @@ export interface WorldEvent {
   readonly jobId: number | null;
 }
 
-### build/testing.d.ts#WorldFault
+### ./testing#WorldFault
 export type WorldFault = "refuse" | "lose";
 
-### build/testing.d.ts#WorldJob
+### ./testing#WorldJob
 export interface WorldJob extends SourceJob {
   readonly ran: boolean;
   readonly result: WorldJobResult | null;
   readonly refusals: readonly CheckRefusal[];
 }
 
-### build/testing.d.ts#WorldJobInput
+### ./testing#WorldJobInput
 export interface WorldJobInput {
   readonly labels: readonly string[];
   readonly duration: number;
 }
 
-### build/testing.d.ts#WorldJobResult
+### ./testing#WorldJobResult
 export type WorldJobResult = "success" | "refused" | "lost" | "cancelled";
 
-### build/testing.d.ts#WorldRegistry
+### ./testing#WorldRegistry
 export interface WorldRegistry {
   register(scope: string, name: string, labels: readonly string[], signal: StopSignal): Promise<RunnerRegistration>;
   remove(scope: string, runnerId: number, signal: StopSignal): Promise<void>;
 }
 
-### build/testing.d.ts#WorldRequest
+### ./testing#WorldRequest
 export type WorldRequest = "view" | "register" | "remove" | "machines" | "make" | "destroy";
 
-### build/testing.d.ts#WorldRun
+### ./testing#WorldRun
 export interface WorldRun {
   readonly run: RunRecord;
   readonly request?: RequestState;
   readonly jobs: readonly WorldJob[];
 }
 
-### build/testing.d.ts#WorldRunner
+### ./testing#WorldRunner
 export interface WorldRunner extends SourceRunner {
   readonly scope: string;
   readonly labels: readonly string[];
 }
 
-### build/testing.d.ts#WorldTimes
+### ./testing#WorldTimes
 export interface WorldTimes {
   readonly boot: number;
   readonly connect: number;
   readonly destroy: number;
 }
 
-### build/testing.d.ts#countingSuffix
+### ./testing#countingSuffix
 export declare function countingSuffix(first?: number): () => string;
 
-### build/testing.d.ts#fakeFolders
+### ./testing#fakeFolders
 export declare function fakeFolders(): FakeFolders;
 
-### build/testing.d.ts#fakeGitHubApi
+### ./testing#fakeGitHubApi
 export declare function fakeGitHubApi(world: FakeWorld, options?: FakeGitHubOptions): FakeGitHub;
 
-### build/testing.d.ts#fakeProxmox
+### ./testing#fakeProxmox
 export declare function fakeProxmox(options: FakeProxmoxOptions): FakeProxmox;
 
-### build/testing.d.ts#fakeWorld
+### ./testing#fakeWorld
 export declare function fakeWorld(options: FakeWorldOptions): FakeWorld;
