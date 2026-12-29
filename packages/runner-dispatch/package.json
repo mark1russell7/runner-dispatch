@@ -59,7 +59,7 @@
   "devDependencies": {
     "@mark1russell7/cue": "^8.0.0",
     "@mark1russell7/rigor-generators": "^0.2.10",
-    "@mark1russell7/rigor-testkit": "^0.2.16",
+    "@mark1russell7/rigor-testkit": "^0.3.14",
     "@opentelemetry/context-async-hooks": "^3.1.1",
     "@opentelemetry/sdk-logs": "^3.1.1",
     "@opentelemetry/sdk-metrics": "^3.1.1",
