@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { runLabel } from "./records.ts";
 import {
@@ -129,8 +129,8 @@ describe("machineName and parseMachineName", () => {
     expect(parseMachineName("rd", "rd-100-2-0000abcd")).toEqual({ runId: 100, runAttempt: 2 });
   });
 
-  it("reads each name that it gives, and the name is not longer than a runner name of GitHub", () => {
-    fc.assert(
+  it("reads each name that it gives, and the name is not longer than a runner name of GitHub", async () => {
+    await fc.assert(
       fc.property(prefix, id, id, suffix, (first, runId, runAttempt, last) => {
         const name = machineName(first, { runId, runAttempt }, last);
         expect(name.length).toBeLessThanOrEqual(64);
@@ -139,9 +139,9 @@ describe("machineName and parseMachineName", () => {
     );
   });
 
-  it("gives each name that it reads", () => {
+  it("gives each name that it reads", async () => {
     const part = fc.oneof(fc.constantFrom("rd", "100", "2", "0000abcd", "run", "01", "0", "ABCDEF00", "rd2"), fc.string({ maxLength: 12 }));
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(part, { minLength: 1, maxLength: 6 }), (parts) => {
         const name = parts.join("-");
         const read = parseMachineName("rd", name);
@@ -231,9 +231,9 @@ describe("sizeOfLabels and runnerLabels", () => {
     expect(runnerLabels(label, "large")).toEqual([label, "large"]);
   });
 
-  it("serves a job only when a runner of the size has each label of the job", () => {
+  it("serves a job only when a runner of the size has each label of the job", async () => {
     const pool = [label, "small", "large", "gpu", "run-100-2"];
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(fc.constantFrom(...pool), { maxLength: 4 }), fc.constantFrom(...SETTINGS.sizes), (labels, size) => {
         const runner = runnerLabels(label, size);
         const takes = labels.includes(label) && labels.every((each) => runner.includes(each));

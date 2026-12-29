@@ -3,7 +3,7 @@ import { replay, type Transition } from "@mark1russell7/algebra/replay";
 import { machineSchema } from "@mark1russell7/algebra/schema";
 import { quantity } from "@mark1russell7/quantity";
 import { readFileSync } from "node:fs";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   advance,
@@ -256,8 +256,8 @@ describe("the times of a machine", () => {
     expect(problems({ format: "x", make: 0, more: 1 }).length).toBe(9);
   });
 
-  it("does not throw, for a value of each type", () => {
-    fc.assert(
+  it("does not throw, for a value of each type", async () => {
+    await fc.assert(
       fc.property(fc.anything(), (value) => {
         const result = parseMachineTimes(value);
         expect(result.ok ? result.times.pass > 0 : result.problems.length > 0).toBe(true);
@@ -265,15 +265,15 @@ describe("the times of a machine", () => {
     );
   });
 
-  it("accepts each record of times that the tests make, and the functions refuse each other record", () => {
-    fc.assert(
+  it("accepts each record of times that the tests make, and the functions refuse each other record", async () => {
+    await fc.assert(
       fc.property(times, (valid) => {
         expect(parseMachineTimes({ format: MACHINE_TIMES_FORMAT, ...valid })).toEqual({ ok: true, times: valid });
       }),
     );
     const bad = fc.constantFrom<unknown>(0, -1, Number.NaN, Number.POSITIVE_INFINITY, MACHINE_TIME_MAX + 1, "5", null, undefined);
     const key = fc.constantFrom(...(Object.keys(TIMES) as (keyof MachineTimes)[]));
-    fc.assert(
+    await fc.assert(
       fc.property(times, key, bad, state, (valid, field, value, at) => {
         const changed = { ...valid, [field]: value } as MachineTimes;
         expect(() => waitOf(at, changed)).toThrow(RangeError);
@@ -334,8 +334,8 @@ describe("the life of a machine", () => {
     expect(advance(life("unknown" as MachineState), "stop", 1)).toBe(null);
   });
 
-  it("gives the wait of each working state: its time, and one pass more", () => {
-    fc.assert(
+  it("gives the wait of each working state: its time, and one pass more", async () => {
+    await fc.assert(
       fc.property(times, fc.constantFrom(...WORKING), fc.nat(50), (valid, name, fired) => {
         const low = valid[TIMER[name].field] * 1000;
         const wait = { timer: TIMER[name].timer, fires: TIMER[name].fires, low, high: low + valid.pass * 1000 };
@@ -346,11 +346,11 @@ describe("the life of a machine", () => {
     );
   });
 
-  it("gives the waits of the state done: each is two times the wait before it, to the longest wait", () => {
+  it("gives the waits of the state done: each is two times the wait before it, to the longest wait", async () => {
     expect([0, 1, 2, 3, 4, 5, 6, 7, 40, 5000].map((fired) => waitOf("done", TIMES, fired)?.low)).toEqual([
       5000, 10_000, 20_000, 40_000, 80_000, 160_000, 300_000, 300_000, 300_000, 300_000,
     ]);
-    fc.assert(
+    await fc.assert(
       fc.property(times, fc.nat(60), (valid, fired) => {
         const wait = waitOf("done", valid, fired);
         const low = Math.min(valid.retry * 2 ** Math.min(fired, 32), valid.retryMax) * 1000;
@@ -360,8 +360,8 @@ describe("the life of a machine", () => {
     );
   });
 
-  it("fires the timer of a state at the end of its wait, and not before", () => {
-    fc.assert(
+  it("fires the timer of a state at the end of its wait, and not before", async () => {
+    await fc.assert(
       fc.property(times, state, fc.nat(40), fc.integer({ min: 0, max: 10 ** 9 }), (valid, name, fired, at) => {
         const now = life(name, at, name === "done" ? fired : 0);
         const wait = waitOf(name, valid, now.fired);
@@ -379,9 +379,9 @@ describe("the life of a machine", () => {
     );
   });
 
-  it("gives the longest life as the sum of the times of the working states, each one pass late", () => {
+  it("gives the longest life as the sum of the times of the working states, each one pass late", async () => {
     expect(longestLife(TIMES)).toEqual({ withJob: (300 + 120 + 180 + 21_600 + 40) * 1000, withoutJob: (300 + 120 + 180 + 30) * 1000 });
-    fc.assert(
+    await fc.assert(
       fc.property(times, (valid) => {
         const { make, register, idle, job, pass } = valid;
         expect(longestLife(valid)).toEqual({
@@ -442,8 +442,8 @@ describe("a loop that follows the document", () => {
     return { trace, now, end: at };
   };
 
-  it("makes only the transitions of the document, and ends the work of a machine in the longest life", () => {
-    fc.assert(
+  it("makes only the transitions of the document, and ends the work of a machine in the longest life", async () => {
+    await fc.assert(
       fc.property(short, fc.array(pass, { maxLength: 300 }), (valid, passes) => {
         const { trace, now, end } = run(valid, passes);
         expect(replay(DOC, trace, { machine: DOC.id })).toEqual([]);
@@ -492,9 +492,9 @@ describe("a loop that follows the document", () => {
     expect(end).toEqual({ state: "done", at: 1_520_000, fired: 9 });
   });
 
-  it("covers each state and each transition of the document in the runs of the property", () => {
+  it("covers each state and each transition of the document in the runs of the property", async () => {
     const seen = new Set<string>();
-    fc.assert(
+    await fc.assert(
       fc.property(short, fc.array(pass, { maxLength: 300 }), (valid, passes) => {
         for (const each of run(valid, passes).trace) seen.add(`${each.from} ${each.on} ${each.to}`);
       }),

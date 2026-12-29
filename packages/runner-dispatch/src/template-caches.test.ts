@@ -3,7 +3,7 @@
 import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
 import { context, SpanStatusCode } from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MACHINE_LAYOUT } from "./machine.ts";
 import { cacheChecks, cacheEndSteps, cacheFiles, cacheProblems, cacheSetupSteps, DOCKER_PACKAGES, filledCaches, fillCaches, parseTemplateCaches, PNPM_DOWNLOAD, PNPM_STORE, TEMPLATE_CACHES_FORMAT } from "./template-caches.ts";
@@ -75,8 +75,8 @@ describe("the document of the caches", () => {
     expect(cacheProblems({ ...NONE, lockfiles: [`${APP}?token=abc`], npmProxy: "http://user:word@10.0.0.2" }).join(" ")).not.toMatch(/abc|word@/);
   });
 
-  it("accepts no image that Docker reads as an option", () => {
-    fc.assert(
+  it("accepts no image that Docker reads as an option", async () => {
+    await fc.assert(
       fc.property(fc.string({ minLength: 1, maxLength: 20 }), (image) => {
         const good = cacheProblems({ ...NONE, images: [image] }).length === 0;
         if (good) expect(image).toMatch(/^[a-z0-9]\S*$/);

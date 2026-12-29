@@ -1,5 +1,5 @@
 import { fakeClock } from "@mark1russell7/algebra/clock";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { createDispatcher } from "./dispatcher.ts";
 import {
@@ -1085,7 +1085,7 @@ describe("the GitHub source on a fake world: each scenario", () => {
   it("gives the view of the fake source at each pass, and the dispatcher on it does each served job one time", async () => {
     const seen = { working: 0, completed: 0, busy: 0, offline: 0, paged: 0, cancelled: 0, organization: 0, shared: 0 };
     await fc.assert(
-      fc.asyncProperty(scenario, async (given) => {
+      fc.property(scenario, async (given) => {
         const clock = fakeClock(0);
         const world = fakeWorld({ clock, times: WORLD, ...(given.organization ? { organizations: ["octo"] } : {}) });
         const fake = fakeGitHubApi(world, { pageSize: given.pageSize });

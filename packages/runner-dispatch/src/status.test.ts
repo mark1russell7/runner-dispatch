@@ -1,6 +1,6 @@
 import { fakeClock } from "@mark1russell7/algebra/clock";
 import { seedOf } from "@mark1russell7/rigor-generators";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { createDispatcher, type Dispatcher } from "./dispatcher.ts";
 import type { MachineTimes } from "./lifecycle.ts";
@@ -75,7 +75,7 @@ describe("admissionOf", () => {
     expect(admission).toEqual({ trusted: false, refusals: decide(RULES, runRecord(1, FORK)).refusals });
   });
 
-  it("admits a run exactly when the policy trusts it, and each entry is in the rules with the name of the run", () => {
+  it("admits a run exactly when the policy trusts it, and each entry is in the rules with the name of the run", async () => {
     const name = fc.constantFrom("octo", "Octo", "helper", "evil", "octo/app", "OCTO/APP", "evil/app", "");
     const runs = fc.record({
       repository: name,
@@ -86,7 +86,7 @@ describe("admissionOf", () => {
       actor: name,
       triggeringActor: name,
     });
-    fc.assert(
+    await fc.assert(
       fc.property(runs, (run) => {
         const admission = admissionOf(RULES, run);
         expect(admission.trusted).toBe(decide(RULES, run).trusted);
@@ -173,7 +173,7 @@ describe("the status of a dispatcher on a fake world", () => {
       { minLength: 1, maxLength: 5 },
     );
     await fc.assert(
-      fc.asyncProperty(plans, fc.integer({ min: 1, max: 3 }), fc.integer({ min: 1, max: 12 }), async (runs, capacity, passes) => {
+      fc.property(plans, fc.integer({ min: 1, max: 3 }), fc.integer({ min: 1, max: 12 }), async (runs, capacity, passes) => {
         const at = bench({ ...SETTINGS, capacity });
         runs.forEach((each, index) => {
           const runId = 200 + index;

@@ -1,5 +1,5 @@
 import { seedOf } from "@mark1russell7/rigor-generators";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { countDoubleStarts, dispatcherOf, DOUBLE_STARTS_FORMAT, isJobStart, lifetimeOf } from "./double-starts.ts";
 import { MACHINE_MEASURE_FORMAT, type MachineMeasure } from "./measures.ts";
@@ -127,9 +127,9 @@ describe("countDoubleStarts: the lives of the machines", () => {
     expect(countDoubleStarts([early, first, second]).doubles[0]?.starts.map((each) => each.machine)).toEqual(["rda-100-1-00000000", "rdb-100-1-00000000"]);
   });
 
-  it("counts the jobs with an overlap on the wall clock, for each start of the clocks", () => {
+  it("counts the jobs with an overlap on the wall clock, for each start of the clocks", async () => {
     const life = fc.record({ prefix: fc.constantFrom("rda", "rdb"), job: fc.integer({ min: 1, max: 4 }), from: fc.integer({ min: 0, max: 100 }), length: fc.integer({ min: 1, max: 40 }) });
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(life, { maxLength: 12 }), fc.integer({ min: 0, max: 1e6 }), fc.integer({ min: 0, max: 1e6 }), (rows, a, b) => {
         const list = rows.map((row, at) => lived(`${row.prefix}-100-1-${String(at).padStart(8, "0")}`, row.job, row.from + 1e6, row.from + 1e6 + row.length, row.prefix === "rda" ? a : b));
         const pairs = rows.flatMap((x) => rows.filter((y) => x.prefix < y.prefix && x.job === y.job && x.from < y.from + y.length && y.from < x.from + x.length).map(() => x.job));
@@ -150,9 +150,9 @@ describe("countDoubleStarts: properties", () => {
   const toRecords = (rows: readonly { prefix: string; suffix: number; jobId: number }[]): MachineMeasure[] =>
     rows.map((row) => start(`${row.prefix}-100-1-${String(row.jobId).padStart(4, "0")}${String(row.suffix).padStart(4, "0")}`, row.jobId));
 
-  it("counts each job id whose machines come from two prefixes or more, in each order of the records and with copies", () => {
-    fc.assert(
-      fc.property(records, fc.infiniteStream(fc.nat()), (rows, picks) => {
+  it("counts each job id whose machines come from two prefixes or more, in each order of the records and with copies", async () => {
+    await fc.assert(
+      fc.property(records, fc.iterator(fc.nat(), { minLength: Number.POSITIVE_INFINITY }), (rows, picks) => {
         const list = toRecords(rows);
         const prefixesOf = new Map<number, Set<string>>();
         for (const row of rows) prefixesOf.set(row.jobId, (prefixesOf.get(row.jobId) ?? new Set()).add(row.prefix));
@@ -162,16 +162,15 @@ describe("countDoubleStarts: properties", () => {
         expect(count.count).toBe(count.doubles.length);
         expect(count.jobs).toBe(prefixesOf.size);
         // A shuffled list with a copy of each record gives the same record.
-        const iterator = picks[Symbol.iterator]();
-        const shuffled = [...list, ...list].map((record) => ({ record, key: iterator.next().value as number })).sort((a, b) => a.key - b.key);
+        const shuffled = [...list, ...list].map((record) => ({ record, key: picks.next().value as number })).sort((a, b) => a.key - b.key);
         expect(countDoubleStarts(shuffled.map((each) => each.record))).toEqual(count);
       }),
       { seed: SEED, numRuns: 500 },
     );
   });
 
-  it("gives the count 0 for the records of one dispatcher", () => {
-    fc.assert(
+  it("gives the count 0 for the records of one dispatcher", async () => {
+    await fc.assert(
       fc.property(records, (rows) => {
         expect(countDoubleStarts(toRecords(rows.map((row) => ({ ...row, prefix: "rda" })))).count).toBe(0);
       }),

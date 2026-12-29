@@ -1,5 +1,5 @@
 import { fakeClock } from "@mark1russell7/algebra/clock";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { CLAIM_OUTCOMES, claimSeconds, readClaimAnswer, takeClaim, type Claim, type ClaimAnswer, type ClaimRequest } from "./claims.ts";
 import { createDispatcher, type PassReport } from "./dispatcher.ts";
@@ -78,9 +78,9 @@ describe("takeClaim", () => {
     expect(last.book).toEqual([{ repository: REPO, jobId: 7, holder: "rdb", until: 250_000 }]);
   });
 
-  it("never gives one job to two dispatchers at one time", () => {
+  it("never gives one job to two dispatchers at one time", async () => {
     const step = fc.record({ holder: fc.constantFrom("rda", "rdb", "rdc"), jobId: fc.integer({ min: 1, max: 3 }), seconds: fc.integer({ min: 1, max: 30 }), wait: fc.integer({ min: 0, max: 20_000 }) });
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(step, { maxLength: 40 }), (steps) => {
         let book: readonly Claim[] = [];
         let now = 0;
@@ -192,7 +192,7 @@ describe("two dispatchers that serve one repository", () => {
   it("never have two machines for one job while the links go up and down", async () => {
     const turn = fc.record({ who: fc.constantFrom("a", "b", "both"), a: fc.boolean(), b: fc.boolean(), wait: fc.integer({ min: 0, max: 8_000 }) });
     await fc.assert(
-      fc.asyncProperty(fc.array(turn, { minLength: 4, maxLength: 16 }), async (turns) => {
+      fc.property(fc.array(turn, { minLength: 4, maxLength: 16 }), async (turns) => {
         const { a, b, clock, doubles } = stage({ jobs: 4, capacity: 2 });
         for (const each of turns) {
           a.link.up = each.a;

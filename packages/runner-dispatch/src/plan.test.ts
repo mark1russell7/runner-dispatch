@@ -1,5 +1,5 @@
 import { replay, type Transition } from "@mark1russell7/algebra/replay";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { parseFirstList } from "./first-list.ts";
 import { MACHINE_LIFECYCLE, MACHINE_STATES, type MachineEvent, type MachineState, type MachineTimes } from "./lifecycle.ts";
@@ -305,14 +305,14 @@ describe("plan: the runs of a closed pull request", () => {
     expect(states(result)).toEqual({ [A]: "made", [B]: "busy" });
   });
 
-  it("gives no machine to such a run while other work waits, and changes nothing for the other work, for each queue", () => {
+  it("gives no machine to such a run while other work waits, and changes nothing for the other work, for each queue", async () => {
     const specs = fc.uniqueArray(
       fc.record({ runId: fc.integer({ min: 100, max: 112 }), request: fc.constantFrom("open", "closed", undefined), jobs: fc.integer({ min: 1, max: 3 }), failed: fc.boolean() }),
       { maxLength: 7, selector: (each) => each.runId },
     );
     let held = 0;
     let served = 0;
-    fc.assert(
+    await fc.assert(
       fc.property(specs, fc.integer({ min: 1, max: 9 }), (each, capacity) => {
         const failures: RunFailures[] = each.filter((spec) => spec.failed).map((spec) => ({ run: { ...KEY, runId: spec.runId }, count: 1, at: 0 }));
         const at = (list: typeof each): Plan => planOf(list.map((spec) => queue(spec.runId, spec.request, spec.jobs)), capacity, {}, { now: 1000 }, { lives: [], failures });
@@ -408,8 +408,8 @@ describe("plan: the first list", () => {
   );
   const ascending = (values: readonly number[]): readonly number[] => [...values].sort((a, b) => a - b);
 
-  it("keeps the order of the run id for each run that the list does not name, and serves each named run before them", () => {
-    fc.assert(
+  it("keeps the order of the run id for each run that the list does not name, and serves each named run before them", async () => {
+    await fc.assert(
       fc.property(runsOf, fc.array(line, { maxLength: 6 }), fc.integer({ min: 1, max: 12 }), (specs, lines, capacity) => {
         const runs = specs.map(({ runId, jobs, headBranch }) => queue(runId, jobs, { headBranch }));
         const result = planOf(runs, lines.join("\n"), capacity);
@@ -443,8 +443,8 @@ describe("plan: the first list", () => {
     );
   });
 
-  it("gives the plan with no list when the list names no run of the view", () => {
-    fc.assert(
+  it("gives the plan with no list when the list names no run of the view", async () => {
+    await fc.assert(
       fc.property(runsOf, fc.integer({ min: 1, max: 12 }), (specs, capacity) => {
         const runs = specs.map(({ runId, jobs, headBranch }) => queue(runId, jobs, { headBranch }));
         const config = { ...CONFIG, settings: { ...SETTINGS, capacity } };
@@ -990,8 +990,8 @@ describe("plan: each sequence of facts", () => {
     return value;
   };
 
-  it("holds the rules of a plan for each memory and each set of facts", () => {
-    fc.assert(
+  it("holds the rules of a plan for each memory and each set of facts", async () => {
+    await fc.assert(
       fc.property(memoryOf, facts, capacity, (before, observed, most) => {
         const config: DispatchConfig = { ...CONFIG, settings: { ...SETTINGS, capacity: most } };
         // The plan has no effect: it does not change a frozen input.
@@ -1319,7 +1319,7 @@ describe("plan: the time after", () => {
 });
 
 describe("plan: random views with peers", () => {
-  it("makes at most the queued jobs, minus the own machines that wait, minus the free registrations of the peers", () => {
+  it("makes at most the queued jobs, minus the own machines that wait, minus the free registrations of the peers", async () => {
     const size = fc.constantFrom("small", "large");
     const runs = fc.constantFrom(100, 101);
     const oneJob = fc.record({ runId: runs, size, status: fc.constantFrom<JobStatus>("queued", "queued", "in_progress", "completed") });
@@ -1329,7 +1329,7 @@ describe("plan: random views with peers", () => {
     const hex = (index: number): string => index.toString(16).padStart(8, "0");
     let made = 0;
     let covers = 0;
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(oneJob, { maxLength: 8 }), fc.array(oneRunner, { maxLength: 6 }), fc.array(oneLife, { maxLength: 4 }), after, (jobs, peers, lives, wait) => {
         const settings: DispatchSettings = { ...SETTINGS, capacity: 100, peers: ["ci", "lab"], ...(wait === undefined ? {} : { after: wait }) };
         const views = [100, 101].map((runId) =>
