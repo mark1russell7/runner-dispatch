@@ -16,10 +16,13 @@ export {
   isRepositoryName,
   OUTSIDE_INPUT_EVENTS,
   parseTrustRules,
+  rulesOfEvent,
   TRUST_RULES_FORMAT,
   type Decision,
+  type LimitedActor,
   type Refusal,
   type RefusalRule,
+  type TrustedActor,
   type TrustRules,
   type TrustRulesResult,
 } from "./policy.ts";

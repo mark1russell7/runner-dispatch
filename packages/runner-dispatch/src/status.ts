@@ -1,6 +1,6 @@
 import type { MachineState } from "./lifecycle.ts";
 import type { DispatchState, PlannedWait, WaitReason } from "./plan.ts";
-import { decide, type Refusal, type TrustRules } from "./policy.ts";
+import { actorName, decide, type Refusal, type TrustRules } from "./policy.ts";
 import type { JobStatus, SourceJob } from "./ports.ts";
 import { sameName, sameRun, type RunKey, type RunRecord } from "./records.ts";
 import type { SlotGrant, SlotStatus } from "./slots.ts";
@@ -159,8 +159,8 @@ export function admissionOf(rules: TrustRules, run: RunRecord): Admission {
     trusted: true,
     repository: entryOf(rules.repositories, run.repository),
     event: run.event,
-    actor: entryOf(rules.actors, run.actor),
-    triggeringActor: entryOf(rules.actors, run.triggeringActor),
+    actor: entryOf(rules.actors.map(actorName), run.actor),
+    triggeringActor: entryOf(rules.actors.map(actorName), run.triggeringActor),
   };
 }
 

@@ -239,8 +239,28 @@ describe("a dispatcher on a fake world: one job", () => {
     at.world.addRun(runRecord(), [{ labels: ["large", "run-100-1"], duration: 0 }]);
     await dispatcher.pass(at.signal);
     const machine = { name: "rd-100-1-00000005", size: "large", repository: REPO, runId: 100, runAttempt: 1 };
-    expect(requests).toEqual([{ machine, configuration: at.world.secrets()[0], check: { rules: RULES, run: { repository: REPO, runId: 100, runAttempt: 1 } } }]);
+    expect(requests).toEqual([{ machine, configuration: at.world.secrets()[0], check: { rules: { ...RULES, events: ["push"] }, run: { repository: REPO, runId: 100, runAttempt: 1 } } }]);
     expect(at.world.runners().map((runner) => runner.labels)).toEqual([["run-100-1", "large"]]);
+  });
+
+  it("makes a machine for an account with a list of events only for a run of these events", async () => {
+    const at = stage();
+    const requests: Parameters<MachineProvider["make"]>[0][] = [];
+    const { provider } = at.world;
+    const spy: MachineProvider = { ...provider, make: (request, signal) => (requests.push(request), provider.make(request, signal)) };
+    const bot = "octo-train[bot]";
+    const rules: TrustRules = { repositories: [REPO], events: ["pull_request", "schedule"], actors: ["octo", { name: bot, events: ["pull_request"] }] };
+    const dispatcher = createDispatcher({ rules, times: TIMES, settings: { ...SETTINGS, capacity: 4 }, source: at.world.source, provider: spy, now: () => 0, suffix: countingSuffix(5), stopped: () => false });
+    at.world.addRun(runRecord(100, { event: "schedule", actor: bot, triggeringActor: bot }), [own(0, 100)]);
+    at.world.addRun(runRecord(101, { event: "pull_request", actor: bot, triggeringActor: bot }), [own(0, 101)]);
+    at.world.addRun(runRecord(102, { event: "schedule" }), [own(0, 102)]);
+    at.world.addRun(runRecord(103, { event: "pull_request", actor: "stranger", triggeringActor: "stranger" }), [own(0, 103)]);
+    await dispatcher.pass(at.signal);
+    // The rules that a machine gets have only the event of its run, and each account as a name alone.
+    expect(requests.map(({ machine, check }) => [machine.runId, check.rules])).toEqual([
+      [101, { repositories: [REPO], events: ["pull_request"], actors: ["octo", bot] }],
+      [102, { repositories: [REPO], events: ["schedule"], actors: ["octo"] }],
+    ]);
   });
 
   it("makes a machine for each job of a run, and no machine after the last job", async () => {
@@ -400,7 +420,7 @@ describe("a dispatcher on a fake world: trust", () => {
     await at.until(40_000);
     const jobs = new Map(at.world.jobs().map((job) => [job.jobId, job]));
     expect(jobs.get(stolen ?? 0)).toMatchObject({ runner: M0, ran: false, result: "refused", status: "completed" });
-    expect(jobs.get(stolen ?? 0)?.refusals.map((refusal) => refusal.rule)).toEqual(["head-repository", "actor", "triggering-actor", "machine"]);
+    expect(jobs.get(stolen ?? 0)?.refusals.map((refusal) => refusal.rule)).toEqual(["event", "head-repository", "actor", "triggering-actor", "machine"]);
     expect(jobs.get(real ?? 0)).toMatchObject({ runner: M1, ran: true, result: "success" });
     // The source removed the registration of the runner after its one job. Thus the dispatcher ends the machine at once.
     expect(at.path(M0)).toEqual(["made", "no-job", "destroyed"]);

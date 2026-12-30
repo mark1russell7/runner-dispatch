@@ -50,8 +50,8 @@ A run is trusted only when all of these are true:
 3. The event is in `events`.
 4. The event is not `pull_request_target` or `workflow_run`. The policy refuses these two events, also when the rules list them.
 5. The head repository is the repository. Thus the policy does not trust a run from a fork.
-6. The actor of the run is in `actors`.
-7. The actor of this try of the run is in `actors`.
+6. The actor of the run is in `actors`, and its entry permits the event.
+7. The actor of this try of the run is in `actors`, and its entry permits the event.
 
 The decision has each rule that refused the run, with one sentence for a log.
 
@@ -69,6 +69,22 @@ A run of `pull_request_target` or `workflow_run` has the repository as its head 
 
 The rules trust an account, not a commit. When a trusted account pushes to a branch, the run has the code of that branch. The account vouches for it.
 
+### An account for some events only
+
+An entry of `actors` is a name, or a name with a list of events. A name permits each event of `events`. A name with a list permits only the events of its list. Use a list for the account of a bot:
+
+```ts
+const rules: TrustRules = {
+  repositories: ["octo/app"],
+  events: ["push", "pull_request"],
+  actors: ["octo-owner", { name: "octo-bot[bot]", events: ["pull_request"] }],
+};
+```
+
+Here a pull request of `octo-bot[bot]` gets a machine, and its push does not. Each event of the list must be in `events`.
+
+`rulesOfEvent(rules, event)` gives the rules of one event, and its `actors` are names only. The dispatcher writes these rules into the settings of a machine. Thus an older check on a machine reads them too, and it permits no more than the policy.
+
 ## A document of trust rules
 
 `parseTrustRules(value)` reads a document, for example from a JSON file:
@@ -82,7 +98,7 @@ The rules trust an account, not a commit. When a trusted account pushes to a bra
 }
 ```
 
-The function gives the rules, or the list of the problems. It reports an unknown field and a name with a bad shape. It also reports an entry that is in a list two times, and a refused event in `events`.
+The function gives the rules, or the list of the problems. It reports an unknown field and a name with a bad shape. It also reports an entry that is in a list two times, and a refused event in `events`. For an account with a list of events, it reports an empty list and an event that is not in `events`.
 
 ## The run label
 
