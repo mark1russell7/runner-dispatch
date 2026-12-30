@@ -158,7 +158,7 @@ export function checkSettingsDocument(settings: CheckSettings): CheckSettingsDoc
   const { rules, run } = settings;
   return {
     format: CHECK_SETTINGS_FORMAT,
-    rules: { format: TRUST_RULES_FORMAT, repositories: [...rules.repositories], events: [...rules.events], actors: [...rules.actors] },
+    rules: { format: TRUST_RULES_FORMAT, repositories: [...rules.repositories], events: [...rules.events], actors: rules.actors.map((actor) => (typeof actor === "string" ? actor : { name: actor.name, events: [...actor.events] })) },
     run: { repository: run.repository, runId: run.runId, runAttempt: run.runAttempt },
   };
 }

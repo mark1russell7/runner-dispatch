@@ -1,11 +1,14 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
+  actorName,
   decide,
   OUTSIDE_INPUT_EVENTS,
   parseTrustRules,
+  rulesOfEvent,
   TRUST_RULES_FORMAT,
   type RefusalRule,
+  type TrustedActor,
   type TrustRules,
 } from "./policy.ts";
 import type { RunRecord } from "./records.ts";
@@ -38,10 +41,16 @@ const actor = fc.mixedCase(fc.constantFrom(...ACTORS));
 const event = fc.constantFrom(...EVENTS);
 const id = fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER });
 
+/** An entry of the trusted accounts: a name alone, or a name with some events. An account can have two entries. */
+const trusted: fc.Arbitrary<TrustedActor> = fc.oneof(
+  { weight: 2, arbitrary: actor },
+  { weight: 1, arbitrary: fc.record({ name: actor, events: fc.subarray([...EVENTS]) }) },
+);
+
 const rules: fc.Arbitrary<TrustRules> = fc.record({
   repositories: fc.array(repository, { maxLength: 4 }),
   events: fc.subarray([...EVENTS]),
-  actors: fc.array(actor, { maxLength: 4 }),
+  actors: fc.array(trusted, { maxLength: 4 }),
 });
 
 /** A run of the pools. Half of the runs have the repository as the head repository. */
@@ -96,7 +105,9 @@ const trustedCase: fc.Arbitrary<{ rules: TrustRules; run: RunRecord }> = fc
 /** A second statement of the rules, with the full lower case of JavaScript: the pools have only ASCII names. */
 function oracle(given: TrustRules, record: RunRecord): boolean {
   const lower = (list: readonly string[]): Set<string> => new Set(list.map((entry) => entry.toLowerCase()));
-  const accounts = lower(given.actors);
+  const accounts = lower(
+    given.actors.flatMap((entry) => (typeof entry === "string" ? [entry] : entry.events.includes(record.event) ? [entry.name] : [])),
+  );
   if (!lower(given.repositories).has(record.repository.toLowerCase())) return false;
   if (!given.events.includes(record.event)) return false;
   if (record.event === "pull_request_target" || record.event === "workflow_run") return false;
@@ -178,6 +189,38 @@ describe("decide", () => {
     );
   });
 
+  it("trusts an account with a list of events only for these events", () => {
+    const given: TrustRules = {
+      repositories: ["octo/app"],
+      events: ["pull_request", "schedule", "workflow_dispatch"],
+      actors: ["mark", { name: "octo-train[bot]", events: ["pull_request"] }],
+    };
+    const record = (event: string, actor: string, triggeringActor = actor): RunRecord => ({
+      repository: "octo/app",
+      runId: 7,
+      runAttempt: 1,
+      event,
+      headRepository: "octo/app",
+      actor,
+      triggeringActor,
+    });
+    expect(decide(given, record("pull_request", "octo-train[bot]"))).toEqual({ trusted: true, refusals: [] });
+    expect(decide(given, record("pull_request", "Octo-Train[bot]", "mark")).trusted).toBe(true);
+    for (const event of ["schedule", "workflow_dispatch"]) {
+      expect(decide(given, record(event, "mark")).trusted).toBe(true);
+      expect(decide(given, record(event, "octo-train[bot]")).refusals).toEqual([
+        { rule: "actor", text: `The actor "octo-train[bot]" is not trusted for the event "${event}".` },
+        { rule: "triggering-actor", text: `The actor "octo-train[bot]" of this try is not trusted for the event "${event}".` },
+      ]);
+      expect(refusedBy(given, record(event, "mark", "octo-train[bot]"))).toEqual(["triggering-actor"]);
+    }
+    expect(refusedBy(given, record("push", "octo-train[bot]"))).toEqual(["event", "actor", "triggering-actor"]);
+    expect(decide(given, record("pull_request", "stranger")).refusals.map(({ text }) => text)).toEqual([
+      `The actor "stranger" is not in the list of the trusted accounts.`,
+      `The actor "stranger" of this try is not in the list of the trusted accounts.`,
+    ]);
+  });
+
   it("gives a reason for each refusal, and no reason for a trusted run", async () => {
     await fc.assert(
       fc.property(rules, run, (given, record) => {
@@ -236,7 +279,7 @@ describe("decide", () => {
         const otherRules: TrustRules = {
           repositories: given.repositories.map((entry) => recase(entry, b)),
           events: given.events,
-          actors: given.actors.map((entry) => recase(entry, a)),
+          actors: given.actors.map((entry) => (typeof entry === "string" ? recase(entry, a) : { ...entry, name: recase(entry.name, a) })),
         };
         expect(decide(otherRules, other).trusted).toBe(decide(given, record).trusted);
       }),
@@ -333,13 +376,44 @@ describe("decide", () => {
   });
 });
 
+describe("rulesOfEvent", () => {
+  it("permits a run of the event exactly when the rules permit it, and no run of a different event", async () => {
+    await fc.assert(
+      fc.property(rules, run, event, (given, record, other) => {
+        const narrow = rulesOfEvent(given, record.event);
+        expect(decide(narrow, record).trusted).toBe(decide(given, record).trusted);
+        expect(narrow.actors.every((entry) => typeof entry === "string")).toBe(true);
+        if (other !== record.event) expect(decide(rulesOfEvent(given, other), record).trusted).toBe(false);
+      }),
+      { numRuns: 2000 },
+    );
+  });
+
+  it("gives a document that parseTrustRules reads", async () => {
+    await fc.assert(
+      fc.property(trustedCase, ({ rules: given, run: record }) => {
+        const narrow = rulesOfEvent(given, record.event);
+        expect(parseTrustRules({ format: TRUST_RULES_FORMAT, ...narrow })).toEqual({ ok: true, rules: narrow });
+      }),
+    );
+  });
+});
+
 describe("parseTrustRules", () => {
   const document = (given: TrustRules): Record<string, unknown> => ({ format: TRUST_RULES_FORMAT, ...given });
   const valid: fc.Arbitrary<TrustRules> = fc.record({
     repositories: fc.subarray([...REPOSITORIES]),
     events: fc.subarray(["push", "pull_request", "workflow_dispatch", "schedule", "merge_group"]),
     actors: fc.subarray([...ACTORS]),
-  });
+    limited: fc.nat(),
+  }).map(({ repositories, events, actors, limited }) => ({
+    repositories,
+    events,
+    // A bit of the number gives an account the first events of the rules, and not each event.
+    actors: actors.map((name, index) =>
+      events.length > 0 && ((limited >> index) & 1) === 1 ? { name, events: events.slice(0, 1 + (limited % events.length)) } : name,
+    ),
+  }));
   const problemsOf = (value: unknown): readonly string[] => {
     const result = parseTrustRules(value);
     return result.ok ? [] : result.problems;
@@ -354,6 +428,11 @@ describe("parseTrustRules", () => {
           expect(Object.isFrozen(result.rules.repositories)).toBe(true);
           expect(Object.isFrozen(result.rules.events)).toBe(true);
           expect(Object.isFrozen(result.rules.actors)).toBe(true);
+          for (const entry of result.rules.actors) {
+            if (typeof entry === "string") continue;
+            expect(Object.isFrozen(entry)).toBe(true);
+            expect(Object.isFrozen(entry.events)).toBe(true);
+          }
         }
       }),
     );
@@ -403,6 +482,20 @@ describe("parseTrustRules", () => {
       `The entry 3 of actors is not valid: "a b".`,
       `The entry 5 of actors is not valid: "[bot]".`,
     ]);
+    expect(problemsOf({ ...document(good), actors: ["mark", { name: "MARK", events: ["push"] }] })).toEqual([
+      `The entry 1 of actors is in the list two times: "MARK".`,
+    ]);
+    expect(problemsOf({ ...document(good), actors: [{ name: "bot[bot]", events: ["push", "push", "schedule", "Push"], event: "push" }] })).toEqual([
+      `The field actors[0] has the unknown field "event".`,
+      `The entry 1 of actors[0].events is in the list two times: "push".`,
+      `The entry 3 of actors[0].events is not valid: "Push".`,
+      `The event "schedule" of actors[0] is not in the list of the events.`,
+    ]);
+    expect(problemsOf({ ...document(good), actors: [{ name: "mark" }, { events: ["push"] }, { name: "second", events: [] }] })).toEqual([
+      "The entry 1 of actors is not valid: a value of the type undefined.",
+      "The field actors[0].events is not a list.",
+      "The field actors[2].events is empty. Thus the account can start no run.",
+    ]);
     expect(problemsOf({ ...document(good), events: ["push", "Push", "push", "pull_request_target", "workflow_run"] })).toEqual([
       `The entry 1 of events is not valid: "Push".`,
       `The entry 2 of events is in the list two times: "push".`,
@@ -418,7 +511,7 @@ describe("parseTrustRules", () => {
         format: fc.oneof(fc.constant(TRUST_RULES_FORMAT), anything),
         repositories: fc.oneof(fc.array(fc.oneof(repository, anything)), anything),
         events: fc.oneof(fc.array(fc.oneof(event, anything)), anything),
-        actors: fc.oneof(fc.array(fc.oneof(actor, anything)), anything),
+        actors: fc.oneof(fc.array(fc.oneof(actor, fc.record({ name: fc.oneof(actor, anything), events: fc.oneof(fc.array(event), anything) }), anything)), anything),
         extra: anything,
       },
       { requiredKeys: [] },
@@ -430,7 +523,9 @@ describe("parseTrustRules", () => {
           expect(result.problems.length).toBeGreaterThan(0);
           return;
         }
-        for (const list of [result.rules.repositories, result.rules.events, result.rules.actors]) {
+        const limited = result.rules.actors.flatMap((entry) => (typeof entry === "string" ? [] : [...entry.events]));
+        for (const entry of limited) expect(result.rules.events).toContain(entry);
+        for (const list of [result.rules.repositories, result.rules.events, result.rules.actors.map(actorName)]) {
           for (const entry of list) expect(entry).toMatch(/^[!-~]+$/);
         }
         for (const entry of result.rules.events) expect(OUTSIDE_INPUT_EVENTS).not.toContain(entry);

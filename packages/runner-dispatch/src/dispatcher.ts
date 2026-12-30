@@ -16,7 +16,7 @@ import {
   type RepositoryObservation,
   type WantedRun,
 } from "./plan.ts";
-import { parseTrustRules, show, TRUST_RULES_FORMAT, type TrustRules } from "./policy.ts";
+import { parseTrustRules, rulesOfEvent, show, TRUST_RULES_FORMAT, type TrustRules } from "./policy.ts";
 import { sendInSpan, noteAnswer, repositoryAttributes, REQUEST_ATTRIBUTES, runAttributes } from "./request-span.ts";
 import type { JobSource, JobStatus, MachineProvider, ProviderMachine, SpareCount, StopSignal, Traffic, ViewAnswer, ViewRequest } from "./ports.ts";
 import { runLabel, sameName, sameRun, type MachineRecord, type RunKey, type RunRecord } from "./records.ts";
@@ -586,6 +586,9 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
       }
       taken.add(name);
       const attributes = { [REQUEST_ATTRIBUTES.machine]: name, [REQUEST_ATTRIBUTES.size]: size, ...runAttributes(run) };
+      // The machine gets only the rules of the event of its run. The plan makes a machine only for a run that the pass saw.
+      // A run with no record gets rules that permit no run.
+      const event = seen.find((each) => sameRun(each, run))?.event ?? "";
       let configuration: string;
       try {
         ({ configuration } = await sendInSpan("register", attributes, () =>
@@ -605,7 +608,7 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
       try {
         await sendInSpan("make", attributes, async () => {
           try {
-            await provider.make({ machine, configuration, check: { rules, run } }, signal);
+            await provider.make({ machine, configuration, check: { rules: rulesOfEvent(rules, event), run } }, signal);
           } catch (error) {
             throw withoutSecret(error, configuration);
           }

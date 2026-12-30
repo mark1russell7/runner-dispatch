@@ -81,6 +81,7 @@ describe("the entry", () => {
       "plan",
       "readClaimAnswer",
       "readJobRun",
+      "rulesOfEvent",
       "runLabel",
       "runnerLabels",
       "sameName",

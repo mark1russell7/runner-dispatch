@@ -1,6 +1,20 @@
 import { foldName, isId, sameName, type RunRecord } from "./records.ts";
 
 /**
+ * This type is a trusted account that the rules trust only for some events.
+ * An example is a bot that opens pull requests, but that must not start a run in a different way.
+ */
+export interface LimitedActor {
+  /** This field is the name of the account. */
+  readonly name: string;
+  /** This list has the events that the account can start. Each event is also in the list `events` of the rules. */
+  readonly events: readonly string[];
+}
+
+/** This type is one entry of the trusted accounts. A name alone is an account that the rules trust for each event of the rules. */
+export type TrustedActor = string | LimitedActor;
+
+/**
  * This type has the trust rules of a dispatcher, as data.
  * A run is trusted only when each list permits it. An empty list permits no run.
  */
@@ -9,8 +23,8 @@ export interface TrustRules {
   readonly repositories: readonly string[];
   /** This list has the events that can start a trusted run, for example `push`. */
   readonly events: readonly string[];
-  /** This list has the trusted accounts. */
-  readonly actors: readonly string[];
+  /** This list has the trusted accounts, each as a name, or as a name with the events that the account can start. */
+  readonly actors: readonly TrustedActor[];
 }
 
 /** This constant is the format id of a document of trust rules. */
@@ -77,6 +91,21 @@ function entries(value: unknown): readonly unknown[] {
   return Array.isArray(value) ? value : [];
 }
 
+/** This function gives the name of an entry of the trusted accounts. The other modules of the package use it. */
+export function actorName(actor: TrustedActor): string {
+  return typeof actor === "string" ? actor : actor.name;
+}
+
+/** This function tells if an entry of the trusted accounts names an account. */
+function namesActor(entry: unknown, actor: unknown): boolean {
+  return sameName(isObject(entry) ? entry["name"] : entry, actor);
+}
+
+/** This function tells if an entry of the trusted accounts permits an event. A name alone permits each event. */
+function permitsEvent(entry: unknown, event: unknown): boolean {
+  return !isObject(entry) || entries(entry["events"]).includes(event);
+}
+
 /**
  * This function shows a value of a record in a sentence.
  * It keeps the text short, and it writes each character that is not printable ASCII as an escape.
@@ -102,6 +131,7 @@ export function show(value: unknown): string {
  * - The event is in the list of the events, and it is not an event of `OUTSIDE_INPUT_EVENTS`.
  * - The head repository is the repository. Thus a run from a fork is not trusted.
  * - The actor of the run and the actor of this try are in the list of the trusted accounts.
+ * - An account with a list of events starts only a run of these events.
  *
  * The function does not read a label, because a fork can write each label.
  * It does not throw: a record or rules with a bad shape give a run that is not trusted.
@@ -142,13 +172,34 @@ export function decide(rules: TrustRules, run: RunRecord): Decision {
   if (!sameName(headRepository, repository)) {
     refuse("head-repository", `The head repository ${show(headRepository)} is not the repository ${show(repository)}.`);
   }
-  if (!entries(lists["actors"]).some((entry) => sameName(entry, actor))) {
-    refuse("actor", `The actor ${show(actor)} is not in the list of the trusted accounts.`);
-  }
-  if (!entries(lists["actors"]).some((entry) => sameName(entry, triggeringActor))) {
-    refuse("triggering-actor", `The actor ${show(triggeringActor)} of this try is not in the list of the trusted accounts.`);
-  }
+  const vouch = (rule: RefusalRule, account: unknown, label: string): void => {
+    const named = entries(lists["actors"]).filter((entry) => namesActor(entry, account));
+    if (named.length === 0) refuse(rule, `${label} is not in the list of the trusted accounts.`);
+    else if (!named.some((entry) => permitsEvent(entry, event))) refuse(rule, `${label} is not trusted for the event ${show(event)}.`);
+  };
+  vouch("actor", actor, `The actor ${show(actor)}`);
+  vouch("triggering-actor", triggeringActor, `The actor ${show(triggeringActor)} of this try`);
   return { trusted: refusals.length === 0, refusals };
+}
+
+/**
+ * This function gives the trust rules that are left for the runs of one event.
+ * The result has only this event, and it has each trusted account as a name alone.
+ * It permits a run of the event exactly when the rules permit it, and it permits no run of a different event.
+ *
+ * The dispatcher sends these rules to a machine. Thus a machine trusts no more than its run needs.
+ * A check on the machine that does not know the type `LimitedActor` can read them too.
+ *
+ * @param rules - The trust rules
+ * @param event - The event of the run
+ * @returns The rules for the event. They permit no run when the rules do not list the event.
+ */
+export function rulesOfEvent(rules: TrustRules, event: string): TrustRules & { readonly actors: readonly string[] } {
+  return {
+    repositories: rules.repositories,
+    events: rules.events.filter((each) => each === event),
+    actors: rules.actors.filter((actor) => permitsEvent(actor, event)).map(actorName),
+  };
 }
 
 /**
@@ -169,8 +220,8 @@ export function parseTrustRules(value: unknown): TrustRulesResult {
     if (!known.includes(key)) problems.push(`The document has the unknown field ${show(key)}.`);
   }
 
-  const list = (key: "repositories" | "events" | "actors", shape: RegExp, fold: boolean): readonly string[] => {
-    const raw = value[key];
+  /** This function reads the entries of a list. A list in a different entry has its place in the name `key`. */
+  const list = (raw: unknown, key: string, shape: RegExp, fold: boolean): readonly string[] => {
     if (!Array.isArray(raw)) {
       problems.push(`The field ${key} is not a list.`);
       return [];
@@ -193,9 +244,35 @@ export function parseTrustRules(value: unknown): TrustRulesResult {
     return result;
   };
 
-  const repositories = list("repositories", REPOSITORY, true);
-  const events = list("events", EVENT, false);
-  const actors = list("actors", ACTOR, true);
+  const repositories = list(value["repositories"], "repositories", REPOSITORY, true);
+  const events = list(value["events"], "events", EVENT, false);
+  const written: readonly unknown[] = entries(value["actors"]);
+  const names = list(
+    Array.isArray(value["actors"]) ? written.map((entry) => (isObject(entry) ? entry["name"] : entry)) : value["actors"],
+    "actors",
+    ACTOR,
+    true,
+  );
+  const limits = new Map<string, readonly string[]>();
+  written.forEach((entry, index) => {
+    if (!isObject(entry)) return;
+    const place = `actors[${index}]`;
+    for (const key of Object.keys(entry)) {
+      if (key !== "name" && key !== "events") problems.push(`The field ${place} has the unknown field ${show(key)}.`);
+    }
+    const own = list(entry["events"], `${place}.events`, EVENT, false);
+    if (Array.isArray(entry["events"]) && entry["events"].length === 0) {
+      problems.push(`The field ${place}.events is empty. Thus the account can start no run.`);
+    }
+    for (const event of own) {
+      if (!events.includes(event)) problems.push(`The event "${event}" of ${place} is not in the list of the events.`);
+    }
+    if (typeof entry["name"] === "string") limits.set(entry["name"], own);
+  });
+  const actors = names.map((name): TrustedActor => {
+    const own = limits.get(name);
+    return own === undefined ? name : Object.freeze({ name, events: Object.freeze([...own]) });
+  });
   for (const event of events) {
     if (OUTSIDE_INPUT_EVENTS.includes(event)) {
       problems.push(`The event "${event}" is in the list of the events, but the policy refuses it for each run.`);

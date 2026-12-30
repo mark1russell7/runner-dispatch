@@ -8,7 +8,7 @@ import {
   type CheckSettings,
   type JobEnvironment,
 } from "./check.ts";
-import { decide, OUTSIDE_INPUT_EVENTS, TRUST_RULES_FORMAT, type TrustRules } from "./policy.ts";
+import { decide, OUTSIDE_INPUT_EVENTS, TRUST_RULES_FORMAT, type TrustedActor, type TrustRules } from "./policy.ts";
 import type { RunRecord } from "./records.ts";
 
 // Small pools: a random job then meets the settings often, so each property examines jobs that pass and refused jobs.
@@ -120,7 +120,15 @@ const rules: fc.Arbitrary<TrustRules> = fc.record({
   repositories: fc.subarray([...REPOSITORIES]),
   events: fc.subarray([...EVENTS]),
   actors: fc.subarray([...ACTORS]),
-});
+  limited: fc.nat(),
+}).map(({ repositories, events, actors, limited }) => ({
+  repositories,
+  events,
+  // A bit of the number gives an account the first events of the rules, and not each event.
+  actors: actors.map((name, index) =>
+    events.length > 0 && ((limited >> index) & 1) === 1 ? { name, events: events.slice(0, 1 + (limited % events.length)) } : name,
+  ),
+}));
 
 /** Rules that permit each name of the pools. Only the fixed rules of the policy can refuse a job. */
 const OPEN_RULES: TrustRules = { repositories: [...REPOSITORIES], events: [...EVENTS], actors: [...ACTORS] };
@@ -161,6 +169,7 @@ const listed = (list: readonly string[], name: string): boolean => list.some((en
 /** A second statement of the check, from the facts of the job. It does not read the variables or the event file. */
 const expectedPass = (job: Scenario, settings: CheckSettings): boolean => {
   const head = headOf(job);
+  const accounts = settings.rules.actors.flatMap((entry) => (typeof entry === "string" ? [entry] : entry.events.includes(job.event) ? [entry.name] : []));
   return (
     listed(settings.rules.repositories, job.repository) &&
     settings.rules.events.includes(job.event) &&
@@ -168,8 +177,8 @@ const expectedPass = (job: Scenario, settings: CheckSettings): boolean => {
     job.event !== "workflow_run" &&
     head !== null &&
     lower(head) === lower(job.repository) &&
-    listed(settings.rules.actors, job.actor) &&
-    listed(settings.rules.actors, job.triggeringActor) &&
+    listed(accounts, job.actor) &&
+    listed(accounts, job.triggeringActor) &&
     lower(job.eventRepository) === lower(job.repository) &&
     lower(settings.run.repository) === lower(job.repository) &&
     settings.run.runId === job.runId &&
@@ -497,7 +506,12 @@ describe("parseCheckSettings", () => {
       fc.property(jobCase, ({ job, settings: generated }) => {
         // A document cannot list an event that the policy refuses for each run.
         const events = generated.rules.events.filter((event) => !OUTSIDE_INPUT_EVENTS.includes(event));
-        const given: CheckSettings = { ...generated, rules: { ...generated.rules, events } };
+        const actors = generated.rules.actors.flatMap((actor): TrustedActor[] => {
+          if (typeof actor === "string") return [actor];
+          const permitted = actor.events.filter((event) => events.includes(event));
+          return permitted.length === 0 ? [] : [{ name: actor.name, events: permitted }];
+        });
+        const given: CheckSettings = { ...generated, rules: { ...generated.rules, events, actors } };
         const result = parseCheckSettings({
           format: CHECK_SETTINGS_FORMAT,
           rules: { format: TRUST_RULES_FORMAT, ...given.rules },

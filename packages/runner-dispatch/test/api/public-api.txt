@@ -76,6 +76,7 @@ type LeaseNumber: .#LeaseNumber
 type LeaseOrder: .#LeaseOrder
 type LeaseReport: .#LeaseReport
 type LifeStep: .#LifeStep
+type LimitedActor: .#LimitedActor
 type LongestLife: .#LongestLife
 type LostCause: .#LostCause
 type LostMachine: .#LostMachine
@@ -185,6 +186,7 @@ type Traffic: .#Traffic
 type TrafficSummary: .#TrafficSummary
 type TrustRules: .#TrustRules
 type TrustRulesResult: .#TrustRulesResult
+type TrustedActor: .#TrustedActor
 type ViewAnswer: .#ViewAnswer
 type ViewRead: .#ViewRead
 type ViewRequest: .#ViewRequest
@@ -236,6 +238,7 @@ parseTrustRules: .#parseTrustRules
 plan: .#plan
 readClaimAnswer: .#readClaimAnswer
 readJobRun: .#readJobRun
+rulesOfEvent: .#rulesOfEvent
 runLabel: .#runLabel
 runnerLabels: .#runnerLabels
 sameName: .#sameName
@@ -893,6 +896,12 @@ interface LifeStep {
   readonly to: MachineState;
   readonly transition: string;
   readonly at: number;
+}
+
+### .#LimitedActor
+export interface LimitedActor {
+  readonly name: string;
+  readonly events: readonly string[];
 }
 
 ### .#LongestLife
@@ -1643,7 +1652,7 @@ interface TrafficSummary {
 export interface TrustRules {
   readonly repositories: readonly string[];
   readonly events: readonly string[];
-  readonly actors: readonly string[];
+  readonly actors: readonly TrustedActor[];
 }
 
 ### .#TrustRulesResult
@@ -1654,6 +1663,9 @@ export type TrustRulesResult = {
   readonly ok: false;
   readonly problems: readonly string[];
 };
+
+### .#TrustedActor
+export type TrustedActor = string | LimitedActor;
 
 ### .#ViewAnswer
 export type ViewAnswer = {
@@ -1829,6 +1841,11 @@ export declare function readClaimAnswer(value: unknown, request: ClaimRequest): 
 
 ### .#readJobRun
 export declare function readJobRun(environment: JobEnvironment, event: unknown): RunRecord;
+
+### .#rulesOfEvent
+export declare function rulesOfEvent(rules: TrustRules, event: string): TrustRules & {
+  readonly actors: readonly string[];
+};
 
 ### .#runLabel
 export declare function runLabel(run: RunLabelParts): string;
