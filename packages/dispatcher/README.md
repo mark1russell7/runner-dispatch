@@ -79,6 +79,7 @@ const status = await callerOf(dispatcherModule(dispatcher))([...STATUS_PATH], {}
 ```
 
 - The record has each runner machine, its job and the trust rule of its run, and the jobs that wait or are held.
+- The field `capacity` is the live setting of the running dispatcher. Compare it with your own record of the host. A difference shows a change by hand.
 - The procedure reads the memory of the dispatcher. It sends no request and changes nothing. Its effects declare no write.
 - The procedure refuses an input with a field. It examines its output with the schema of the record.
 - A host makes one span for each call with `tracingInterceptor`, and it counts the calls with `metricsInterceptor`.
@@ -150,6 +151,7 @@ The program also records these metrics through `@opentelemetry/api`:
 | `runner_dispatch.runner.removals` | counter | None |
 | `runner_dispatch.machine.adopted` | counter | None |
 | `runner_dispatch.machine.count` | gauge | The state of the machine |
+| `runner_dispatch.machine.capacity` | gauge | None |
 | `runner_dispatch.job.waiting` | gauge | The reason of the wait |
 | `runner_dispatch.first.runs` | counter | None |
 | `runner_dispatch.first.machines` | counter | None |
@@ -869,6 +871,36 @@ The header `x-ratelimit-used` had two series of values in this run:
 - The probe does not tell the cause. The measure of an answer 304 uses requests of the first series only.
 
 No run measured the path with no organization, where the runners are those of one repository.
+
+## The drill of the provider
+
+The command `pnpm --filter @runner-dispatch/dispatcher drill --this-node` tests the Proxmox provider on a real Proxmox VE. It runs as root on the node, and it needs a node with no VM.
+
+**The command stops the API of its node.** It refuses a node that has a VM. Use it only on a test node, for example in a guest of a CI runner.
+
+1. The command makes a small template. The template boots the kernel of the node with an initramfs that has only the guest agent of QEMU. It has an empty disk in the format `qcow2`, thus each machine is a linked clone.
+2. The first cell makes a machine, waits until it operates, and removes it.
+3. Each other cell stops the API in the middle of one request: the clone, the start or the delete. The provider gets no reply.
+4. The API starts again after three passes. Then the cell removes each machine that the provider shows.
+5. At the end, the command removes its token, its template and its pool. The storage `local` keeps the content type `images`.
+
+A cell is good when no VM stays behind for 10 seconds. The list of the VMs comes from the files of the node, and not from the provider. A cell with a fault also needs the task of its cut request. The node must start this task before the API starts again.
+
+| Field of a cell | The value |
+| --- | --- |
+| `cut` | The request that the cell cut, or `null` for the cell with no fault |
+| `ok` | `true` for a good cell |
+| `operatingMs`, `removedMs` | The time to an operating machine, and the time of the removal |
+| `ended` | `false` when an error ended the cell. The drill then does no more cells |
+| `stopped`, `reached`, `replied` | If the API stopped in the request, if the node started the task of the request, and if it sent its reply before the stop |
+| `seen`, `left` | The VMIDs of the cell, and the VMIDs that stayed behind |
+| `problems` | Each problem of the provider, one time |
+
+The record has the format `proxmox-drill/1`, and it has no token. The exit code is 0 for a good drill, 1 for a bad cell or a problem, and 2 for a bad command. When the command cannot write its file, the record goes to stdout.
+
+The drill is the procedure `proxmox.drill` of `@procedures/client`, and the command uses it in process. The status server does not serve it, because the drill is destructive. Each cell is a span with the name `runner_dispatch.drill.cell`, and its time is in the histogram `runner_dispatch.drill.cell.duration`. With `OTEL_EXPORTER_OTLP_ENDPOINT`, the command sends them over OTLP.
+
+The drill stops only `pveproxy`, the service that answers on port 8006. The service that does the tasks goes on. Thus the drill does not test a node that loses a task in the middle.
 
 ## The tests
 

@@ -720,6 +720,8 @@ describe("a program on fakes", () => {
     await run.advance(10_000);
     const status = await call();
     expect(status.format).toBe(DISPATCH_STATUS_FORMAT);
+    // A reader on another host compares this number with its record of the dispatcher.
+    expect(status.capacity).toBe(2);
     expect(status.at).not.toBeNull();
     expect(status.runners.map((runner) => runner.run)).toEqual([{ repository: REPO, runId: 100, runAttempt: 1 }]);
     const exit = run.life.shutdown("The test ended.");

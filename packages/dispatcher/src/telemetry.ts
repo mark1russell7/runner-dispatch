@@ -114,6 +114,9 @@ export const ATTRIBUTES: Readonly<Record<"end" | "size" | "address" | "outcome" 
   phase: "runner_dispatch.phase",
 });
 
+/** This constant is the name of the gauge of the setting `capacity`: the largest count of machines. */
+export const CAPACITY_METRIC = "runner_dispatch.machine.capacity";
+
 /** This constant is the name of the span of a pass. */
 export const PASS_SPAN = "runner_dispatch.pass";
 
@@ -266,9 +269,15 @@ const runKey = (run: { readonly repository: string; readonly runId: number; read
  * This function makes the metrics of a dispatcher on a meter.
  *
  * @param meter - The meter. The default is the meter of the one OpenTelemetry context of the process.
+ * @param capacity - The setting `capacity` of the dispatcher. Without it, there is no gauge of the capacity.
  * @returns The recorder of the metrics
  */
-export function dispatchMetrics(meter: DispatchMeter = metrics.getMeter(METER_NAME)): DispatchMetrics {
+export function dispatchMetrics(meter: DispatchMeter = metrics.getMeter(METER_NAME), capacity?: number): DispatchMetrics {
+  if (capacity !== undefined) {
+    meter
+      .createObservableGauge(CAPACITY_METRIC, { description: "The largest count of machines that the settings of the dispatcher permit.", unit: "{machine}" })
+      .addCallback((result) => result.observe(capacity));
+  }
   const ends = meter.createCounter(MACHINE_ENDS_METRIC, { description: "The count of the machines that ended their work, by the kind of the end.", unit: "{machine}" });
   const address = meter.createHistogram(MACHINE_ADDRESS_METRIC, {
     description: "The time from the start of a machine to its first IPv4 address.",

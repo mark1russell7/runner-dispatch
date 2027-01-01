@@ -2,6 +2,7 @@
  * The procedures of the dispatcher service. Each procedure is one typed call of `@procedures/client`: in process, over HTTP, WebSocket, the CLI and MCP.
  *
  * The procedure `dispatcher.status` gives each runner machine, its job and the trust rule of its run, and the jobs that wait or are held.
+ * It also gives the live capacity.
  * The procedure `dispatcher.alarms` gives the value, the threshold and the state of each alarm.
  * The procedure `dispatcher.starts` gives the last starts, thus a peer can count the double starts.
  * Each of them reads the memory of the dispatcher, and it changes nothing.
@@ -67,6 +68,7 @@ const statusSchema = z
           .readonly(),
       )
       .readonly(),
+    capacity: z.number().int().min(1).optional(),
     doubleStarts: z
       .object({ count: z.number().int().min(0), dispatchers: z.array(z.string()).readonly() })
       .readonly()
@@ -99,7 +101,7 @@ export function statusProcedure(source: StatusSource): AnyProcedure {
     metadata: {
       title: "Dispatcher status",
       description:
-        "This procedure gives each runner machine, its job and the trust rule of its run, and the jobs that wait or are held. It changes nothing.",
+        "This procedure gives the capacity, each runner machine, its job and the trust rule of its run, and the jobs that wait or are held. It changes nothing.",
       tags: ["runner-dispatch", "status"],
       effects: { reads: ["runner-dispatch"], writes: [], idempotent: true, destructive: false },
     },

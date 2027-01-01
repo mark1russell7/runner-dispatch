@@ -710,7 +710,7 @@ export function createDispatcher<Signal extends StopSignal = StopSignal>(options
     },
     state: (): DispatchState => state,
     status: (): DispatchStatus => {
-      const status = statusOf({ rules, state, last });
+      const status: DispatchStatus = { ...statusOf({ rules, state, last }), capacity: settings.capacity };
       // The grant is that of the last pass that ended. Thus no request of an older grant is in work when a host reads its number here.
       return options.slots === undefined ? status : { ...status, slots: { grant: last?.grant ?? null, used: usedSlots() } };
     },

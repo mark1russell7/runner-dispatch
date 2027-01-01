@@ -16,7 +16,7 @@ import { HTTP_DURATION_METRIC, tracedExchange } from "./http-span.ts";
 import { round } from "./index.ts";
 import { emitLogLine } from "./log-line.ts";
 import { parseProgram, prepareProgram, type LogLine } from "./program.ts";
-import { ATTRIBUTES, METER_NAME, PASS_METRICS, PASS_SPAN } from "./telemetry.ts";
+import { ATTRIBUTES, CAPACITY_METRIC, METER_NAME, PASS_METRICS, PASS_SPAN } from "./telemetry.ts";
 
 // Each test has its own SDK, because the callback of a gauge stays on its meter provider.
 const start = () => captureTelemetry();
@@ -219,6 +219,7 @@ describe("the metrics of the passes", () => {
     expect(machines.reduce((sum, point) => sum + Number(point.value), 0)).toBe(1);
     expect(countOf(values.get(PASS_METRICS.waiting), ATTRIBUTES.reason, "capacity")).toBe(1);
     expect(countOf(values.get(PASS_METRICS.waiting), ATTRIBUTES.reason, "trust")).toBe(0);
+    expect((values.get(CAPACITY_METRIC) ?? []).map((point) => point.value)).toEqual([FIRST.settings.capacity]);
   });
 
   it("gives the longest time of the phases of a machine that ended", async () => {
