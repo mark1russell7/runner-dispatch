@@ -258,15 +258,17 @@ The time to the alarm depends on the count of the machines that wait at the same
 | 3 | 3 | 360 s |
 | 4 | 1 | 1,200 s |
 
-On a real host, the time to clone and to destroy a machine comes on top of each round.
+On a real host, the time to clone and to destroy a machine comes on top of each round. Three jobs and the capacity 3 need only one round.
+With the capacity 2, a drill with a limit of 15 minutes has only 120 s for these times.
 
-1. Make a template whose device `net0` is on a bridge with no DHCP server.
+1. Build a template on the normal bridge, because the build needs the network. Then move the device `net0` of that template to a bridge with no DHCP server.
 2. Write a second program for that template. Give it its own `settings.prefix`, `proxmox.vmids` and stop file, and a repository that no other dispatcher serves.
-3. Set `settings.capacity` to 2 or more. Set the field `push` and the endpoint of OTLP as in the daemon.
-4. Start the program with `--check`. It examines the privileges of the token, also on a bridge with a name like `vmbr9`.
-5. Queue two jobs or more at the same time, then start the daemon.
-6. Look for the line `alarm`, the event `runner_dispatch.alarm` in the sink, and the push.
-7. Cancel the jobs. Make the stop file, and wait until no machine is there. Then stop the daemon.
+3. Set `settings.capacity` to 3, `register` to 300 and `loop.sleep` to 20. Use a small size when the host has not much memory.
+4. Set the field `push` and the endpoint of OTLP.
+5. Start the program with `--check`. It examines the privileges of the token, also on a bridge with a name like `vmbr9`.
+6. Queue three jobs at the same time, then start the daemon.
+7. Look for the line `alarm`, the event `runner_dispatch.alarm` in the sink, and the push.
+8. Cancel the jobs. Make the stop file, and wait until no machine is there. Then stop the daemon.
 
 ## The shutdown
 

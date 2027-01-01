@@ -132,10 +132,6 @@ describe("the time to the alarm with the times of a daemon", () => {
     return alarm.at / 1000;
   };
 
-  it("is 15 minutes or less when two jobs wait and two machines fit", async () => {
-    expect(await alarmAfter(2, 2)).toBeLessThanOrEqual(900);
-  });
-
   // The table of the README has these times. With one machine at a time, the three ends come one after the other.
   it.each([
     [1, 2, 1120],
