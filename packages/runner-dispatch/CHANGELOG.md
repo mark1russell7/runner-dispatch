@@ -1,5 +1,13 @@
 # Changes
 
+## 0.5.1
+
+### Patch Changes
+
+- 2b2d402: The status of a dispatcher has the optional field `capacity`: the largest count of machines in its live settings. A host compares it with its own records. Thus it finds a change by hand.
+  
+  PATCH before 1.0.0, because the field is an addition.
+
 ## 0.5.0
 
 ### Minor Changes
