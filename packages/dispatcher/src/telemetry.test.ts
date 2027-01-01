@@ -48,7 +48,7 @@ const memoryMeter = () => {
 /** This function runs a program on a fake Proxmox VE whose machines get the address of a test. The fake starts no runner. */
 const programWith = async (
   address: string | null,
-  { over = {}, secrets = SECRETS, ownMeter = true }: { over?: Record<string, unknown>; secrets?: Secrets; ownMeter?: boolean } = {},
+  { over = {}, secrets = SECRETS, ownMeter = true, jobs = 1, sleep = 5 }: { over?: Record<string, unknown>; secrets?: Secrets; ownMeter?: boolean; jobs?: number; sleep?: number } = {},
 ) => {
   const clock = fakeClock(0);
   const world = fakeWorld({ clock, times: { boot: 2000, connect: 1000, destroy: 500 } });
@@ -74,17 +74,19 @@ const programWith = async (
   if (!prepared.ok) throw new Error(prepared.problems.join(" "));
   const { parts } = prepared.value;
   const dispatcher = createDispatcher<AbortSignal>({ ...parts, now: () => clock.now(), suffix: countingSuffix() });
-  world.addRun({ repository: REPO, runId: 100, runAttempt: 1, event: "push", headRepository: REPO, actor: "octo", triggeringActor: "octo" }, [
-    { labels: ["run-100-1"], duration: 4000 },
-  ]);
+  for (let runId = 100; runId < 100 + jobs; runId += 1) {
+    world.addRun({ repository: REPO, runId, runAttempt: 1, event: "push", headRepository: REPO, actor: "octo", triggeringActor: "octo" }, [
+      { labels: [`run-${String(runId)}-1`], duration: 4000 },
+    ]);
+  }
   const signal = new AbortController().signal;
-  /** This function does one pass each 5 seconds. One tick of the fake Proxmox VE is one second. */
+  /** This function does one pass each `sleep` seconds. One tick of the fake Proxmox VE is one second. */
   const run = async (seconds: number): Promise<void> => {
-    for (let at = 0; at < seconds; at += 5) {
+    for (let at = 0; at < seconds; at += sleep) {
       parts.onReport(await dispatcher.pass(signal));
       await prepared.value.pushes();
-      await clock.advance(5000);
-      pve.tick(5);
+      await clock.advance(sleep * 1000);
+      pve.tick(sleep);
     }
   };
   const alarms = () => lines.flatMap((line) => (line.event === "alarm" ? [line.alarm] : []));
@@ -110,6 +112,34 @@ describe("a program whose machines get no address", () => {
     expect(at.memory.points.filter((point) => point.name === MACHINE_ADDRESS_METRIC)).toEqual([]);
     expect(at.alarms()).toMatchObject([{ kind: "machines.unregistered", on: true, value: 3, threshold: 3 }]);
     expect(at.memory.gauges()[ALARM_METRICS["machines.unregistered"]]).toBe(ends.length);
+  });
+});
+
+describe("the time to the alarm with the times of a daemon", () => {
+  /** This function gives the time of the alarm in seconds, with no address and a registration time of 300 s. */
+  const alarmAfter = async (jobs: number, capacity: number): Promise<number> => {
+    const over = {
+      times: { format: "machine-times/1", make: 300, register: 300, idle: 300, job: 21_600, retry: 5, retryMax: 60, pass: 60 },
+      settings: { format: "dispatch-settings/1", prefix: "rd", capacity, sizes: ["small"], standard: "small" },
+      loop: { sleep: 20, bound: 30, retry: 2, retryMax: 10, close: 0.5 },
+      profile: "daemon",
+      drain: 35,
+    };
+    const at = await programWith(null, { over, jobs, sleep: 20 });
+    await at.run(1800);
+    const [alarm] = at.alarms();
+    if (alarm?.kind !== "machines.unregistered") throw new Error("The alarm machines.unregistered did not come first.");
+    return alarm.at / 1000;
+  };
+
+  // The table of the README has these times. With one machine at a time, the three ends come one after the other.
+  it.each([
+    [1, 2, 1120],
+    [2, 2, 780],
+    [3, 3, 360],
+    [4, 1, 1200],
+  ])("is, for %i waiting jobs and the capacity %i, %i seconds", async (jobs, capacity, seconds) => {
+    expect(await alarmAfter(jobs, capacity)).toBe(seconds);
   });
 });
 
