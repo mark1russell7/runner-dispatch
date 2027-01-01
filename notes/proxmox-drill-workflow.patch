@@ -1,0 +1,92 @@
+diff --git a/.github/workflows/proxmox.yml b/.github/workflows/proxmox.yml
+new file mode 100644
+index 0000000..6185dba
+--- /dev/null
++++ b/.github/workflows/proxmox.yml
+@@ -0,0 +1,86 @@
++# The drill of the Proxmox provider on a real Proxmox VE (packages/dispatcher/README.md, "The drill of the provider").
++# The VM tier of metrograph-labs/systems boots Proxmox VE in a guest of a public runner and runs the drill in it.
++# A runner with no KVM gives a void run: the check is green, and it gives a warning.
++name: Proxmox
++
++on:
++  pull_request:
++  # A person starts a run on a branch: gh workflow run proxmox.yml --ref <branch>
++  workflow_dispatch:
++
++permissions:
++  contents: read
++
++# A newer push cancels the run of a pull request
++concurrency:
++  group: proxmox-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
++  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
++
++defaults:
++  run:
++    shell: bash
++
++jobs:
++  changes:
++    runs-on: ubuntu-latest
++    timeout-minutes: 5
++    permissions:
++      contents: read
++      pull-requests: read
++    outputs:
++      match: ${{ steps.changes.outputs.match }}
++    steps:
++      - id: changes
++        uses: mark1russell7/template/.github/actions/changes@ca945514a1cbabebc74d5382ae0dcc376ce54aee # main
++        with:
++          paths: |
++            .github/workflows/proxmox.yml
++            packages/runner-dispatch/src/proxmox*.ts
++            packages/dispatcher/src/drill*.ts
++            packages/dispatcher/src/transport.ts
++
++  drill:
++    needs: changes
++    if: needs.changes.outputs.match == 'true'
++    # The tier reads its own commit from the OIDC token of the job
++    permissions:
++      contents: read
++      id-token: write
++    uses: metrograph-labs/systems/.github/workflows/vm-run.yml@4ed3001ee31e296b6b326a1aa3461a6a5ba3e7f0 # main
++    with:
++      guest: proxmox
++      argv: '["env", "NODE_EXTRA_CA_CERTS=/etc/pve/pve-root-ca.pem", "node", "packages/dispatcher/src/drill-bin.ts", "--this-node", "--out", "/out/drill.json"]'
++      limit: 45
++      artifact: proxmox-drill
++
++  # A run that the time limit ended has no exit code 0
++  result:
++    needs: drill
++    runs-on: ubuntu-latest
++    timeout-minutes: 5
++    permissions: {}
++    steps:
++      - name: The exit code of the drill
++        env:
++          PRESENT: ${{ needs.drill.outputs.present }}
++          ENDED: ${{ needs.drill.outputs.ended }}
++          STATUS: ${{ needs.drill.outputs.status }}
++        run: |
++          if [ "$PRESENT" = false ]; then
++            echo "::warning title=Proxmox::The runner has no KVM, thus no drill ran."
++            exit 0
++          fi
++          echo "The drill ended with $ENDED, and its exit code is $STATUS."
++          [ "$STATUS" = 0 ]
++
++  proxmox-ok:
++    name: Proxmox OK
++    if: ${{ !cancelled() }}
++    needs: [changes, drill, result]
++    runs-on: ubuntu-latest
++    timeout-minutes: 5
++    permissions: {}
++    steps:
++      - uses: mark1russell7/template/.github/actions/gate-summary@ca945514a1cbabebc74d5382ae0dcc376ce54aee # main
++        with:
++          needs: ${{ toJSON(needs) }}

@@ -872,6 +872,32 @@ The header `x-ratelimit-used` had two series of values in this run:
 
 No run measured the path with no organization, where the runners are those of one repository.
 
+## The drill of the provider
+
+The command `pnpm --filter @runner-dispatch/dispatcher drill --this-node` tests the Proxmox provider on a real Proxmox VE. It runs as root on the node, and it needs a node with no VM.
+
+**The command stops the API of its node.** It refuses a node that has a VM. Use it only on a test node, for example in a guest of a CI runner.
+
+1. The command makes a small template. The template boots the kernel of the node with an initramfs that has only the guest agent of QEMU. It has an empty disk in the format `qcow2`, thus each machine is a linked clone.
+2. The first cell makes a machine, waits until it operates, and removes it.
+3. Each other cell stops the API in the middle of one request: the clone, the start or the delete. The provider gets no reply.
+4. The API starts again after three passes. Then the cell removes each machine that the provider shows.
+
+A cell is good when no VM stays behind for 10 seconds. The list of the VMs comes from the files of the node, and not from the provider. A cell whose request did not reach the node is not good.
+
+| Field of a cell | The value |
+| --- | --- |
+| `cut` | The request that the cell cut, or `null` for the cell with no fault |
+| `ok` | `true` for a good cell |
+| `operatingMs`, `removedMs` | The time to an operating machine, and the time of the removal |
+| `stopped`, `replied` | If the API stopped in the request, and if the node sent its reply before the stop |
+| `seen`, `left` | The VMIDs of the cell, and the VMIDs that stayed behind |
+| `problems` | Each problem of the provider, one time |
+
+The record has the format `proxmox-drill/1`, and it has no token. The exit code is 0 for a good drill, 1 for a bad cell or a problem, and 2 for a bad command. Each cell is a span with the name `runner_dispatch.drill.cell`. The command itself starts no exporter, thus the record is its result.
+
+The drill stops only `pveproxy`, the service that answers on port 8006. The service that does the tasks goes on. Thus the drill does not test a node that loses a task in the middle.
+
 ## The tests
 
 Tests start the service on the fake world of `@mark1russell7/runner-dispatch/testing`, with the fake clock of `@mark1russell7/service/testing`:
