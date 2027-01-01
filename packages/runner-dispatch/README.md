@@ -695,6 +695,7 @@ const status = dispatcher.status();
 
 The method `status()` gives the record `dispatch-status/1`. It reads the memory and the last pass that ended. It sends no request and changes nothing.
 
+- The field `capacity` is the largest count of machines in the settings of the running dispatcher.
 - The list `runners` has each machine of the memory: its state, the time of its last transition, its run and the job of its runner.
 - The field `trust` of a runner tells why the policy trusts its run. It gives the entries of the trust rules that admit the repository, the event and the two actors.
 - The list `queue` has the queued jobs of the last pass that got no machine, by run, with the reason.

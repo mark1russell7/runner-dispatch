@@ -79,6 +79,7 @@ const status = await callerOf(dispatcherModule(dispatcher))([...STATUS_PATH], {}
 ```
 
 - The record has each runner machine, its job and the trust rule of its run, and the jobs that wait or are held.
+- The field `capacity` is the live setting of the running dispatcher. Compare it with your own record of the host. A difference shows a change by hand.
 - The procedure reads the memory of the dispatcher. It sends no request and changes nothing. Its effects declare no write.
 - The procedure refuses an input with a field. It examines its output with the schema of the record.
 - A host makes one span for each call with `tracingInterceptor`, and it counts the calls with `metricsInterceptor`.
@@ -150,6 +151,7 @@ The program also records these metrics through `@opentelemetry/api`:
 | `runner_dispatch.runner.removals` | counter | None |
 | `runner_dispatch.machine.adopted` | counter | None |
 | `runner_dispatch.machine.count` | gauge | The state of the machine |
+| `runner_dispatch.machine.capacity` | gauge | None |
 | `runner_dispatch.job.waiting` | gauge | The reason of the wait |
 | `runner_dispatch.first.runs` | counter | None |
 | `runner_dispatch.first.machines` | counter | None |

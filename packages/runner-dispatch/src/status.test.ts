@@ -106,7 +106,7 @@ describe("admissionOf", () => {
 
 describe("statusOf", () => {
   it("gives no runner and no queue before the first pass", () => {
-    expect(bench().dispatcher.status()).toEqual({ format: DISPATCH_STATUS_FORMAT, at: null, stopped: null, runners: [], queue: [] });
+    expect(bench().dispatcher.status()).toEqual({ format: DISPATCH_STATUS_FORMAT, at: null, stopped: null, capacity: SETTINGS.capacity, runners: [], queue: [] });
   });
 
   it("holds only the reasons that need a change by a person", () => {
@@ -185,6 +185,7 @@ describe("the status of a dispatcher on a fake world", () => {
         for (let pass = 0; pass < passes; pass += 1) {
           await at.turn(2000);
           const status = at.dispatcher.status();
+          expect(status.capacity).toBe(capacity);
           expect(status.runners.map((each) => each.machine)).toEqual(at.dispatcher.state().lives.map((each) => each.machine.name));
           for (const runner of status.runners) {
             expect(runner.trust?.trusted ?? true).toBe(true);

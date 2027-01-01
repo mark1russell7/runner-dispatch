@@ -53,6 +53,7 @@ describe("the procedure dispatcher.status", () => {
     const status = await call<DispatchStatus>([...STATUS_PATH], {});
     expect(status).toEqual(dispatcher.status());
     expect(status.format).toBe(DISPATCH_STATUS_FORMAT);
+    expect(status.capacity).toBe(SETTINGS.capacity);
     expect(status.runners).toHaveLength(1);
     expect(status.runners[0]?.job?.status).toBe("in_progress");
     expect(status.runners[0]?.trust).toEqual({ trusted: true, repository: REPO, event: "push", actor: "octo", triggeringActor: "octo" });

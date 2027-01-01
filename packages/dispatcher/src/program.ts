@@ -885,7 +885,7 @@ export async function prepareProgram(program: Program, secrets: Secrets, ports: 
         const machines = note.machines.map((record) => ({ record, spans: machineSpans(record) }));
         const finished = note.jobs.map((record) => ({ record, spans: jobSpans(record) }));
         if (recorder === null) {
-          recorder = dispatchMetrics(ports.meter);
+          recorder = dispatchMetrics(ports.meter, program.settings.capacity);
           if (watch !== null) observeDoubleStarts(ports.meter ?? metrics.getMeter(METER_NAME), () => watch.last());
         }
         recorder.record(facts, alarm, {

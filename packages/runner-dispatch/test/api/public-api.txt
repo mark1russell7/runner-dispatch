@@ -653,6 +653,7 @@ interface DispatchStatus {
   readonly stopped: boolean | null;
   readonly runners: readonly RunnerStatus[];
   readonly queue: readonly QueueStatus[];
+  readonly capacity?: number;
   readonly doubleStarts?: DoubleStartsStatus | null;
   readonly slots?: SlotStatus;
 }

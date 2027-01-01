@@ -109,6 +109,11 @@ export interface DispatchStatus {
   readonly runners: readonly RunnerStatus[];
   /** This list has the queued jobs that got no machine in the last pass, by run. */
   readonly queue: readonly QueueStatus[];
+  /**
+   * This optional field is the live setting `capacity`: the largest count of machines of the dispatcher.
+   * A host compares it with the count in its own records. A dispatcher of an older version does not give it.
+   */
+  readonly capacity?: number;
   /** This optional field is the live count of the double starts. A host with peers adds it. It is `null` before the first count. */
   readonly doubleStarts?: DoubleStartsStatus | null;
   /** This optional field is the answer of the dispatcher to the grant of its host. It is there only for a dispatcher that follows a grant. */
