@@ -5,6 +5,7 @@
  * - Each other cell stops the API in the middle of one request: the clone, the start or the delete. The provider gets no reply to that request.
  * - The API starts again after some passes. Then the cell removes each machine that the provider shows, as the dispatcher does.
  * - A cell is good only when no VM stays behind. The VMIDs come from the node itself, and not from the provider.
+ * - A cell with a fault is good only when the node started the task of the cut request before the API started again. The task list of the node tells it.
  *
  * The record `proxmox-drill/1` has no token. The drill stops the API of its node, thus only a node with no other work can have it.
  */
@@ -14,14 +15,17 @@ import type { ProviderMachine } from "@mark1russell7/runner-dispatch";
 import { ATTR_ERROR_TYPE } from "@mark1russell7/otel-ts/semconv";
 import { runInLinkedSpan } from "@mark1russell7/otel-ts/spans";
 import { errorMessage } from "@mark1russell7/text";
-import { SpanStatusCode, trace } from "@opentelemetry/api";
-import { METER_NAME } from "./telemetry.ts";
+import { metrics, SpanStatusCode, trace } from "@opentelemetry/api";
+import { METER_NAME, type DispatchMeter } from "./telemetry.ts";
 
 /** This constant is the format of the record of a drill. */
 export const DRILL_FORMAT = "proxmox-drill/1";
 
 /** This constant is the name of the span of one cell. */
 export const DRILL_SPAN = "runner_dispatch.drill.cell";
+
+/** This constant is the name of the histogram of the time of one cell. */
+export const DRILL_METRIC = "runner_dispatch.drill.cell.duration";
 
 /** This type is the request that a cell cuts. */
 export type DrillCut = "clone" | "start" | "delete";
@@ -73,6 +77,8 @@ export interface DrillPorts {
   readonly server: { stop(): Promise<void>; start(): Promise<void> };
   /** This function gives the VMID of each VM and each template of the node. It does not use the API. */
   readonly vmids: () => Promise<readonly number[]>;
+  /** This function gives the id (UPID) of each task that the node started. It does not use the API. */
+  readonly tasks: () => Promise<readonly string[]>;
   /** This function gives a time in milliseconds. */
   readonly now: () => number;
   /** This function waits for a time in milliseconds. */
@@ -86,12 +92,16 @@ export interface DrillCell {
   readonly cut: DrillCut | null;
   /** This field is `true` when the cell did its work and no VM stayed behind. */
   readonly ok: boolean;
+  /** This field is `false` when an error ended the cell. The drill then does no more cells. */
+  readonly ended: boolean;
   /** This field is the time from the request to an operating machine, in milliseconds, or `null`. */
   readonly operatingMs: number | null;
   /** This field is the time of the removal, in milliseconds, or `null` when a VM stayed behind. */
   readonly removedMs: number | null;
   /** This field is `true` when the API stopped in the middle of the request. */
   readonly stopped: boolean;
+  /** This field is `true` when the node started the task of the cut request while the API was down or stopped. */
+  readonly reached: boolean;
   /** This field is `true` when the node sent a reply before the API stopped. The provider did not get that reply. */
   readonly replied: boolean;
   /** This list has the VMID of each VM that the cell made, as the node shows them. */
@@ -116,22 +126,36 @@ const CUT_EXCHANGES: Readonly<Record<DrillCut, (method: string, path: string) =>
   delete: (method, path) => method === "DELETE" && /\/qemu\/\d+$/.test(path),
 };
 
+/** This table has the kind of the task of each cut request, as the id of the task has it. */
+const CUT_TASKS: Readonly<Record<DrillCut, string>> = { clone: "qmclone", start: "qmstart", delete: "qmdestroy" };
+
 /** This record is a transport that cuts one request, and the facts of its cut. */
 interface CutTransport {
   readonly transport: ProxmoxTransport<AbortSignal>;
+  /** This method tells if the stop of the API began. After a stop that fails, the API can also be down. */
+  began(): boolean;
+  /** This method gives the count of the tasks of the kind of the cut that the node started after the cut. */
+  newTasks(): Promise<number>;
   /** This method gives the facts of the cut, or `null` before the cut. */
   facts(): { readonly replied: boolean } | null;
 }
 
 /** This function makes a transport that stops the API in the middle of the first request of a cut. The caller does not get the reply. */
-function cutTransport(cut: DrillCut | null, { transport: inner, server, wait }: DrillPorts): CutTransport {
+function cutTransport(cut: DrillCut | null, { transport: inner, server, tasks, wait }: DrillPorts): CutTransport {
   let armed = cut !== null;
+  let began = false;
+  let old = 0;
+  const count = async (): Promise<number> => (cut === null ? 0 : (await tasks()).filter((task) => task.split(":").includes(CUT_TASKS[cut])).length);
   let facts: { readonly replied: boolean } | null = null;
   return {
+    began: () => began,
+    newTasks: async () => (await count()) - old,
     facts: () => facts,
     transport: async (exchange: ProxmoxExchange, signal) => {
       if (!armed || cut === null || !CUT_EXCHANGES[cut](exchange.method, new URL(exchange.url).pathname)) return inner(exchange, signal);
       armed = false;
+      old = await count();
+      began = true;
       const reply = inner(exchange, signal).then(
         () => true,
         () => false,
@@ -159,6 +183,7 @@ async function drillCell(cut: DrillCut | null, settings: DrillSettings, ports: D
   });
   let down = 0;
   let back = false;
+  let reached = false;
   const attempt = async <T>(work: () => Promise<T>): Promise<T | null> => {
     try {
       return await work();
@@ -169,7 +194,9 @@ async function drillCell(cut: DrillCut | null, settings: DrillSettings, ports: D
   };
   /** This function does one pass: it starts a stopped API after some passes, and it reads the machines. */
   const pass = async (): Promise<readonly ProviderMachine[] | null> => {
-    if (cutter.facts() !== null && !back) {
+    if (cutter.began() && !back) {
+      // Only a task from before the new start of the API counts. Later, the provider can send the request again.
+      reached ||= (await cutter.newTasks()) > 0;
       if (down >= DOWN_PASSES) {
         await ports.server.start();
         back = true;
@@ -187,6 +214,7 @@ async function drillCell(cut: DrillCut | null, settings: DrillSettings, ports: D
   let removedMs: number | null = null;
   let left: readonly number[] = [];
   const seen = new Set<number>();
+  let ended = true;
   /** This function reads the VMs of the cell from the node. */
   const look = async (): Promise<void> => {
     left = (await ports.vmids()).filter((vmid) => !before.has(vmid));
@@ -220,21 +248,26 @@ async function drillCell(cut: DrillCut | null, settings: DrillSettings, ports: D
       }
       await ports.wait(limits.poll);
     }
-  } finally {
-    // The next cell needs the API, also after a cell with an error.
-    if (cutter.facts() !== null && !back) await ports.server.start();
+  } catch (error) {
+    ended = false;
+    problems.add(errorMessage(error));
+  }
+  if (cutter.began() && !back) {
+    // The node needs its API again, also after a cell with an error.
+    await attempt(() => ports.server.start());
   }
   const facts = cutter.facts();
-  // A cell with no VM on the node did not test a thing: its request did not reach the node.
   const needsLife = cut === null || cut === "delete";
-  const worked = seen.size > 0 && (!needsLife || operatingMs !== null) && (cut === null || facts !== null);
-  return { cut, ok: worked && removedMs !== null, operatingMs, removedMs, stopped: facts !== null, replied: facts?.replied ?? false, seen: [...seen], left, problems: [...problems] };
+  const worked = (!needsLife || operatingMs !== null) && (cut === null || (facts !== null && reached));
+  return { cut, ok: ended && worked && removedMs !== null, ended, operatingMs, removedMs, stopped: facts !== null, reached, replied: facts?.replied ?? false, seen: [...seen], left, problems: [...problems] };
 }
 
-/** This function does one cell, and writes its result on the active span. */
-async function tracedCell(cut: DrillCut | null, settings: DrillSettings, ports: DrillPorts): Promise<DrillCell> {
+/** This function does one cell. It writes the result on the active span and the time in the histogram. */
+async function tracedCell(cut: DrillCut | null, settings: DrillSettings, ports: DrillPorts, duration: ReturnType<DispatchMeter["createHistogram"]>): Promise<DrillCell> {
   const span = trace.getActiveSpan();
+  const from = ports.now();
   const cell = await drillCell(cut, settings, ports);
+  duration.record((ports.now() - from) / 1_000, { "runner_dispatch.drill.cut": cut ?? "none", "runner_dispatch.drill.ok": cell.ok });
   span?.setAttributes({ "runner_dispatch.drill.cut": cut ?? "none", "runner_dispatch.drill.ok": cell.ok, "runner_dispatch.drill.left": cell.left.length });
   if (!cell.ok) {
     span?.setAttribute(ATTR_ERROR_TYPE, cell.left.length > 0 ? "machine-left" : "cell-not-done");
@@ -248,13 +281,20 @@ async function tracedCell(cut: DrillCut | null, settings: DrillSettings, ports: 
  *
  * @param settings - The URL, the pool, the node, the template and the limits
  * @param ports - The token, the transport, the control of the API, the VMIDs of the node and the time
+ * @param meter - The meter. The default is the meter of the one OpenTelemetry context of the process.
  * @returns The record of the drill
  */
-export async function drillProvider(settings: DrillSettings, ports: DrillPorts): Promise<DrillRecord> {
+export async function drillProvider(settings: DrillSettings, ports: DrillPorts, meter: DispatchMeter = metrics.getMeter(METER_NAME)): Promise<DrillRecord> {
+  const duration = meter.createHistogram(DRILL_METRIC, {
+    description: "The time of one cell of a drill of the provider, by the cut request and the result.",
+    unit: "s",
+    advice: { explicitBucketBoundaries: [5, 10, 20, 30, 60, 120, 240, 480] },
+  });
   const cells: DrillCell[] = [];
   for (const cut of [null, ...DRILL_CUTS]) {
-    const cell = await runInLinkedSpan(DRILL_SPAN, [], () => tracedCell(cut, settings, ports), { tracer: trace.getTracer(METER_NAME) });
+    const cell = await runInLinkedSpan(DRILL_SPAN, [], () => tracedCell(cut, settings, ports, duration), { tracer: trace.getTracer(METER_NAME) });
     cells.push(cell);
+    if (!cell.ended) break;
   }
-  return { format: DRILL_FORMAT, ok: cells.every((cell) => cell.ok), cells };
+  return { format: DRILL_FORMAT, ok: cells.length === DRILL_CUTS.length + 1 && cells.every((cell) => cell.ok), cells };
 }

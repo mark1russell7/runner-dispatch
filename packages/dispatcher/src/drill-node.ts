@@ -5,6 +5,7 @@
  * The template is a small VM with no operating system. It boots the kernel of the node with an initramfs that has only the guest agent of QEMU.
  * It needs no download of an image and no network.
  */
+import { errorMessage } from "@mark1russell7/text";
 import type { CommandOptions, CommandResult } from "@procedures/shell/command";
 
 /** This constant is the base URL of the API on its own node. */
@@ -19,6 +20,9 @@ export const DRILL_TEMPLATE = 9000;
 /** This constant is the folder of the configuration files of the VMs of a node. */
 export const VM_FOLDER = "/etc/pve/qemu-server";
 
+/** This constant is the folder of the logs of the tasks of a node. Each task has one file with its id, in a folder with one hexadecimal digit. */
+export const TASK_FOLDER = "/var/log/pve/tasks";
+
 /** This record is one command of the preparation. */
 export interface NodeStep {
   readonly command: string;
@@ -27,6 +31,8 @@ export interface NodeStep {
   readonly cwd?: string;
   /** This field is `true` for a command that can fail. The next command then tells the problem. */
   readonly canFail?: boolean;
+  /** This field is the command that takes the result of this command away at the end of a drill. */
+  readonly undo?: NodeStep;
 }
 
 /** This record is one file of the preparation. */
@@ -114,9 +120,10 @@ export function templateSteps({ release, folder }: NodeFacts, archive: string): 
     { command: "dpkg-deb", args: ["-x", `${folder}/package/${archive}`, `${folder}/root`] },
     { command: "mkinitramfs", args: ["-d", `${folder}/conf`, "-o", image, release] },
     { command: "pvesm", args: ["set", "local", "--content", "images,iso,vztmpl,backup"] },
-    { command: "pveum", args: ["pool", "add", DRILL_POOL] },
+    { command: "pveum", args: ["pool", "add", DRILL_POOL], undo: { command: "pveum", args: ["pool", "delete", DRILL_POOL] } },
     {
       command: "qm",
+      undo: { command: "qm", args: ["destroy", template, "--purge"] },
       args: [
         ...["create", template, "--name", "drill-template", "--memory", "512", "--kvm", "0", "--ostype", "l26", "--agent", "enabled=1"],
         ...["--scsihw", "virtio-scsi-pci", "--scsi0", "local:1,format=qcow2"],
@@ -131,6 +138,7 @@ export function templateSteps({ release, folder }: NodeFacts, archive: string): 
 export const TOKEN_STEP: NodeStep = Object.freeze({
   command: "pveum",
   args: ["user", "token", "add", "root@pam", "drill", "--privsep", "0", "--output-format", "json"],
+  undo: { command: "pveum", args: ["user", "token", "remove", "root@pam", "drill"] },
 });
 
 /**
@@ -176,9 +184,44 @@ async function runStep(step: NodeStep, ports: NodePorts, secret = false): Promis
   return result.stdout;
 }
 
-/** This function does each command in order. */
-export async function runSteps(steps: readonly NodeStep[], ports: NodePorts): Promise<void> {
-  for (const step of steps) await runStep(step, ports);
+/**
+ * This function does each command in order.
+ *
+ * @param steps - The commands
+ * @param ports - The parts of the node
+ * @param undo - The list that gets the command `undo` of each completed command, the last one first
+ */
+export async function runSteps(steps: readonly NodeStep[], ports: NodePorts, undo: NodeStep[] = []): Promise<void> {
+  for (const step of steps) {
+    await runStep(step, ports);
+    if (step.undo !== undefined) undo.unshift(step.undo);
+  }
+}
+
+/**
+ * This function takes the token, the template and the pool of a drill away. It tries each command, also after a failure.
+ *
+ * @param undo - The commands, as `prepareNode` gives them
+ * @param ports - The parts of the node
+ * @returns Each problem
+ */
+export async function cleanNode(undo: readonly NodeStep[], ports: NodePorts): Promise<readonly string[]> {
+  const problems: string[] = [];
+  for (const step of undo) {
+    try {
+      await runStep(step, ports);
+    } catch (error) {
+      problems.push(errorMessage(error));
+    }
+  }
+  return problems;
+}
+
+/** This function gives the id of each task that the node started, from the names of the log files. It does not use the API. */
+export async function nodeTasks({ list }: Pick<NodePorts, "list">): Promise<readonly string[]> {
+  const folders = (await list(TASK_FOLDER)).filter((name) => /^[0-9A-Fa-f]$/.test(name));
+  const names = await Promise.all(folders.map((name) => list(`${TASK_FOLDER}/${name}`)));
+  return names.flat().filter((name) => name.startsWith("UPID:"));
 }
 
 /** This function gives the VMID of each VM and each template of the node, from the names of their files. It does not use the API. */
@@ -190,8 +233,9 @@ export async function nodeVmids({ list }: Pick<NodePorts, "list">): Promise<read
 }
 
 /** This function makes the token of a drill, and gives it in the form of the API. */
-async function makeToken(ports: NodePorts): Promise<string> {
+async function makeToken(ports: NodePorts, undo: NodeStep[]): Promise<string> {
   const text = await runStep(TOKEN_STEP, ports, true);
+  if (TOKEN_STEP.undo !== undefined) undo.unshift(TOKEN_STEP.undo);
   let value: unknown;
   try {
     value = (JSON.parse(text) as { readonly value?: unknown } | null)?.value;
@@ -208,9 +252,10 @@ async function makeToken(ports: NodePorts): Promise<string> {
  *
  * @param facts - The release of the kernel and an empty folder
  * @param ports - The parts of the node
+ * @param undo - The list that gets the commands for `cleanNode`. It is also correct after an error.
  * @returns The token
  */
-export async function prepareNode(facts: NodeFacts, ports: NodePorts): Promise<string> {
+export async function prepareNode(facts: NodeFacts, ports: NodePorts, undo: NodeStep[]): Promise<string> {
   const taken = await nodeVmids(ports);
   if (taken.length > 0) throw new Error(`The node has the VMs ${taken.join(", ")}. A drill stops the API, thus it needs a node with no VM.`);
   for (const name of ["package", "root"]) await ports.folder(`${facts.folder}/${name}`);
@@ -218,6 +263,6 @@ export async function prepareNode(facts: NodeFacts, ports: NodePorts): Promise<s
   await runSteps(agentSteps(facts), ports);
   const archive = (await ports.list(`${facts.folder}/package`)).find((name) => name.endsWith(".deb"));
   if (archive === undefined) throw new Error("The command apt-get download gave no package of the guest agent.");
-  await runSteps(templateSteps(facts, archive), ports);
-  return makeToken(ports);
+  await runSteps(templateSteps(facts, archive), ports, undo);
+  return makeToken(ports, undo);
 }

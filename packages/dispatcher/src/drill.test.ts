@@ -6,9 +6,9 @@ import { fakeProxmox, type FakeProxmox } from "@mark1russell7/runner-dispatch/te
 import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
 import type { CommandResult } from "@procedures/shell/command";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
-import { DRILL_CUTS, DRILL_SPAN, drillProvider, type DrillLimits, type DrillPorts, type DrillRecord } from "./drill.ts";
+import { DRILL_CUTS, DRILL_METRIC, DRILL_SPAN, drillProvider, type DrillLimits, type DrillPorts, type DrillRecord } from "./drill.ts";
 import { drillMain, parseDrillCommand, type DrillHost } from "./drill-cli.ts";
-import { API_START, API_STOP, DRILL_TEMPLATE, NODE_URL, prepareNode, templateFiles, type NodeFile, type NodePorts, type NodeStep } from "./drill-node.ts";
+import { API_START, API_STOP, cleanNode, DRILL_TEMPLATE, NODE_URL, prepareNode, TASK_FOLDER, VM_FOLDER, templateFiles, type NodeFile, type NodePorts, type NodeStep } from "./drill-node.ts";
 import { PROXMOX_TOKEN, PVE, wireOf } from "./fixtures.ts";
 
 
@@ -37,7 +37,15 @@ interface Bench {
 /** This function makes a fake node whose tasks go on while its API is down. One tick is one second of its clock. */
 function bench(over: (inner: ProxmoxTransport<AbortSignal>) => ProxmoxTransport<AbortSignal> = (inner) => inner): Bench {
   const fake = fakeProxmox({ pool: "runners", templates: [{ vmid: DRILL_TEMPLATE, node: "guest" }], ticks: { clone: 2, start: 2, stop: 1, delete: 2, boot: 3 } });
-  const wire = over(wireOf(fake.api));
+  const tasks: string[] = [];
+  const inner = wireOf(fake.api);
+  // The node writes the id of each task that it starts.
+  const wire = over(async (exchange, signal) => {
+    const reply = await inner(exchange, signal);
+    const id = /"(UPID:[^"]+)"/.exec(reply.body)?.[1];
+    if (exchange.method !== "GET" && id !== undefined) tasks.push(id);
+    return reply;
+  });
   const calls: string[] = [];
   let up = true;
   let time = 0;
@@ -61,6 +69,7 @@ function bench(over: (inner: ProxmoxTransport<AbortSignal>) => ProxmoxTransport<
         },
       },
       vmids: () => Promise.resolve(fake.vms().map((vm) => vm.vmid)),
+      tasks: () => Promise.resolve([...tasks]),
       now: () => time,
       wait: (milliseconds) => {
         time += milliseconds;
@@ -78,7 +87,7 @@ describe("drillProvider", () => {
   it("makes, starts and removes a machine, and leaves no VM when the API stops in the middle of a request", async () => {
     const { fake, ports, calls } = bench();
     const record = await drillProvider(SETTINGS, ports);
-    expect(record.cells.map(({ cut, ok, stopped, left }) => ({ cut, ok, stopped, left }))).toEqual([null, ...DRILL_CUTS].map((cut) => ({ cut, ok: true, stopped: cut !== null, left: [] })));
+    expect(record.cells.map(({ cut, ok, stopped, reached, left }) => ({ cut, ok, stopped, reached, left }))).toEqual([null, ...DRILL_CUTS].map((cut) => ({ cut, ok: true, stopped: cut !== null, reached: cut !== null, left: [] })));
     expect(record.ok).toBe(true);
     expect(record.cells.every((cell) => cell.seen.length > 0)).toBe(true);
     expect(calls).toEqual(["stop", "start", "stop", "start", "stop", "start"]);
@@ -96,11 +105,20 @@ describe("drillProvider", () => {
     expect(life?.problems.join(" ")).toContain("did not delete");
   });
 
-  it("fails a cell when its request did not reach the node", async () => {
-    const { ports } = bench((inner) => (exchange, signal) => (exchange.url.endsWith("/clone") ? Promise.reject(new Error("connect ECONNREFUSED")) : inner(exchange, signal)));
+  // The number is the place of the cut request among the same requests of the drill. The cells before it send the others.
+  it.each([
+    ["clone", "POST", /\/clone$/, 2],
+    ["start", "POST", /\/status\/start$/, 2],
+    ["delete", "DELETE", /\/qemu\/\d+$/, 4],
+  ] as const)("fails the cell of the %s when its request did not reach the node", async (cut, method, path, place) => {
+    let count = 0;
+    const { ports } = bench((inner) => (exchange, signal) => {
+      if (exchange.method === method && path.test(new URL(exchange.url).pathname) && ++count === place) return Promise.reject(new Error("connect ECONNREFUSED"));
+      return inner(exchange, signal);
+    });
     const record = await drillProvider(SETTINGS, ports);
-    expect(cellOf(record, "clone")).toMatchObject({ ok: false, stopped: true, replied: false, seen: [], left: [] });
-    expect(cellOf(record, "start")).toMatchObject({ ok: false, stopped: false });
+    expect(record.cells.filter((cell) => !cell.ok).map((cell) => cell.cut)).toEqual([cut]);
+    expect(cellOf(record, cut)).toMatchObject({ ended: true, stopped: true, reached: false, replied: false, left: [] });
   });
 
   it("fails the life when the machine does not operate", async () => {
@@ -108,12 +126,24 @@ describe("drillProvider", () => {
     expect(cellOf(await drillProvider(SETTINGS, ports), null)).toMatchObject({ ok: false, operatingMs: null, left: [] });
   });
 
-  it("starts the API again when a cell has an error", async () => {
+  it("starts the API again and keeps the record when a cell has an error", async () => {
     const { ports, calls } = bench();
     let reads = 0;
     const vmids = (): Promise<readonly number[]> => (calls.includes("stop") && ++reads === 1 ? Promise.reject(new Error("no folder")) : ports.vmids());
-    await expect(drillProvider(SETTINGS, { ...ports, vmids })).rejects.toThrow("no folder");
+    const record = await drillProvider(SETTINGS, { ...ports, vmids });
     expect(calls).toEqual(["stop", "start"]);
+    expect(record.ok).toBe(false);
+    expect(record.cells.map(({ cut, ok, ended }) => [cut, ok, ended])).toEqual([[null, true, true], ["clone", false, false]]);
+    expect(cellOf(record, "clone")?.problems).toContain("no folder");
+  });
+
+  it("starts the API again when the stop fails in the middle", async () => {
+    const { ports, calls } = bench();
+    const stop = (): Promise<void> => ports.server.stop().then(() => Promise.reject(new Error("The command systemctl stop failed")));
+    const record = await drillProvider(SETTINGS, { ...ports, server: { ...ports.server, stop } });
+    expect(calls).toEqual(["stop", "start", "stop", "start", "stop", "start"]);
+    expect(record.cells.map((cell) => cell.ok)).toEqual([true, false, false, false]);
+    expect(cellOf(record, "start")).toMatchObject({ stopped: false, left: [] });
   });
 
   it("gives each cell a span, and the status ERROR to a cell that is not good", async () => {
@@ -121,6 +151,8 @@ describe("drillProvider", () => {
     const good = (await capture.spans()).filter((span) => span.name === DRILL_SPAN);
     expect(good.map((span) => span.attributes["runner_dispatch.drill.cut"])).toEqual(["none", ...DRILL_CUTS]);
     expect(good.every((span) => span.status.code !== SpanStatusCode.ERROR)).toBe(true);
+    const points = (await capture.metricPoints()).filter((point) => point.name === DRILL_METRIC);
+    expect(points.map((point) => point.attributes)).toEqual(["none", ...DRILL_CUTS].map((cut) => ({ "runner_dispatch.drill.cut": cut, "runner_dispatch.drill.ok": true })));
     await capture.reset();
     await drillProvider(SETTINGS, bench((inner) => (exchange, signal) => (exchange.method === "DELETE" ? Promise.reject(new Error("cut")) : inner(exchange, signal))).ports);
     const [life] = (await capture.spans()).filter((span) => span.name === DRILL_SPAN);
@@ -157,13 +189,26 @@ function nodeOf(vms: readonly string[] = [], answer: (line: string) => CommandRe
 describe("prepareNode", () => {
   it("makes the template with a guest agent, the pool and the token", async () => {
     const { lines, files, ports } = nodeOf();
-    expect(await prepareNode(FACTS, ports)).toBe(`root@pam!drill=${SECRET}`);
+    expect(await prepareNode(FACTS, ports, [])).toBe(`root@pam!drill=${SECRET}`);
     expect(lines.map((line) => line.split(" ").slice(0, 2).join(" "))).toEqual([
       ...["apt-get update", "apt-get download", "dpkg-deb -x", "mkinitramfs -d", "pvesm set", "pveum pool", "qm create", "qm template", "pveum user"],
     ]);
     const create = lines.find((line) => line.startsWith("qm create"));
     for (const part of ["--agent enabled=1", "--kvm 0", "format=qcow2", "-kernel /boot/vmlinuz-7.0.1-1-pve -initrd /tmp/drill/initrd.img"]) expect(create).toContain(part);
     expect(files).toEqual(templateFiles(FACTS));
+  });
+
+  it("gives the commands that take each completed part away, the last one first", async () => {
+    const undo: NodeStep[] = [];
+    await prepareNode(FACTS, nodeOf().ports, undo);
+    const { lines, ports } = nodeOf([], (line) => (line.startsWith("pveum user token remove") ? { ...done(), exitCode: 1, success: false, stderr: "no token" } : undefined));
+    expect(await cleanNode(undo, ports)).toEqual(["The command pveum user failed with the exit code 1. no token"]);
+    expect(lines).toEqual(["pveum user token remove root@pam drill", `qm destroy ${DRILL_TEMPLATE} --purge`, "pveum pool delete runners"]);
+
+    // A pool that was there before the drill stays.
+    const failed: NodeStep[] = [];
+    await expect(prepareNode(FACTS, nodeOf([], (line) => (line.startsWith("pveum pool add") ? { ...done(), exitCode: 1, success: false } : undefined)).ports, failed)).rejects.toThrow("pveum pool failed");
+    expect(failed).toEqual([]);
   });
 
   it("has scripts that the shell can read", () => {
@@ -177,22 +222,22 @@ describe("prepareNode", () => {
 
   it("refuses a node that has a VM, and does no command", async () => {
     const { lines, ports } = nodeOf(["101.conf", "notes.txt"]);
-    await expect(prepareNode(FACTS, ports)).rejects.toThrow("The node has the VMs 101.");
+    await expect(prepareNode(FACTS, ports, [])).rejects.toThrow("The node has the VMs 101.");
     expect(lines).toEqual([]);
   });
 
   it("goes on after a failed update, and tells the problem of each other command", async () => {
     const fail = (stderr: string): CommandResult => ({ ...done(), exitCode: 100, success: false, stderr });
-    expect(await prepareNode(FACTS, nodeOf([], (line) => (line === "apt-get update" ? fail("401") : undefined)).ports)).toContain(SECRET);
-    await expect(prepareNode(FACTS, nodeOf([], (line) => (line.startsWith("qm create") ? fail("no storage") : undefined)).ports)).rejects.toThrow("The command qm create failed with the exit code 100. no storage");
+    expect(await prepareNode(FACTS, nodeOf([], (line) => (line === "apt-get update" ? fail("401") : undefined)).ports, [])).toContain(SECRET);
+    await expect(prepareNode(FACTS, nodeOf([], (line) => (line.startsWith("qm create") ? fail("no storage") : undefined)).ports, [])).rejects.toThrow("The command qm create failed with the exit code 100. no storage");
   });
 
   it("does not show the output of the token command", async () => {
     const failed: CommandResult = { ...done(SECRET), exitCode: 1, success: false, stderr: SECRET };
-    const problem = await prepareNode(FACTS, nodeOf([], (line) => (line.includes("token add") ? failed : undefined)).ports).catch((error: unknown) => String(error));
+    const problem = await prepareNode(FACTS, nodeOf([], (line) => (line.includes("token add") ? failed : undefined)).ports, []).catch((error: unknown) => String(error));
     expect(problem).toContain("pveum user failed");
     expect(problem).not.toContain(SECRET);
-    await expect(prepareNode(FACTS, nodeOf([], (line) => (line.includes("token add") ? done("no json") : undefined)).ports)).rejects.toThrow("The command pveum gave no token.");
+    await expect(prepareNode(FACTS, nodeOf([], (line) => (line.includes("token add") ? done("no json") : undefined)).ports, [])).rejects.toThrow("The command pveum gave no token.");
   });
 });
 
@@ -210,6 +255,9 @@ describe("drillMain", () => {
       ...node.ports,
       list: async (folder) => {
         if (folder.endsWith("/package")) return ["agent.deb"];
+        if (folder === TASK_FOLDER) return ["A", "active"];
+        if (folder === `${TASK_FOLDER}/A`) return api.ports.tasks();
+        expect(folder).toBe(VM_FOLDER);
         const names = prepared ? (await api.ports.vmids()).map((vmid) => `${String(vmid)}.conf`) : [];
         prepared = true;
         return names;
@@ -236,6 +284,27 @@ describe("drillMain", () => {
     expect(lines.filter((line) => line.startsWith("systemctl kill"))).toHaveLength(DRILL_CUTS.length);
     expect(printed).toContain("ok   API stops in the clone: no VM stays behind");
     expect([...files.values(), ...printed].join("\n")).not.toContain(SECRET);
+  });
+
+  it("takes the token, the template and the pool away at the end, also after a failure of the preparation", async () => {
+    const ends = ["pveum user token remove root@pam drill", `qm destroy ${DRILL_TEMPLATE} --purge`, "pveum pool delete runners"];
+    const { host, lines } = hostOf(bench());
+    await drillMain(["--this-node"], ioOf().io, host);
+    expect(lines.slice(-3)).toEqual(ends);
+
+    const other = nodeOf([], (line) => (line.startsWith("qm template") ? { ...done(), exitCode: 1, success: false, stderr: "no disk" } : undefined));
+    const { io, lines: printed } = ioOf();
+    expect(await drillMain(["--this-node"], io, { ...host, ports: other.ports })).toBe(1);
+    expect(other.lines.slice(-2)).toEqual(ends.slice(1));
+    expect(printed.join("\n")).toContain("The command qm template failed with the exit code 1. no disk");
+  });
+
+  it("writes the record to stdout when it cannot write the file", async () => {
+    const { host } = hostOf(bench());
+    const { io, lines } = ioOf();
+    expect(await drillMain(["--this-node", "--out", "/none/drill.json"], { ...io, writeText: () => Promise.reject(new Error("ENOENT")) }, host)).toBe(1);
+    expect(lines.join("\n")).toContain("The command cannot write the file /none/drill.json: ENOENT");
+    expect(lines.some((line) => line.includes('"format": "proxmox-drill/1"'))).toBe(true);
   });
 
   it("gives 1 when a VM stays behind", async () => {

@@ -882,19 +882,23 @@ The command `pnpm --filter @runner-dispatch/dispatcher drill --this-node` tests 
 2. The first cell makes a machine, waits until it operates, and removes it.
 3. Each other cell stops the API in the middle of one request: the clone, the start or the delete. The provider gets no reply.
 4. The API starts again after three passes. Then the cell removes each machine that the provider shows.
+5. At the end, the command removes its token, its template and its pool. The storage `local` keeps the content type `images`.
 
-A cell is good when no VM stays behind for 10 seconds. The list of the VMs comes from the files of the node, and not from the provider. A cell whose request did not reach the node is not good.
+A cell is good when no VM stays behind for 10 seconds. The list of the VMs comes from the files of the node, and not from the provider. A cell with a fault also needs the task of its cut request. The node must start this task before the API starts again.
 
 | Field of a cell | The value |
 | --- | --- |
 | `cut` | The request that the cell cut, or `null` for the cell with no fault |
 | `ok` | `true` for a good cell |
 | `operatingMs`, `removedMs` | The time to an operating machine, and the time of the removal |
-| `stopped`, `replied` | If the API stopped in the request, and if the node sent its reply before the stop |
+| `ended` | `false` when an error ended the cell. The drill then does no more cells |
+| `stopped`, `reached`, `replied` | If the API stopped in the request, if the node started the task of the request, and if it sent its reply before the stop |
 | `seen`, `left` | The VMIDs of the cell, and the VMIDs that stayed behind |
 | `problems` | Each problem of the provider, one time |
 
-The record has the format `proxmox-drill/1`, and it has no token. The exit code is 0 for a good drill, 1 for a bad cell or a problem, and 2 for a bad command. Each cell is a span with the name `runner_dispatch.drill.cell`. The command itself starts no exporter, thus the record is its result.
+The record has the format `proxmox-drill/1`, and it has no token. The exit code is 0 for a good drill, 1 for a bad cell or a problem, and 2 for a bad command. When the command cannot write its file, the record goes to stdout.
+
+The drill is the procedure `proxmox.drill` of `@procedures/client`, and the command uses it in process. The status server does not serve it, because the drill is destructive. Each cell is a span with the name `runner_dispatch.drill.cell`, and its time is in the histogram `runner_dispatch.drill.cell.duration`. With `OTEL_EXPORTER_OTLP_ENDPOINT`, the command sends them over OTLP.
 
 The drill stops only `pveproxy`, the service that answers on port 8006. The service that does the tasks goes on. Thus the drill does not test a node that loses a task in the middle.
 
