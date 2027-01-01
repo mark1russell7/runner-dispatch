@@ -246,6 +246,28 @@ LoadCredential=ntfy.topic:/etc/runner-dispatch/ntfy.topic
 Environment=RUNNER_DISPATCH_NTFY_TOPIC_FILE=%d/ntfy.topic
 ```
 
+### A drill of the alarm
+
+A drill shows that the alarm `machines.unregistered` comes when the machines get no address. The alarm needs three machines that end with no registration.
+The time to the alarm depends on the count of the machines that wait at the same time. These times are from the tests, with `register` at 300 s and `loop.sleep` at 20 s:
+
+| The waiting jobs | The capacity | The time to the alarm |
+| --- | --- | --- |
+| 1 | 2 | 1,120 s |
+| 2 | 2 | 780 s |
+| 3 | 3 | 360 s |
+| 4 | 1 | 1,200 s |
+
+On a real host, the time to clone and to destroy a machine comes on top of each round.
+
+1. Make a template whose device `net0` is on a bridge with no DHCP server.
+2. Write a second program for that template. Give it its own `settings.prefix`, `proxmox.vmids` and stop file, and a repository that no other dispatcher serves.
+3. Set `settings.capacity` to 2 or more. Set the field `push` and the endpoint of OTLP as in the daemon.
+4. Start the program with `--check`. It examines the privileges of the token, also on a bridge with a name like `vmbr9`.
+5. Queue two jobs or more at the same time, then start the daemon.
+6. Look for the line `alarm`, the event `runner_dispatch.alarm` in the sink, and the push.
+7. Cancel the jobs. Make the stop file, and wait until no machine is there. Then stop the daemon.
+
 ## The shutdown
 
 - A shutdown stops the loop, and it leaves each machine. The next start finds each machine in the list of the provider.
