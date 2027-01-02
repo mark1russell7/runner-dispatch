@@ -1,6 +1,8 @@
 import { bootstrapClusters, median } from "@mark1russell7/rigor-statistics";
+import type { MachineMeasure } from "./measures.ts";
 import { isObject } from "./policy.ts";
 import { foldName } from "./records.ts";
+import type { Period } from "./summary.ts";
 
 /** This constant is the format of a comparison of two kinds of runners. */
 export const RUNNER_COMPARISON_FORMAT = "runner-comparison/1";
@@ -27,6 +29,8 @@ export interface ComparedJob {
   readonly completed: number;
   /** This field is the result of the job, for example `success`. */
   readonly conclusion: string;
+  /** This optional field is the name of the runner of the job. A one-job machine gives its name to its runner. */
+  readonly runner?: string;
 }
 
 /** This record has the jobs of the pages of GitHub, and the count of the entries that a comparison does not use. */
@@ -70,6 +74,28 @@ export interface DifferentResult {
   readonly stays: string;
 }
 
+/** This record compares the pairs whose one-job machines started in one way: from a spare, or as a new clone. */
+export interface StartComparison {
+  /** This field is the count of the pairs. */
+  readonly pairs: number;
+  /** This field is the count of the pairs with two different results. */
+  readonly different: number;
+  /** This field compares the time in the queue. It is `null` with no pair. */
+  readonly wait: TimeComparison | null;
+  /** This field compares the time on the runner. It is `null` with no pair of two jobs that passed. */
+  readonly run: TimeComparison | null;
+}
+
+/** This record compares the two starts of a one-job machine with the runners that stay. */
+export interface StartsComparison {
+  /** This field has the pairs whose machine came from a spare. Their jobs waited for no clone and no boot. */
+  readonly spare: StartComparison;
+  /** This field has the pairs whose machine is a new clone: its dispatcher asked for it, and the record has no mark of a spare. */
+  readonly fresh: StartComparison;
+  /** This field is the count of the pairs whose machine has no record, or a record of an adopted machine with no mark. They are in neither of the two comparisons. */
+  readonly unknown: number;
+}
+
 /** This record compares the one-job machines with the runners that stay, on the same jobs of the same commits. */
 export interface RunnerComparison {
   /** This field is the format `runner-comparison/1`. */
@@ -78,6 +104,8 @@ export interface RunnerComparison {
   readonly pairs: number;
   /** This field is the count of the commits of the pairs. */
   readonly commits: number;
+  /** This field is the period of the pairs: the first and the last time that a job of a pair came into the queue. It is `null` with no pair. */
+  readonly period: Period | null;
   /** This field is the count of the jobs with no partner of the other kind. */
   readonly alone: { readonly oneJob: number; readonly stays: number };
   /** This field compares the time in the queue. It is `null` with no pair. */
@@ -86,6 +114,8 @@ export interface RunnerComparison {
   readonly run: TimeComparison | null;
   /** This list has each pair with two different results. The good count is 0. */
   readonly different: readonly DifferentResult[];
+  /** This optional field compares the spares and the new clones apart. It is there only when the comparison gets the records of the machines. */
+  readonly starts?: StartsComparison;
 }
 
 /** This constant is the seed of the draws of the intervals. */
@@ -101,7 +131,12 @@ const jobOf = (value: unknown): ComparedJob | null => {
   if (typeof id !== "number" || repository === undefined || !Array.isArray(labels) || !labels.every((label): label is string => typeof label === "string")) return null;
   if (text("status") !== "completed" || text("conclusion") === "" || text("head_sha") === "" || text("name") === "") return null;
   if (![queued, started, completed].every(Number.isFinite) || started < queued || completed < started) return null;
-  return { id, repository, commit: text("head_sha"), workflow: text("workflow_name"), name: text("name"), labels, queued, started, completed, conclusion: text("conclusion") };
+  const runner = text("runner_name");
+  return {
+    id, repository, commit: text("head_sha"), workflow: text("workflow_name"), name: text("name"), labels, queued, started, completed,
+    conclusion: text("conclusion"),
+    ...(runner === "" ? {} : { runner }),
+  };
 };
 
 /**
@@ -150,6 +185,29 @@ const compareTimes = (pairs: readonly Pair[], timeOf: (job: ComparedJob) => numb
   };
 };
 
+const isDifferent = ({ oneJob, stays }: Pair): boolean => oneJob.conclusion !== stays.conclusion;
+
+const compareWait = (pairs: readonly Pair[]): TimeComparison | null => compareTimes(pairs, (job) => job.started - job.queued);
+
+const compareRun = (pairs: readonly Pair[]): TimeComparison | null =>
+  compareTimes(pairs.filter((pair) => pair.oneJob.conclusion === "success" && pair.stays.conclusion === "success"), (job) => job.completed - job.started);
+
+const compareStarts = (pairs: readonly Pair[], machines: readonly Pick<MachineMeasure, "machine" | "asked" | "spare">[]): StartsComparison => {
+  // A process that starts again adopts its machines (`asked: null`), and it does not know which ones came from a spare.
+  const spares = new Map(machines.map(({ machine, asked, spare }) => [machine, spare === true ? true : asked === null ? undefined : false]));
+  const startOf = ({ oneJob }: Pair): boolean | undefined => (oneJob.runner === undefined ? undefined : spares.get(oneJob.runner));
+  const compared = (spare: boolean): StartComparison => {
+    const some = pairs.filter((pair) => startOf(pair) === spare);
+    return { pairs: some.length, different: some.filter(isDifferent).length, wait: compareWait(some), run: compareRun(some) };
+  };
+  return { spare: compared(true), fresh: compared(false), unknown: pairs.filter((pair) => startOf(pair) === undefined).length };
+};
+
+const periodOf = (pairs: readonly Pair[]): Period | null => {
+  const times = pairs.flatMap(({ oneJob, stays }) => [oneJob.queued, stays.queued]);
+  return times.length === 0 ? null : { from: times.reduce((a, b) => Math.min(a, b)), to: times.reduce((a, b) => Math.max(a, b)) };
+};
+
 /**
  * This function compares the one-job machines with the runners that stay. It is a function with no effect.
  * A pair is the first job of each kind with the same repository, commit, workflow and name. Thus the two kinds do the same work.
@@ -157,10 +215,11 @@ const compareTimes = (pairs: readonly Pair[], timeOf: (job: ComparedJob) => numb
  *
  * @param jobs - The completed jobs, for example from `jobsOfPages`
  * @param kinds - The label of each kind
+ * @param machines - The records of the one-job machines. With them, the field `starts` compares the spares and the new clones apart
  * @returns The comparison
  * @throws RangeError when the two labels are the same
  */
-export function compareRunners(jobs: readonly ComparedJob[], kinds: RunnerKinds): RunnerComparison {
+export function compareRunners(jobs: readonly ComparedJob[], kinds: RunnerKinds, machines?: readonly Pick<MachineMeasure, "machine" | "asked" | "spare">[]): RunnerComparison {
   if (foldName(kinds.oneJob) === foldName(kinds.stays)) throw new RangeError("The two kinds of runners have the same label.");
   const firsts = (label: string): Map<string, ComparedJob> => {
     const found = new Map<string, ComparedJob>();
@@ -181,11 +240,13 @@ export function compareRunners(jobs: readonly ComparedJob[], kinds: RunnerKinds)
     format: RUNNER_COMPARISON_FORMAT,
     pairs: pairs.length,
     commits: new Set(pairs.map((pair) => `${foldName(pair.stays.repository)}@${pair.stays.commit}`)).size,
+    period: periodOf(pairs),
     alone: { oneJob: oneJob.size - pairs.length, stays: stays.size - pairs.length },
-    wait: compareTimes(pairs, (job) => job.started - job.queued),
-    run: compareTimes(pairs.filter((pair) => pair.oneJob.conclusion === "success" && pair.stays.conclusion === "success"), (job) => job.completed - job.started),
+    wait: compareWait(pairs),
+    run: compareRun(pairs),
     different: pairs
-      .filter((pair) => pair.oneJob.conclusion !== pair.stays.conclusion)
+      .filter(isDifferent)
       .map((pair) => ({ repository: pair.stays.repository, commit: pair.stays.commit, workflow: pair.stays.workflow, name: pair.stays.name, oneJob: pair.oneJob.conclusion, stays: pair.stays.conclusion })),
+    ...(machines === undefined ? {} : { starts: compareStarts(pairs, machines) }),
   };
 }

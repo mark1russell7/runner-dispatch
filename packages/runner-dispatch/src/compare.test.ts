@@ -66,8 +66,43 @@ describe("compareRunners", () => {
   });
 
   it("gives no time with no pair, and refuses one label for the two kinds", () => {
-    expect(compareRunners([], KINDS)).toEqual({ format: RUNNER_COMPARISON_FORMAT, pairs: 0, commits: 0, alone: { oneJob: 0, stays: 0 }, wait: null, run: null, different: [] });
+    expect(compareRunners([], KINDS)).toEqual({ format: RUNNER_COMPARISON_FORMAT, pairs: 0, commits: 0, alone: { oneJob: 0, stays: 0 }, period: null, wait: null, run: null, different: [] });
     expect(() => compareRunners([], { oneJob: "x", stays: "X" })).toThrow(RangeError);
+  });
+
+  it("gives the period of the pairs, and a job with no partner does not change it", () => {
+    const comparison = compareRunners(jobsOf(
+      raw(1, "one-job", {}, [10, 20, 80]), raw(2, "stays", {}, [30, 35, 75]),
+      raw(3, "one-job", { name: "lint" }, [600, 605, 640]), raw(4, "stays", { name: "lint" }, [500, 505, 525]),
+      raw(5, "one-job", { name: "alone" }, [9000, 9005, 9065]),
+    ), KINDS);
+    expect(comparison.period).toEqual({ from: START + 10_000, to: START + 600_000 });
+  });
+
+  it("compares the machines from a spare apart from the new clones, and counts the machines with no record", () => {
+    const jobs = jobsOf(
+      raw(1, "one-job", { name: "a", runner_name: "rd-1" }, [0, 4, 64]), raw(2, "stays", { name: "a", runner_name: "old" }, [0, 2, 62]),
+      raw(3, "one-job", { name: "b", runner_name: "rd-2" }, [0, 40, 100]), raw(4, "stays", { name: "b", runner_name: "old" }, [0, 2, 62]),
+      raw(5, "one-job", { name: "c", runner_name: "rd-3", conclusion: "failure" }, [0, 6, 10]), raw(6, "stays", { name: "c", runner_name: "old" }, [0, 2, 62]),
+      raw(7, "one-job", { name: "d", runner_name: "rd-9" }, [0, 90, 99]), raw(8, "stays", { name: "d", runner_name: "old" }, [0, 2, 62]),
+      raw(9, "one-job", { name: "e", runner_name: null }, [0, 90, 99]), raw(10, "stays", { name: "e", runner_name: "old" }, [0, 2, 62]),
+    );
+    const { starts, pairs, different } = compareRunners(jobs, KINDS, [{ machine: "rd-1", asked: 1, spare: true }, { machine: "rd-2", asked: 1 }, { machine: "rd-3", asked: null, spare: true }]);
+    expect(pairs).toBe(5);
+    expect(different).toHaveLength(1);
+    expect(starts).toMatchObject({
+      spare: { pairs: 2, different: 1, wait: { oneJob: 5000, stays: 2000, difference: 3000 }, run: { difference: 0 } },
+      fresh: { pairs: 1, different: 0, wait: { difference: 38_000 }, run: { difference: 0 } },
+      unknown: 2,
+    });
+    expect(compareRunners(jobs, KINDS)).not.toHaveProperty("starts");
+    expect(compareRunners(jobs, KINDS, []).starts).toEqual({ spare: { pairs: 0, different: 0, wait: null, run: null }, fresh: { pairs: 0, different: 0, wait: null, run: null }, unknown: 5 });
+  });
+
+  // A new process does not know the spares of the process before it, thus the record of an adopted machine has no mark.
+  it("does not count an adopted machine with no mark as a new clone", () => {
+    const jobs = jobsOf(raw(1, "one-job", { runner_name: "rd-1" }, [0, 4, 64]), raw(2, "stays"));
+    expect(compareRunners(jobs, KINDS, [{ machine: "rd-1", asked: null }]).starts).toMatchObject({ spare: { pairs: 0 }, fresh: { pairs: 0 }, unknown: 1 });
   });
 
   // A swap of the two kinds changes the sign of each difference. The order of the jobs has no effect.

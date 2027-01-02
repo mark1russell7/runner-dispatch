@@ -19,6 +19,12 @@ const job = (id: number, label: string, started: string, conclusion = "success")
   completed_at: "2026-12-21T10:05:00Z",
 });
 const PAGES = [{ jobs: [job(1, "one-job", "2026-12-21T10:00:20Z", "failure")] }, { jobs: [job(2, "stays", "2026-12-21T10:00:05Z"), {}] }];
+const SPARE = {
+  format: "machine-measure/1", machine: "rd-1", size: null, run: { repository: "octo/app", runId: 100, runAttempt: 1 },
+  asked: null, made: null, registered: null, started: null, ended: null, end: null, destroyed: null, spare: true,
+};
+const LOG = `${JSON.stringify({ event: "machine-measure", record: SPARE })}\nnot JSON\n`;
+const SPARE_PAGES = [{ jobs: [{ ...job(1, "one-job", "2026-12-21T10:00:20Z"), runner_name: "rd-1" }, { ...job(2, "stays", "2026-12-21T10:00:05Z"), runner_name: "old" }] }];
 const KINDS = { oneJob: "one-job", stays: "stays" };
 
 const run = async (args: readonly string[], files: Readonly<Record<string, string>>) => {
@@ -33,6 +39,11 @@ describe("the procedure measures.compareRunners", () => {
     const answer = await callerOf(measuresModule())<PagesComparison>([...COMPARE_RUNNERS_PATH], { pages: PAGES, ...KINDS });
     expect(answer).toEqual(comparePages(PAGES, KINDS));
     expect(answer).toMatchObject({ bad: 1, comparison: { pairs: 1, wait: { oneJob: 20_000, stays: 5000, difference: 15_000 }, run: null, different: [{ oneJob: "failure", stays: "success" }] } });
+  });
+
+  it("compares the spares apart when it gets the logs of the dispatchers", async () => {
+    const answer = await callerOf(measuresModule())<PagesComparison>([...COMPARE_RUNNERS_PATH], { pages: SPARE_PAGES, ...KINDS, logs: [LOG] });
+    expect(answer).toMatchObject({ bad: 0, badLines: 1, comparison: { period: { from: Date.parse("2026-12-21T10:00:00Z") }, starts: { spare: { pairs: 1, different: 0, wait: { difference: 15_000 } }, fresh: { pairs: 0, wait: null }, unknown: 0 } } });
   });
 
   it("refuses one label for the two kinds, and a call with no page", async () => {
@@ -63,13 +74,22 @@ describe("the option --compare", () => {
     expect(result.err).toContain("does not use 1 entries");
   });
 
+  it("reads the logs of --machines, and tells the lines that it does not use", async () => {
+    const all = { "jobs.json": JSON.stringify(SPARE_PAGES[0]), "a.log": LOG };
+    const result = await run(["--compare", "one-job,stays", "--machines", "a.log", "jobs.json"], all);
+    expect(result.code).toBe(0);
+    expect(JSON.parse(result.out)).toMatchObject({ pairs: 1, starts: { spare: { pairs: 1 }, unknown: 0 } });
+    expect(result.err).toContain("does not use 1 lines");
+    expect(await run(["--compare", "one-job,stays", "--machines", "no.log", "jobs.json"], all)).toMatchObject({ code: 1, out: "" });
+  });
+
   it("gives the code 4 with no pair, and 1 for a file that is not JSON", async () => {
     expect((await run(["--compare", "one-job,stays", "one.json"], files)).code).toBe(4);
     expect(await run(["--compare", "one-job,stays", "bad.json"], files)).toMatchObject({ code: 1, out: "" });
   });
 
   it("refuses a bad command", () => {
-    for (const args of [["--compare"], ["--compare", "a", "x"], ["--compare", "a,A", "x"], ["--compare", "a,b,c", "x"], ["--compare", ",b", "x"], ["--compare", "a,b"], ["--compare", "a,b", "x", "--double-starts"], ["--compare", "a,b", "x", "--level", "0.5"]])
+    for (const args of [["--compare"], ["--compare", "a", "x"], ["--compare", "a,A", "x"], ["--compare", "a,b,c", "x"], ["--compare", ",b", "x"], ["--compare", "a,b"], ["--compare", "a,b", "x", "--double-starts"], ["--compare", "a,b", "x", "--level", "0.5"], ["--compare", "a,b", "x", "--machines"], ["--compare", "a,b", "x", "--machines", "--level"], ["--machines", "a.log", "x"], ["--machines", "a.log", "x", "--double-starts"]])
       expect(parseMeasuresCommand(args).kind, args.join(" ")).toBe("usage");
   });
 });

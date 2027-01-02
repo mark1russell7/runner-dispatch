@@ -222,6 +222,8 @@ export {
   type JobsReading,
   type RunnerComparison,
   type RunnerKinds,
+  type StartComparison,
+  type StartsComparison,
   type TimeComparison,
 } from "./compare.ts";
 export {
