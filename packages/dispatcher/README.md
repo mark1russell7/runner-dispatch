@@ -760,9 +760,10 @@ journalctl -u runner-dispatch -o cat --since "7 days ago" > dispatcher.log
 node src/measures-bin.ts --compare one-job,stays --machines dispatcher.log 100.json 101.json > comparison.json
 ```
 
-- `starts.spare` has the pairs whose machine came from a spare, and `starts.fresh` has the other pairs with a record.
+- `starts.spare` has the pairs whose machine came from a spare, and `starts.fresh` has the pairs whose machine was a new clone.
 - Each of the two has `wait`, `run`, and the count `different` of the pairs with two different results.
-- `starts.unknown` is the count of the pairs whose machine has no record in the logs. The good count is 0.
+- `starts.unknown` is the count of the pairs with an unknown start. The good count is 0.
+- A start is unknown when the logs have no record of the machine. It is also unknown after a new start of the dispatcher during the life of the machine.
 
 The procedure `measures.compareRunners` gives the same comparison in one typed call. Its input is the pages, the two labels and the optional texts `logs`.
 

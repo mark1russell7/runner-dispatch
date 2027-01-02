@@ -1742,7 +1742,7 @@ export declare function claimSeconds(times: MachineTimes): number;
 export declare function compareGrant(held: SlotGrant | null, next: SlotGrant): Exclude<SlotRead, "silent">;
 
 ### .#compareRunners
-export declare function compareRunners(jobs: readonly ComparedJob[], kinds: RunnerKinds, machines?: readonly Pick<MachineMeasure, "machine" | "spare">[]): RunnerComparison;
+export declare function compareRunners(jobs: readonly ComparedJob[], kinds: RunnerKinds, machines?: readonly Pick<MachineMeasure, "machine" | "asked" | "spare">[]): RunnerComparison;
 
 ### .#countDoubleStarts
 export declare function countDoubleStarts(records: readonly MachineMeasure[]): DoubleStarts;

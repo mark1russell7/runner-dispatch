@@ -90,9 +90,9 @@ export interface StartComparison {
 export interface StartsComparison {
   /** This field has the pairs whose machine came from a spare. Their jobs waited for no clone and no boot. */
   readonly spare: StartComparison;
-  /** This field has the pairs whose machine has a record with no mark of a spare. */
+  /** This field has the pairs whose machine is a new clone: its dispatcher asked for it, and the record has no mark of a spare. */
   readonly fresh: StartComparison;
-  /** This field is the count of the pairs whose machine has no record. They are in neither of the two comparisons. */
+  /** This field is the count of the pairs whose machine has no record, or a record of an adopted machine with no mark. They are in neither of the two comparisons. */
   readonly unknown: number;
 }
 
@@ -192,8 +192,9 @@ const compareWait = (pairs: readonly Pair[]): TimeComparison | null => compareTi
 const compareRun = (pairs: readonly Pair[]): TimeComparison | null =>
   compareTimes(pairs.filter((pair) => pair.oneJob.conclusion === "success" && pair.stays.conclusion === "success"), (job) => job.completed - job.started);
 
-const compareStarts = (pairs: readonly Pair[], machines: readonly Pick<MachineMeasure, "machine" | "spare">[]): StartsComparison => {
-  const spares = new Map(machines.map(({ machine, spare }) => [machine, spare === true]));
+const compareStarts = (pairs: readonly Pair[], machines: readonly Pick<MachineMeasure, "machine" | "asked" | "spare">[]): StartsComparison => {
+  // A process that starts again adopts its machines (`asked: null`), and it does not know which ones came from a spare.
+  const spares = new Map(machines.map(({ machine, asked, spare }) => [machine, spare === true ? true : asked === null ? undefined : false]));
   const startOf = ({ oneJob }: Pair): boolean | undefined => (oneJob.runner === undefined ? undefined : spares.get(oneJob.runner));
   const compared = (spare: boolean): StartComparison => {
     const some = pairs.filter((pair) => startOf(pair) === spare);
@@ -218,7 +219,7 @@ const periodOf = (pairs: readonly Pair[]): Period | null => {
  * @returns The comparison
  * @throws RangeError when the two labels are the same
  */
-export function compareRunners(jobs: readonly ComparedJob[], kinds: RunnerKinds, machines?: readonly Pick<MachineMeasure, "machine" | "spare">[]): RunnerComparison {
+export function compareRunners(jobs: readonly ComparedJob[], kinds: RunnerKinds, machines?: readonly Pick<MachineMeasure, "machine" | "asked" | "spare">[]): RunnerComparison {
   if (foldName(kinds.oneJob) === foldName(kinds.stays)) throw new RangeError("The two kinds of runners have the same label.");
   const firsts = (label: string): Map<string, ComparedJob> => {
     const found = new Map<string, ComparedJob>();
