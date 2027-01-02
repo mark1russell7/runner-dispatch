@@ -27,7 +27,7 @@ import {
 } from "./program.ts";
 import { STATUS_PATH } from "./procedures.ts";
 import { doc, GITHUB_TOKEN, groupApi, NO_APPS, noProxmox, ORGANIZATION, PROXMOX_TOKEN, PVE, REPO, SECRETS, settle, wireOf } from "./fixtures.ts";
-import { recordsOfLogs } from "./measures-cli.ts";
+import { recordsOfLogs } from "./log-records.ts";
 
 const programOf = (over: Record<string, unknown> = {}): Program => {
   const read = parseProgram(doc(over));

@@ -176,7 +176,9 @@ type Span: .#Span
 type SpanSummary: .#SpanSummary
 type SpareCount: .#SpareCount
 type SpareReport: .#SpareReport
+type StartComparison: .#StartComparison
 type StartSummary: .#StartSummary
+type StartsComparison: .#StartsComparison
 type StatusInput: .#StatusInput
 type StopSignal: .#StopSignal
 type SummaryOptions: .#SummaryOptions
@@ -574,6 +576,7 @@ interface ComparedJob {
   readonly started: number;
   readonly completed: number;
   readonly conclusion: string;
+  readonly runner?: string;
 }
 
 ### .#DISPATCH_CAPACITY_MAX
@@ -1451,6 +1454,7 @@ interface RunnerComparison {
   readonly format: typeof RUNNER_COMPARISON_FORMAT;
   readonly pairs: number;
   readonly commits: number;
+  readonly period: Period | null;
   readonly alone: {
     readonly oneJob: number;
     readonly stays: number;
@@ -1458,6 +1462,7 @@ interface RunnerComparison {
   readonly wait: TimeComparison | null;
   readonly run: TimeComparison | null;
   readonly different: readonly DifferentResult[];
+  readonly starts?: StartsComparison;
 }
 
 ### .#RunnerJob
@@ -1601,10 +1606,25 @@ interface SpareReport extends SpareCount {
   readonly machines: readonly string[];
 }
 
+### .#StartComparison
+interface StartComparison {
+  readonly pairs: number;
+  readonly different: number;
+  readonly wait: TimeComparison | null;
+  readonly run: TimeComparison | null;
+}
+
 ### .#StartSummary
 interface StartSummary {
   readonly spare: SpanSummary | null;
   readonly fresh: SpanSummary | null;
+}
+
+### .#StartsComparison
+interface StartsComparison {
+  readonly spare: StartComparison;
+  readonly fresh: StartComparison;
+  readonly unknown: number;
 }
 
 ### .#StatusInput
@@ -1722,7 +1742,7 @@ export declare function claimSeconds(times: MachineTimes): number;
 export declare function compareGrant(held: SlotGrant | null, next: SlotGrant): Exclude<SlotRead, "silent">;
 
 ### .#compareRunners
-export declare function compareRunners(jobs: readonly ComparedJob[], kinds: RunnerKinds): RunnerComparison;
+export declare function compareRunners(jobs: readonly ComparedJob[], kinds: RunnerKinds, machines?: readonly Pick<MachineMeasure, "machine" | "spare">[]): RunnerComparison;
 
 ### .#countDoubleStarts
 export declare function countDoubleStarts(records: readonly MachineMeasure[]): DoubleStarts;

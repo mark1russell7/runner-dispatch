@@ -1,7 +1,8 @@
 import { JOB_MEASURE_FORMAT, MACHINE_MEASURE_FORMAT, summarizeMeasures, type JobMeasure, type MachineMeasure } from "@mark1russell7/runner-dispatch";
 import { describe, expect, it } from "vitest";
 import type { CliIo } from "./cli.ts";
-import { MEASURES_USAGE, measuresMain, parseMeasuresCommand, recordsOfLogs } from "./measures-cli.ts";
+import { recordsOfLogs } from "./log-records.ts";
+import { MEASURES_USAGE, measuresMain, parseMeasuresCommand } from "./measures-cli.ts";
 
 const machine = (name: string, asked = 1_000): MachineMeasure => ({
   format: MACHINE_MEASURE_FORMAT,

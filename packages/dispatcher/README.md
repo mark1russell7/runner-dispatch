@@ -750,9 +750,21 @@ node src/measures-bin.ts --compare one-job,stays 100.json 101.json > comparison.
 - The interval comes from draws of whole commits (`bootstrapClusters`), because the jobs of one commit are not independent. A difference under 0 tells that the one-job machines are faster.
 - `run` uses only the pairs with two jobs that passed.
 - `different` lists each pair with two different results. The good count is 0.
+- `period` has the first and the last time that a job of a pair came into the queue. Thus it shows the days of the record.
 - The exit code 4 tells that there is no pair.
 
-The procedure `measures.compareRunners` gives the same comparison in one typed call. Its input is the pages and the two labels.
+A one-job machine comes from a spare or from a new clone. To compare the two apart, give the log of each dispatcher of the same days:
+
+```sh
+journalctl -u runner-dispatch -o cat --since "7 days ago" > dispatcher.log
+node src/measures-bin.ts --compare one-job,stays --machines dispatcher.log 100.json 101.json > comparison.json
+```
+
+- `starts.spare` has the pairs whose machine came from a spare, and `starts.fresh` has the other pairs with a record.
+- Each of the two has `wait`, `run`, and the count `different` of the pairs with two different results.
+- `starts.unknown` is the count of the pairs whose machine has no record in the logs. The good count is 0.
+
+The procedure `measures.compareRunners` gives the same comparison in one typed call. Its input is the pages, the two labels and the optional texts `logs`.
 
 ### The machines that went away
 

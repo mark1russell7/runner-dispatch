@@ -10,7 +10,7 @@ import { defineProcedure, type AnyProcedure, type ProcedureModule } from "@proce
 import * as z from "zod";
 import { compareRunnersProcedure } from "./compare.ts";
 import { lostMachinesProcedure } from "./lost-machines.ts";
-import { recordsOfLogs } from "./measures-cli.ts";
+import { recordsOfLogs } from "./log-records.ts";
 import { isJoined } from "./telemetry.ts";
 
 /** This constant is the path of the procedure of the count. */
